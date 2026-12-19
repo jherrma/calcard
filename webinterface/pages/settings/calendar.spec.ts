@@ -4,7 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import CalendarSettingsPage from './calendar.vue';
-import { clickSubmit, field, mountForm } from '~/test/support/forms';
+import { chooseOption, clickSubmit, field, mountForm } from '~/test/support/forms';
 import {
   usePreferencesStore,
   DEFAULT_PREFERENCES,
@@ -279,6 +279,26 @@ describe('Settings → Calendar form (DOM)', () => {
       [PREF_TIME_FORMAT]: '12h',
       [PREF_FIRST_DAY_OF_WEEK]: '1',
     });
+    wrapper.unmount();
+  });
+});
+
+describe('Settings → Calendar: birthday reminders (#254)', () => {
+  it('defaults both reminders to the same day at 09:00 and saves only the one picked', async () => {
+    apiMock.mockImplementation((_url: string, opts?: { method?: string; body?: { preferences: Record<string, string> } }) =>
+      Promise.resolve(opts?.method === 'PATCH' ? serverPrefs(opts.body?.preferences) : serverPrefs()));
+    const wrapper = mountForm(CalendarSettingsPage, { global: { plugins: [createTestingPinia({ stubActions: false })] } });
+    await flushPromises();
+    expect(wrapper.find('#pref-birthday-reminder').text()).toBe('Same day at 09:00');
+    expect(wrapper.find('#pref-contact-date-reminder').text()).toBe('Same day at 09:00');
+
+    await chooseOption(wrapper, 'pref-birthday-reminder', 'The day before at 09:00');
+    await clickSubmit(wrapper);
+
+    const patch = apiMock.mock.calls.find(([, opts]) => opts?.method === 'PATCH');
+    expect(patch, 'Save sends the preferences').toBeDefined();
+    expect(patch![1].body.preferences.birthday_reminder).toBe('day_before_0900');
+    expect(patch![1].body.preferences).not.toHaveProperty('contact_date_reminder');
     wrapper.unmount();
   });
 });

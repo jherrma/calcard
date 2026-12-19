@@ -84,6 +84,7 @@
     :resource-uuid="shareCalendar?.uuid"
     :resource-name="shareCalendar?.name"
     :can-manage="!shareCalendar?.shared"
+    :public-link-only="!!shareCalendar?.generated"
     :public-enabled="shareCalendar?.public_enabled"
     @update:visible="showShareDialog = $event"
     @changed="handleCalendarUpdated"
@@ -270,7 +271,7 @@ const getCalendarColor = (calendarId: number) => findCalendar(calendarId)?.color
 const isCalendarEditable = (calendarId: number) => {
   const calendar = findCalendar(calendarId);
   if (!calendar) return false;
-  if (calendar.subscribed) return false;
+  if (calendar.subscribed || calendar.generated) return false;
   return !calendar.shared || calendar.permission === 'read-write';
 };
 

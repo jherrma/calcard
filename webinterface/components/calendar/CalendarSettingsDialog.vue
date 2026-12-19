@@ -10,7 +10,8 @@
     <Tabs :value="activeTab" @update:value="activeTab = $event as string">
       <TabList>
         <Tab value="general">General</Tab>
-        <Tab value="sharing">Sharing</Tab>
+        <!-- The birthday calendar (#254) is never shared with people. -->
+        <Tab v-if="!isGenerated" value="sharing">Sharing</Tab>
         <!-- Public task-list pages are deferred (#170 spec §10): no tab for a task list. -->
         <Tab v-if="!isTaskList" value="public">Public Access</Tab>
         <Tab value="integration">Integration</Tab>
@@ -65,7 +66,7 @@
         </TabPanel>
 
         <!-- Sharing Tab — same panel the standalone share dialog uses (story 043) -->
-        <TabPanel value="sharing">
+        <TabPanel v-if="!isGenerated" value="sharing">
           <div class="pt-4">
             <SharingSharePanel
               v-if="calendar"
@@ -110,12 +111,16 @@
 
     <template #footer>
       <div class="flex justify-between w-full">
+        <!-- The birthday calendar (#254) cannot be deleted: the server
+             rebuilds it from the contacts. -->
         <Button
+          v-if="!isGenerated"
           :label="copy.deleteLabel"
           severity="danger"
           text
           @click="confirmDelete()"
         />
+        <span v-else />
         <div class="flex gap-2">
           <Button label="Cancel" severity="secondary" @click="$emit('update:visible', false)" />
           <Button label="Save" :loading="isSaving" :disabled="!canSave" @click="save" />
@@ -171,6 +176,8 @@ const colorErrorId = useId();
 const descriptionId = useId();
 
 const isTaskList = computed(() => props.kind === 'tasks');
+/** The generated birthday calendar (#254): rename, recolour, public link only. */
+const isGenerated = computed(() => !!props.calendar?.generated);
 
 const isSaving = ref(false);
 const activeTab = ref('general');
@@ -191,6 +198,7 @@ function fillForm(cal: Calendar) {
 
 /** A tab this kind does not have (a task list's "public") falls back to General. */
 function tabFor(tab: string): string {
+  if (isGenerated.value && tab === 'sharing') return 'general';
   return isTaskList.value && tab === 'public' ? 'general' : tab;
 }
 

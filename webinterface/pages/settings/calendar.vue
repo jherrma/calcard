@@ -91,6 +91,43 @@
           </small>
         </div>
 
+        <!-- Birthdays and contact dates (#254) -->
+        <div class="flex flex-col gap-2">
+          <label for="pref-birthday-reminder" class="text-sm font-medium text-surface-700 dark:text-surface-300">
+            Birthday reminders
+          </label>
+          <Select
+            id="pref-birthday-reminder"
+            v-model="form.birthdayReminder"
+            :options="reminderOptions"
+            option-label="label"
+            option-value="value"
+            class="w-full sm:w-64"
+            aria-describedby="pref-birthday-reminder-help"
+          />
+          <small id="pref-birthday-reminder-help" class="text-surface-500 dark:text-surface-400">
+            The reminder of every event in your Birthdays calendar, in your time zone.
+          </small>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <label for="pref-contact-date-reminder" class="text-sm font-medium text-surface-700 dark:text-surface-300">
+            Reminders for other contact dates
+          </label>
+          <Select
+            id="pref-contact-date-reminder"
+            v-model="form.contactDateReminder"
+            :options="reminderOptions"
+            option-label="label"
+            option-value="value"
+            class="w-full sm:w-64"
+            aria-describedby="pref-contact-date-reminder-help"
+          />
+          <small id="pref-contact-date-reminder-help" class="text-surface-500 dark:text-surface-400">
+            The default for anniversaries and other dates; a date can have its own.
+          </small>
+        </div>
+
         <div class="flex items-center gap-3 pt-2">
           <Button
             type="submit"
@@ -110,14 +147,21 @@
         </div>
       </form>
     </div>
+
+    <!-- Shared address books in the Birthdays calendar (#254). -->
+    <LazySettingsBirthdayCalendarBooks v-if="!loading" class="mt-6" />
   </div>
 </template>
 
 <script setup lang="ts">
 import type { FirstDayOfWeek, TimeFormat } from '~/types/settings';
+import type { ContactDateReminder } from '~/types/contacts';
 import {
   usePreferencesStore,
   EVENT_DURATION_OPTIONS,
+  CONTACT_REMINDER_OPTIONS,
+  PREF_BIRTHDAY_REMINDER,
+  PREF_CONTACT_DATE_REMINDER,
   FIRST_DAY_OF_WEEK_OPTIONS,
   PREF_DEFAULT_ALL_DAY,
   PREF_DEFAULT_EVENT_DURATION,
@@ -133,6 +177,9 @@ definePageMeta({
 
 const preferencesStore = usePreferencesStore();
 const toast = useAppToast();
+
+const reminderOptions = CONTACT_REMINDER_OPTIONS;
+
 
 const loading = ref(true);
 const saving = ref(false);
@@ -153,6 +200,8 @@ const form = reactive({
   timeFormat: preferencesStore.timeFormat as TimeFormat,
   firstDayOfWeek: preferencesStore.firstDayOfWeek as FirstDayOfWeek,
   timezone: preferencesStore.timezone,
+  birthdayReminder: preferencesStore.birthdayReminder as ContactDateReminder,
+  contactDateReminder: preferencesStore.contactDateReminder as ContactDateReminder,
 });
 
 // The zone the form was loaded with: a change counts only when the user edited it.
@@ -165,6 +214,8 @@ const applyStoreValues = () => {
   form.timeFormat = preferencesStore.timeFormat;
   form.firstDayOfWeek = preferencesStore.firstDayOfWeek;
   form.timezone = preferencesStore.timezone;
+  form.birthdayReminder = preferencesStore.birthdayReminder;
+  form.contactDateReminder = preferencesStore.contactDateReminder;
 };
 
 const isDirty = computed(() =>
@@ -172,7 +223,9 @@ const isDirty = computed(() =>
   || form.allDay !== preferencesStore.defaultAllDay
   || form.timeFormat !== preferencesStore.timeFormat
   || form.firstDayOfWeek !== preferencesStore.firstDayOfWeek
-  || form.timezone !== loadedTimezone.value,
+  || form.timezone !== loadedTimezone.value
+  || form.birthdayReminder !== preferencesStore.birthdayReminder
+  || form.contactDateReminder !== preferencesStore.contactDateReminder,
 );
 
 const handleSave = async () => {
@@ -189,6 +242,12 @@ const handleSave = async () => {
       [PREF_DEFAULT_ALL_DAY]: String(form.allDay),
       [PREF_TIME_FORMAT]: form.timeFormat,
       [PREF_FIRST_DAY_OF_WEEK]: String(form.firstDayOfWeek),
+      // Sent only when changed: writing birthday_reminder rebuilds the
+      // Birthdays calendar on the server (#254).
+      ...(form.birthdayReminder !== preferencesStore.birthdayReminder
+        ? { [PREF_BIRTHDAY_REMINDER]: form.birthdayReminder } : {}),
+      ...(form.contactDateReminder !== preferencesStore.contactDateReminder
+        ? { [PREF_CONTACT_DATE_REMINDER]: form.contactDateReminder } : {}),
       ...(timezoneChanged ? { [PREF_TIMEZONE]: form.timezone } : {}),
     });
     // Re-read from the store: the server response is authoritative.

@@ -147,6 +147,16 @@
                 </div>
               </section>
 
+              <!-- Other dates (#254): anniversaries and labelled dates. Read-only
+                   here; CardDAV clients and the REST API edit them. -->
+              <section v-if="otherDates.length">
+                <h5 class="text-xs font-semibold uppercase text-surface-500 dark:text-surface-400 mb-2">Dates</h5>
+                <div v-for="(d, i) in otherDates" :key="i" class="flex items-center gap-2">
+                  <i class="pi pi-heart text-surface-500 dark:text-surface-400 text-sm" />
+                  <span class="text-sm text-surface-700 dark:text-surface-300">{{ d.label }}: {{ d.date }}</span>
+                </div>
+              </section>
+
               <!-- Notes -->
               <section v-if="contact.notes">
                 <h5 class="text-xs font-semibold uppercase text-surface-500 dark:text-surface-400 mb-2">Notes</h5>
@@ -179,6 +189,8 @@ const contactId = route.params.id as string;
 const abIdParam = route.query.ab as string;
 
 const contact = ref<Contact | null>(null);
+// Every date but the birthday, which has its own section (#254).
+const otherDates = computed(() => (contact.value?.dates ?? []).filter(d => d.label !== 'Birthday'));
 const isLoading = ref(true);
 const loadError = ref<string | null>(null);
 const numericAbId = ref<number | null>(null);

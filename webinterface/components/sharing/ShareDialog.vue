@@ -15,7 +15,7 @@
            unknown (loading, failed, or not ours to read): claiming "Private" on
            no evidence is exactly the mistake the panels avoid. -->
       <div
-        v-if="canManage && !store.isLoadingShares && !store.sharesError"
+        v-if="canManage && !publicLinkOnly && !store.isLoadingShares && !store.sharesError"
         class="flex flex-wrap items-center gap-2"
       >
         <span class="text-sm text-surface-500 dark:text-surface-400">Status</span>
@@ -24,8 +24,10 @@
         <Tag v-if="!store.shares.length && !isPublic" severity="secondary" value="Private" />
       </div>
 
+      <!-- The generated birthday calendar (#254) is never shared with people:
+           only its public link is offered. -->
       <SharingSharePanel
-        v-if="resourceUuid"
+        v-if="resourceUuid && !publicLinkOnly"
         :resource-type="resourceType"
         :resource-uuid="resourceUuid"
         :can-manage="canManage"
@@ -34,7 +36,7 @@
 
       <!-- Public links exist for calendars only, and only the owner can touch them. -->
       <template v-if="resourceType === 'calendar' && resourceUuid && canManage">
-        <Divider />
+        <Divider v-if="!publicLinkOnly" />
         <SharingPublicLinkPanel
           :calendar-uuid="resourceUuid"
           :public-enabled="publicEnabled"
@@ -63,8 +65,11 @@ const props = withDefaults(defineProps<{
   canManage?: boolean;
   /** Calendars only: seeds the public switch before the status call lands. */
   publicEnabled?: boolean;
+  /** Only the public link: the generated birthday calendar (#254) has no people shares. */
+  publicLinkOnly?: boolean;
 }>(), {
   canManage: true,
+  publicLinkOnly: false,
 });
 
 defineEmits<{
