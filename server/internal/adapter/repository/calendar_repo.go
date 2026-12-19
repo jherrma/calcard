@@ -867,6 +867,17 @@ func (r *CalendarRepository) replaceObjects(ctx context.Context, calendarID uint
 	var stats calendar.FeedSyncStats
 
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if hard {
+			// Take the write lock first (a no-op UPDATE of the calendar row):
+			// the generated calendar is rebuilt right after contact writes, and
+			// a SQLite (WAL) transaction that reads before it writes fails at
+			// once with "database is locked" when another connection wrote in
+			// between, instead of waiting for the busy timeout. On PostgreSQL
+			// it is the row lock that serialises two rebuilds of one calendar.
+			if err := tx.Exec("UPDATE calendars SET id = id WHERE id = ?", calendarID).Error; err != nil {
+				return err
+			}
+		}
 		var existing []*calendar.CalendarObject
 		q := tx.Where("calendar_id = ?", calendarID)
 		if uidPrefix != "" {

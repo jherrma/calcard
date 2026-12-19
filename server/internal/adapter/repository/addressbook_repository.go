@@ -651,12 +651,17 @@ func (r *AddressBookRepository) UpdateObject(ctx context.Context, object *addres
 	object.VCardData = strippedVCard
 	object.ContentLength = len(strippedVCard)
 
+	// The name before the write, read OUTSIDE the transaction: a read as the
+	// first statement of a SQLite (WAL) transaction makes its first write fail
+	// at once with "database is locked" when another connection wrote in
+	// between, instead of waiting for the busy timeout. It only decides whether
+	// the birthday calendar is told (#254).
+	oldName, err := storedName(r.db.WithContext(ctx), object.ID)
+	if err != nil {
+		return err
+	}
 	var change contactDateChange
 	err = r.db.Transaction(func(tx *gorm.DB) error {
-		oldName, err := storedName(tx.WithContext(ctx), object.ID)
-		if err != nil {
-			return err
-		}
 		if err := tx.WithContext(ctx).Save(object).Error; err != nil {
 			return err
 		}
@@ -665,6 +670,7 @@ func (r *AddressBookRepository) UpdateObject(ctx context.Context, object *addres
 		if err := r.upsertPhoto(ctx, tx, object.ID, photoData, photoType); err != nil {
 			return err
 		}
+		var err error
 		if change, err = replaceContactDates(tx.WithContext(ctx), object, oldName); err != nil {
 			return err
 		}
@@ -710,12 +716,13 @@ func (r *AddressBookRepository) MoveObject(ctx context.Context, object *addressb
 	object.VCardData = strippedVCard
 	object.ContentLength = len(strippedVCard)
 
+	// Read outside the transaction, see UpdateObject.
+	oldName, err := storedName(r.db.WithContext(ctx), object.ID)
+	if err != nil {
+		return err
+	}
 	var change contactDateChange
 	err = r.db.Transaction(func(tx *gorm.DB) error {
-		oldName, err := storedName(tx.WithContext(ctx), object.ID)
-		if err != nil {
-			return err
-		}
 		if err := tx.WithContext(ctx).Save(object).Error; err != nil {
 			return err
 		}
@@ -723,6 +730,7 @@ func (r *AddressBookRepository) MoveObject(ctx context.Context, object *addressb
 			return err
 		}
 		// The dates move with the contact (their book id changes).
+		var err error
 		if change, err = replaceContactDates(tx.WithContext(ctx), object, oldName); err != nil {
 			return err
 		}
