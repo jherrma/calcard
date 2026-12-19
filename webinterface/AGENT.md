@@ -140,6 +140,7 @@ webinterface/
 │   ├── useTheme.ts          # Light/Dark/System state — SINGLETON, see Theming below
 │   ├── useAccentColor.ts    # Accent colour — SINGLETON, server-backed, see Theming below
 │   ├── useDatePickerFirstDay.ts # Mirrors first_day_of_week into PrimeVue's global locale (DatePickers)
+│   ├── useCalendarAutoSize.ts # ResizeObserver on the calendar page's FullCalendar -> updateSize() once settled (it only re-measures on window resize)
 │   ├── useOpenSourceAttribution.ts  # Loads both attribution manifests + filterOpenSourcePackages()
 │   └── useCopyToClipboard.ts  # Copy + toast, with the plain-http fallback (no navigator.clipboard)
 ├── middleware/

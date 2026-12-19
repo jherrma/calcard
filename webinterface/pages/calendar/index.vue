@@ -129,6 +129,13 @@ const confirm = useConfirm();
 const route = useRoute();
 
 const calendarRef = ref<InstanceType<typeof FullCalendar>>();
+
+// FullCalendar re-measures itself on a window resize only, before the layout's
+// column has finished moving: follow its own element instead.
+useCalendarAutoSize(
+  computed(() => calendarRef.value?.$el as HTMLElement | undefined),
+  () => calendarRef.value?.getApi().updateSize(),
+);
 const showAddCalendarDialog = ref(false);
 const showCalendarSettingsDialog = ref(false);
 const settingsCalendar = ref<Calendar | null>(null);
