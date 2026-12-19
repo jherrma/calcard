@@ -53,6 +53,15 @@ type Calendar struct {
 	CreatedAt  time.Time      `json:"created_at"`
 	UpdatedAt  time.Time      `json:"updated_at"`
 	DeletedAt  gorm.DeletedAt `gorm:"index" json:"-"`
+
+	// Generated marks a calendar the server writes itself (#254): the
+	// user's "Birthdays" calendar, regenerated from the birthdays of every
+	// address book they can read. Like Subscribed it is read-only to every
+	// object write (EffectivePermission), but it is not Subscribed: #169
+	// alarms skip subscribed calendars and must fire for birthdays. The owner
+	// may rename and recolour it and enable its public link; it cannot be
+	// deleted or shared (the birthday use cases refuse it).
+	Generated bool `gorm:"not null;default:false" json:"generated"`
 }
 
 // TableName specifies the table name for Calendar
@@ -128,8 +137,11 @@ func (c *Calendar) UpdateSyncTokens() {
 // It caps only object-level access. Ownership of the collection is unaffected,
 // so the owner can still rename, recolour, share and delete a subscribed
 // calendar; those sites check cal.UserID directly.
+//
+// The generated birthday calendar (#254, Generated) is capped the same way:
+// the server rewrites it from the contacts, so a client's write would be lost.
 func EffectivePermission(cal *Calendar, perm CalendarPermission) CalendarPermission {
-	if cal != nil && cal.Subscribed && perm > PermissionRead {
+	if cal != nil && (cal.Subscribed || cal.Generated) && perm > PermissionRead {
 		return PermissionRead
 	}
 	return perm

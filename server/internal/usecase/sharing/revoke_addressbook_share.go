@@ -11,6 +11,15 @@ import (
 type RevokeAddressBookShareUseCase struct {
 	shareRepo       sharing.AddressBookShareRepository
 	addressBookRepo addressbook.Repository
+	birthdays       addressbook.BirthdaySync
+}
+
+// WithBirthdaySync rebuilds the former sharee's birthday calendar right after
+// the share is revoked (#254), so the book's birthdays leave it at once. Nil
+// turns it off.
+func (uc *RevokeAddressBookShareUseCase) WithBirthdaySync(s addressbook.BirthdaySync) *RevokeAddressBookShareUseCase {
+	uc.birthdays = s
+	return uc
 }
 
 func NewRevokeAddressBookShareUseCase(
@@ -43,5 +52,11 @@ func (uc *RevokeAddressBookShareUseCase) Execute(ctx context.Context, requesting
 	}
 
 	// 3. Revoke
-	return uc.shareRepo.Revoke(ctx, share.ID)
+	if err := uc.shareRepo.Revoke(ctx, share.ID); err != nil {
+		return err
+	}
+	if uc.birthdays != nil {
+		uc.birthdays.UsersChanged(ctx, share.SharedWithID)
+	}
+	return nil
 }

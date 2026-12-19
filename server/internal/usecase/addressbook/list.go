@@ -27,6 +27,10 @@ type AddressBookListItem struct {
 	// offer writes the API then refuses with a 403. Mirrors the field
 	// calendar.CalendarWithEventCount already exposes.
 	Permission string `json:"permission"`
+	// ShowInBirthdayCalendar is the caller's "show in birthday calendar"
+	// setting (#254): always true for their own books, the reader-side
+	// toggle for a shared one (PUT /addressbooks/:id/birthday-calendar).
+	ShowInBirthdayCalendar bool `json:"show_in_birthday_calendar"`
 }
 
 type ListUseCase struct {
@@ -54,9 +58,10 @@ func (uc *ListUseCase) Execute(ctx context.Context, userID uint) ([]*AddressBook
 	for i := range owned {
 		ab := owned[i]
 		result = append(result, &AddressBookListItem{
-			AddressBook: &ab,
-			Shared:      false,
-			Permission:  "owner",
+			AddressBook:            &ab,
+			Shared:                 false,
+			Permission:             "owner",
+			ShowInBirthdayCalendar: true,
 		})
 	}
 
@@ -84,7 +89,8 @@ func (uc *ListUseCase) Execute(ctx context.Context, userID uint) ([]*AddressBook
 			Shared:      true,
 			// The share row already carries the granted level, so no extra
 			// GetUserPermission round-trip per book is needed here.
-			Permission: s.Permission,
+			Permission:             s.Permission,
+			ShowInBirthdayCalendar: !s.HideBirthdays,
 			Owner: &AddressBookOwner{
 				ID:          ab.User.UUID,
 				DisplayName: ab.User.DisplayName,

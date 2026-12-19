@@ -29,6 +29,14 @@ type CreateAddressBookShareUseCase struct {
 	shareRepo       sharing.AddressBookShareRepository
 	addressBookRepo addressbook.Repository
 	userRepo        user.UserRepository
+	birthdays       addressbook.BirthdaySync
+}
+
+// WithBirthdaySync rebuilds the sharee's birthday calendar right after a
+// share is created (#254). Nil turns it off.
+func (uc *CreateAddressBookShareUseCase) WithBirthdaySync(s addressbook.BirthdaySync) *CreateAddressBookShareUseCase {
+	uc.birthdays = s
+	return uc
 }
 
 func NewCreateAddressBookShareUseCase(
@@ -87,6 +95,9 @@ func (uc *CreateAddressBookShareUseCase) Execute(ctx context.Context, requesting
 
 	if err := uc.shareRepo.Create(ctx, share); err != nil {
 		return nil, err
+	}
+	if uc.birthdays != nil {
+		uc.birthdays.UsersChanged(ctx, targetUser.ID)
 	}
 
 	// 6. Return output

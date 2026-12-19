@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/jherrma/caldav-server/internal/domain/calendar"
 	"github.com/jherrma/caldav-server/internal/domain/sharing"
@@ -51,6 +52,14 @@ func NewCalendarWithKind(cal *calendar.Calendar) *CalendarWithKind {
 type ListCalendarsUseCase struct {
 	repo      calendar.CalendarRepository
 	shareRepo sharing.CalendarShareRepository
+	birthdays calendar.BirthdayCalendarEnsurer
+}
+
+// WithBirthdayCalendars makes Execute create the user's birthday calendar
+// (#254) on first need, so it is listed from the start. Nil turns it off.
+func (uc *ListCalendarsUseCase) WithBirthdayCalendars(e calendar.BirthdayCalendarEnsurer) *ListCalendarsUseCase {
+	uc.birthdays = e
+	return uc
 }
 
 // NewListCalendarsUseCase creates a new use case
@@ -60,6 +69,13 @@ func NewListCalendarsUseCase(repo calendar.CalendarRepository, shareRepo sharing
 
 // Execute lists all calendars for a user (owned + shared)
 func (uc *ListCalendarsUseCase) Execute(ctx context.Context, userID uint) ([]*CalendarWithEventCount, error) {
+	if uc.birthdays != nil {
+		if _, err := uc.birthdays.EnsureCalendar(ctx, userID); err != nil {
+			// The list still answers; the next request or the daily run retries.
+			slog.Error("birthday calendar could not be created", slog.Uint64("user_id", uint64(userID)), slog.Any("error", err))
+		}
+	}
+
 	// Owned calendars
 	calendars, err := uc.repo.ListByUserID(ctx, userID)
 	if err != nil {

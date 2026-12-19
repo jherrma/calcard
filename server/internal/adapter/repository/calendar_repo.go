@@ -831,11 +831,48 @@ func (r *CalendarRepository) FindByPublicToken(ctx context.Context, token string
 // A sync that changes nothing touches neither, so an unchanged feed does not
 // bump the CTag and wake every connected DAV client.
 func (r *CalendarRepository) ReplaceFeedObjects(ctx context.Context, calendarID uint, objects []*calendar.CalendarObject) (calendar.FeedSyncStats, error) {
+	return r.replaceObjects(ctx, calendarID, "", false, objects)
+}
+
+// GetGeneratedCalendar returns the user's generated birthday calendar (#254),
+// the oldest one should there ever be two. None is calendar.ErrNotFound.
+func (r *CalendarRepository) GetGeneratedCalendar(ctx context.Context, userID uint) (*calendar.Calendar, error) {
+	var cal calendar.Calendar
+	err := r.db.WithContext(ctx).
+		Where("user_id = ? AND generated = ?", userID, true).
+		Order("id").
+		First(&cal).Error
+	if err != nil {
+		return nil, notFoundAsDomain(err)
+	}
+	return &cal, nil
+}
+
+// ReplaceGeneratedObjects implements calendar.GeneratedCalendarRepository:
+// the ReplaceFeedObjects diff over the objects whose UID starts with
+// uidPrefix, removed objects deleted for good (a generated calendar drops one
+// event per contact and year as the window moves; tombstones would pile up).
+func (r *CalendarRepository) ReplaceGeneratedObjects(ctx context.Context, calendarID uint, uidPrefix string, objects []*calendar.CalendarObject) (calendar.FeedSyncStats, error) {
+	return r.replaceObjects(ctx, calendarID, uidPrefix, true, objects)
+}
+
+var _ calendar.GeneratedCalendarRepository = (*CalendarRepository)(nil)
+
+// replaceObjects is the diff behind ReplaceFeedObjects and
+// ReplaceGeneratedObjects: it makes the calendar's objects whose UID starts
+// with uidPrefix ("" = every object) match objects exactly, in one
+// transaction. hard deletes removed objects for good instead of leaving a
+// soft-delete tombstone.
+func (r *CalendarRepository) replaceObjects(ctx context.Context, calendarID uint, uidPrefix string, hard bool, objects []*calendar.CalendarObject) (calendar.FeedSyncStats, error) {
 	var stats calendar.FeedSyncStats
 
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var existing []*calendar.CalendarObject
-		if err := tx.Where("calendar_id = ?", calendarID).Find(&existing).Error; err != nil {
+		q := tx.Where("calendar_id = ?", calendarID)
+		if uidPrefix != "" {
+			q = q.Where("uid LIKE ? ESCAPE '\\'", escapeLike(uidPrefix)+"%")
+		}
+		if err := q.Find(&existing).Error; err != nil {
 			return err
 		}
 		byUID := make(map[string]*calendar.CalendarObject, len(existing))
@@ -906,7 +943,11 @@ func (r *CalendarRepository) ReplaceFeedObjects(ctx context.Context, calendarID 
 			if seen[uid] {
 				continue
 			}
-			if err := tx.Delete(&calendar.CalendarObject{}, obj.ID).Error; err != nil {
+			del := tx
+			if hard {
+				del = tx.Unscoped()
+			}
+			if err := del.Delete(&calendar.CalendarObject{}, obj.ID).Error; err != nil {
 				return err
 			}
 			if err := record(obj.Path, obj.UID, "deleted"); err != nil {
