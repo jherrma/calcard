@@ -29,6 +29,7 @@ type defaultCalendarJSON struct {
 	Kind                string `json:"kind"`
 	SupportedComponents string `json:"supported_components"`
 	Subscribed          bool   `json:"subscribed"`
+	Generated           bool   `json:"generated"`
 }
 
 // ownCalendarsOn lists the caller's calendars on the server at base, by name.
@@ -52,8 +53,13 @@ func ownCalendarsOn(t *testing.T, base, token string) map[string]defaultCalendar
 // returns them.
 func assertDefaultCollections(t *testing.T, cals map[string]defaultCalendarJSON) (personal, tasks defaultCalendarJSON) {
 	t.Helper()
-	require.Len(t, cals, 2, "exactly Personal and Tasks: %v", cals)
+	// Plus the generated birthday calendar (#254), created on the first list.
+	require.Len(t, cals, 3, "exactly Personal, Tasks and Birthdays: %v", cals)
+	assert.True(t, cals["Birthdays"].Generated, "the birthday calendar is generated")
+	assert.Equal(t, "VEVENT", cals["Birthdays"].SupportedComponents)
 	personal, tasks = cals["Personal"], cals["Tasks"]
+	assert.False(t, personal.Generated)
+	assert.False(t, tasks.Generated)
 	assert.Equal(t, "events", personal.Kind)
 	assert.Equal(t, "VEVENT", personal.SupportedComponents)
 	assert.Equal(t, "tasks", tasks.Kind)

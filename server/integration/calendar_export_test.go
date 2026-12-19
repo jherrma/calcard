@@ -83,6 +83,9 @@ func TestDeleteLastCalendarGuard(t *testing.T) {
 			personalUUID = entry.UUID
 			continue
 		}
+		if name == "Birthdays" {
+			continue // the generated birthday calendar (#254) cannot be deleted
+		}
 		// Delete everything else just to be safe.
 		status, _ := restCall(t, http.MethodDelete, "/calendars/"+entry.UUID, token,
 			map[string]string{"confirmation": "DELETE"})

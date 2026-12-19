@@ -1,0 +1,470 @@
+//go:build integration
+
+package integration_test
+
+import (
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The contact birthday calendar and contact dates (#254) over the real socket.
+
+type birthdayCal struct {
+	ID         uint   `json:"id"`
+	UUID       string `json:"uuid"`
+	Name       string `json:"name"`
+	Color      string `json:"color"`
+	Path       string `json:"path"`
+	CTag       string `json:"ctag"`
+	SyncToken  string `json:"sync_token"`
+	Generated  bool   `json:"generated"`
+	Subscribed bool   `json:"subscribed"`
+	Kind       string `json:"kind"`
+	Permission string `json:"permission"`
+}
+
+// birthdayCalendarOf finds the caller's generated calendar in GET /calendars
+// (which creates it on first need).
+func birthdayCalendarOf(t *testing.T, token string) birthdayCal {
+	t.Helper()
+	var resp struct {
+		Calendars []birthdayCal `json:"calendars"`
+	}
+	require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/calendars", token, nil, &resp))
+	var found []birthdayCal
+	for _, c := range resp.Calendars {
+		if c.Generated && c.Permission == "owner" {
+			found = append(found, c)
+		}
+	}
+	require.Len(t, found, 1, "exactly one birthday calendar")
+	return found[0]
+}
+
+// birthdaySummaries lists the summaries of the birthday calendar's events
+// (one year back to two years ahead, with margin), sorted.
+func birthdaySummaries(t *testing.T, token, calUUID string) []string {
+	t.Helper()
+	var resp struct {
+		Events []eventPayload `json:"events"`
+	}
+	now := time.Now().UTC()
+	path := fmt.Sprintf("/calendars/%s/events?start=%s&end=%s", calUUID,
+		now.AddDate(-1, 0, -3).Format(time.RFC3339), now.AddDate(2, 0, 3).Format(time.RFC3339))
+	require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, path, token, nil, &resp))
+	out := []string{}
+	for _, e := range resp.Events {
+		out = append(out, e.Summary)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func containsPrefix(list []string, prefix string) bool {
+	for _, s := range list {
+		if strings.HasPrefix(s, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func createContactJSON(t *testing.T, token, abUUID string, body map[string]any) string {
+	t.Helper()
+	var created struct {
+		ID string `json:"id"`
+	}
+	code := doJSONRaw(t, http.MethodPost, "/addressbooks/"+abUUID+"/contacts", token, body, &created)
+	require.Equal(t, http.StatusCreated, code)
+	return created.ID
+}
+
+func setPreference(t *testing.T, token, key, value string) {
+	t.Helper()
+	status, body := restCall(t, http.MethodPatch, "/users/me/preferences", token,
+		map[string]any{"preferences": map[string]string{key: value}})
+	require.Equalf(t, http.StatusOK, status, "preference: %s", body)
+}
+
+func TestBirthdayCalendar(t *testing.T) {
+	const pw = "BirthdayPass!123"
+	ownerEmail := "bday-owner@example.test"
+	token, username := registerAndLoginFull(t, ownerEmail, pw, "Bday Owner")
+	readerEmail := "bday-reader@example.test"
+	reader, _ := registerAndLoginFull(t, readerEmail, pw, "Bday Reader")
+
+	// A birthday two days from now, born 1994: this year's event shows the age.
+	soon := time.Now().UTC().AddDate(0, 0, 2)
+	bday := fmt.Sprintf("1994-%02d-%02d", soon.Month(), soon.Day())
+	age := soon.Year() - 1994
+	title := fmt.Sprintf("John Doe (%d years)", age)
+
+	cal := birthdayCalendarOf(t, token)
+	assert.Equal(t, "Birthdays", cal.Name)
+	assert.Equal(t, "#ffc107", cal.Color)
+	assert.False(t, cal.Subscribed)
+	assert.Equal(t, "events", cal.Kind)
+
+	_, abUUID := createAddressBook(t, token, "Friends")
+	johnID := createContactJSON(t, token, abUUID, map[string]any{"formatted_name": "John Doe", "birthday": bday})
+
+	t.Run("events per year with age", func(t *testing.T) {
+		summaries := birthdaySummaries(t, token, cal.UUID)
+		assert.Contains(t, summaries, title)
+		assert.GreaterOrEqual(t, len(summaries), 3, "one event per year in the window: %v", summaries)
+		assert.LessOrEqual(t, len(summaries), 4)
+		for _, s := range summaries {
+			assert.True(t, strings.HasPrefix(s, "John Doe ("), s)
+		}
+	})
+
+	t.Run("rename and recolour, not subscribed", func(t *testing.T) {
+		status, body := restCall(t, http.MethodPatch, "/calendars/"+cal.UUID, token,
+			map[string]any{"name": "Geburtstage", "color": "#123456"})
+		require.Equalf(t, http.StatusOK, status, "%s", body)
+		after := birthdayCalendarOf(t, token)
+		assert.Equal(t, "Geburtstage", after.Name)
+		assert.Equal(t, "#123456", after.Color)
+		assert.False(t, after.Subscribed)
+		// The rename survives a rebuild.
+		setPreference(t, token, "birthday_reminder", "same_day_0900")
+		assert.Equal(t, "Geburtstage", birthdayCalendarOf(t, token).Name)
+	})
+
+	davUser, davPass := createAppPassword(t, token, "bday-dav")
+	collection := davURL(davUser, "calendars", cal.Path) + "/"
+
+	t.Run("read-only over REST, CalDAV and MCP", func(t *testing.T) {
+		status, _ := restCall(t, http.MethodPost, "/calendars/"+cal.UUID+"/events", token, map[string]any{
+			"summary": "Party", "start": time.Now().UTC().Format(time.RFC3339),
+			"end": time.Now().UTC().Add(time.Hour).Format(time.RFC3339),
+		})
+		assert.Equal(t, http.StatusForbidden, status, "REST create")
+
+		var events struct {
+			Events []eventPayload `json:"events"`
+		}
+		now := time.Now().UTC()
+		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, fmt.Sprintf("/calendars/%s/events?start=%s&end=%s",
+			cal.UUID, now.Format(time.RFC3339), now.AddDate(1, 0, 0).Format(time.RFC3339)), token, nil, &events))
+		require.NotEmpty(t, events.Events)
+		eventID := events.Events[0].ID
+		status, _ = restCall(t, http.MethodPatch, "/calendars/"+cal.UUID+"/events/"+eventID, token, map[string]any{"summary": "x"})
+		assert.Equal(t, http.StatusForbidden, status, "REST update")
+		status, _ = restCall(t, http.MethodDelete, "/calendars/"+cal.UUID+"/events/"+eventID, token, nil)
+		assert.Equal(t, http.StatusForbidden, status, "REST delete")
+
+		status, _, body := davCall(t, http.MethodPut, collection+"intruder.ics", ownerEmail, davPass,
+			"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//T//EN\r\nBEGIN:VEVENT\r\nUID:dav@x\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260901T100000Z\r\nSUMMARY:DAV\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+			map[string]string{"Content-Type": "text/calendar"})
+		assert.Equalf(t, http.StatusForbidden, status, "DAV PUT: %s", body)
+
+		uid := fmt.Sprintf("birthday-%s-%d@calcard", johnID, soon.Year())
+		objPath := collection + strings.TrimSuffix(uid, "@calcard") + ".ics"
+		status, _, body = davCall(t, http.MethodGet, objPath, ownerEmail, davPass, "", nil)
+		require.Equalf(t, http.StatusOK, status, "DAV GET: %s", body)
+		ics := string(body)
+		assert.Contains(t, ics, "UID:"+uid)
+		assert.Contains(t, ics, "SUMMARY:"+title)
+		assert.Contains(t, ics, "TRIGGER:PT9H")
+		status, _, _ = davCall(t, http.MethodDelete, objPath, ownerEmail, davPass, "", nil)
+		assert.Equal(t, http.StatusForbidden, status, "DAV DELETE of an event")
+		status, _, _ = davCall(t, http.MethodDelete, collection, ownerEmail, davPass, "", nil)
+		assert.Equal(t, http.StatusForbidden, status, "DAV DELETE of the collection")
+
+		status, _, body = davCall(t, "PROPFIND", collection, ownerEmail, davPass,
+			`<?xml version="1.0" encoding="utf-8"?><propfind xmlns="DAV:"><prop><current-user-privilege-set/><displayname/></prop></propfind>`,
+			depthHeader("0"))
+		require.Equal(t, http.StatusMultiStatus, status)
+		assert.Contains(t, string(body), "<read")
+		assert.NotContains(t, string(body), "<write", "read-only privilege set")
+
+		status, body = restCall(t, http.MethodDelete, "/calendars/"+cal.UUID, token, map[string]string{"confirmation": "DELETE"})
+		assert.Equalf(t, http.StatusBadRequest, status, "REST delete of the calendar: %s", body)
+		status, body = restCall(t, http.MethodPost, "/calendars/"+cal.UUID+"/shares", token,
+			map[string]string{"user_identifier": readerEmail, "permission": "read"})
+		assert.Equalf(t, http.StatusBadRequest, status, "share: %s", body)
+		assert.Contains(t, errorMessage(body), "public link")
+
+		mcp := mcpToken(t, token, "bday-mcp")
+		out, isErr := mcpTool(t, mcp, "create_event", map[string]any{
+			"calendar_id": cal.UUID, "title": "x",
+			"start": "2026-09-01T10:00:00Z", "end": "2026-09-01T11:00:00Z",
+		})
+		assert.True(t, isErr, "MCP create_event must be refused: %v", out)
+	})
+
+	t.Run("CalDAV client sees it in the calendar home", func(t *testing.T) {
+		status, _, body := davCall(t, "PROPFIND", davURL(davUser, "calendars")+"/", ownerEmail, davPass,
+			propfindCalendarHomeBody, depthHeader("1"))
+		require.Equal(t, http.StatusMultiStatus, status)
+		assert.Contains(t, string(body), "Geburtstage")
+		assert.Contains(t, string(body), cal.Path)
+	})
+
+	t.Run("unchanged rebuild keeps the ctag", func(t *testing.T) {
+		before := birthdayCalendarOf(t, token)
+		// An edit that changes neither the name nor the birthday.
+		status, _ := restCall(t, http.MethodPatch, "/addressbooks/"+abUUID+"/contacts/"+johnID, token,
+			map[string]any{"notes": "likes cake"})
+		require.Equal(t, http.StatusOK, status)
+		setPreference(t, token, "birthday_reminder", "same_day_0900") // a full rebuild, same output
+		after := birthdayCalendarOf(t, token)
+		assert.Equal(t, before.CTag, after.CTag)
+		assert.Equal(t, before.SyncToken, after.SyncToken)
+	})
+
+	t.Run("reminder options", func(t *testing.T) {
+		uid := fmt.Sprintf("birthday-%s-%d", johnID, soon.Year())
+		get := func() string {
+			_, _, body := davCall(t, http.MethodGet, collection+uid+".ics", ownerEmail, davPass, "", nil)
+			return string(body)
+		}
+		before := birthdayCalendarOf(t, token).CTag
+		setPreference(t, token, "birthday_reminder", "none")
+		assert.NotContains(t, get(), "VALARM")
+		assert.NotEqual(t, before, birthdayCalendarOf(t, token).CTag)
+		setPreference(t, token, "birthday_reminder", "same_day_0600")
+		assert.Contains(t, get(), "TRIGGER:PT6H")
+		setPreference(t, token, "birthday_reminder", "day_before_0900")
+		assert.Contains(t, get(), "TRIGGER:-PT15H")
+		setPreference(t, token, "birthday_reminder", "same_day_0900")
+		assert.Contains(t, get(), "TRIGGER:PT9H")
+	})
+
+	t.Run("alarms are listed and can be acknowledged", func(t *testing.T) {
+		uid := fmt.Sprintf("birthday-%s-%d@calcard", johnID, soon.Year())
+		alarms := alarmsOfUID(upcomingUntil(t, token), uid)
+		require.Len(t, alarms, 1, "the birthday alarm is not skipped like a subscription's")
+		assert.Equal(t, soon.Format("2006-01-02")+"T09:00:00Z", alarms[0].TriggerAt)
+		assert.Equal(t, cal.UUID, alarms[0].CalendarUUID)
+		assert.Equal(t, http.StatusNoContent, acknowledge(t, token, alarms[0].Key))
+		assert.Empty(t, alarmsOfUID(upcomingUntil(t, token), uid))
+	})
+
+	t.Run("public feed", func(t *testing.T) {
+		var enable struct {
+			Token *string `json:"token"`
+		}
+		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodPost, "/calendars/"+cal.UUID+"/public", token,
+			map[string]bool{"enabled": true}, &enable))
+		require.NotNil(t, enable.Token)
+		first := *enable.Token
+		status, headers, body := rawGet(t, baseURL+"/public/calendar/"+first+".ics")
+		require.Equal(t, http.StatusOK, status)
+		assert.Contains(t, string(body), "SUMMARY:"+title)
+		assert.True(t, strings.HasPrefix(headers.Get("Cache-Control"), "private"), headers.Get("Cache-Control"))
+		assert.NotContains(t, headers.Get("Cache-Control"), "public")
+
+		var regen struct {
+			Token *string `json:"token"`
+		}
+		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodPost, "/calendars/"+cal.UUID+"/public/regenerate", token, nil, &regen))
+		status, _, _ = rawGet(t, baseURL+"/public/calendar/"+first+".ics")
+		assert.Equal(t, http.StatusNotFound, status, "old token")
+		status, _, body = rawGet(t, baseURL+"/public/calendar/"+*regen.Token+".ics")
+		require.Equal(t, http.StatusOK, status, "new token")
+		assert.Contains(t, string(body), "SUMMARY:"+title)
+
+		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodPost, "/calendars/"+cal.UUID+"/public", token,
+			map[string]bool{"enabled": false}, &enable))
+		status, _, _ = rawGet(t, baseURL+"/public/calendar/"+*regen.Token+".ics")
+		assert.Equal(t, http.StatusNotFound, status, "disabled")
+	})
+
+	t.Run("shared books, the reader toggle and revoking", func(t *testing.T) {
+		readerCal := birthdayCalendarOf(t, reader)
+		assert.Empty(t, birthdaySummaries(t, reader, readerCal.UUID))
+
+		shareID := shareAddressBook(t, token, abUUID, readerEmail, "read")
+		assert.Contains(t, birthdaySummaries(t, reader, readerCal.UUID), title, "shared read-only book")
+
+		// The reader's events are read-only too.
+		status, _ := restCall(t, http.MethodPost, "/calendars/"+readerCal.UUID+"/events", reader, map[string]any{
+			"summary": "x", "start": "2026-09-01T10:00:00Z", "end": "2026-09-01T11:00:00Z"})
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// The address book list carries the setting.
+		var books struct {
+			AddressBooks []struct {
+				UUID string `json:"UUID"`
+				Show bool   `json:"show_in_birthday_calendar"`
+			} `json:"addressbooks"`
+		}
+		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/addressbooks", reader, nil, &books))
+		for _, b := range books.AddressBooks {
+			assert.True(t, b.Show)
+		}
+
+		// Toggle off: gone for the reader only; the widget and MCP still list it.
+		status, body := restCall(t, http.MethodPut, "/addressbooks/"+abUUID+"/birthday-calendar", reader,
+			map[string]any{"show_in_birthday_calendar": false})
+		require.Equalf(t, http.StatusOK, status, "%s", body)
+		assert.Empty(t, birthdaySummaries(t, reader, readerCal.UUID))
+		assert.Contains(t, birthdaySummaries(t, token, cal.UUID), title, "owner unaffected")
+		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/addressbooks", reader, nil, &books))
+		for _, b := range books.AddressBooks {
+			if b.UUID == abUUID {
+				assert.False(t, b.Show)
+			}
+		}
+		status, _ = restCall(t, http.MethodPut, "/addressbooks/"+abUUID+"/birthday-calendar", reader,
+			map[string]any{"show_in_birthday_calendar": true})
+		require.Equal(t, http.StatusOK, status)
+		assert.Contains(t, birthdaySummaries(t, reader, readerCal.UUID), title)
+
+		// The toggle is reader-side: the owner's own book is refused, an
+		// outsider gets a 404, a missing field a 400.
+		status, _ = restCall(t, http.MethodPut, "/addressbooks/"+abUUID+"/birthday-calendar", token,
+			map[string]any{"show_in_birthday_calendar": false})
+		assert.Equal(t, http.StatusBadRequest, status)
+		outsider := registerAndLogin(t, "bday-outsider@example.test", pw, "Outsider")
+		status, _ = restCall(t, http.MethodPut, "/addressbooks/"+abUUID+"/birthday-calendar", outsider,
+			map[string]any{"show_in_birthday_calendar": false})
+		assert.Equal(t, http.StatusNotFound, status)
+		status, _ = restCall(t, http.MethodPut, "/addressbooks/"+abUUID+"/birthday-calendar", reader, map[string]any{})
+		assert.Equal(t, http.StatusBadRequest, status)
+
+		// The reader's MCP sees the shared birthday.
+		readerMCP := mcpToken(t, reader, "bday-reader-mcp")
+		out, isErr := mcpTool(t, readerMCP, "list_upcoming_birthdays", map[string]any{"days": 7})
+		require.False(t, isErr, "%v", out)
+		assert.EqualValues(t, 1, out["count"])
+
+		// Revoking the share removes the book everywhere for the reader.
+		status, _ = restCall(t, http.MethodDelete, "/addressbooks/"+abUUID+"/shares/"+shareID, token, nil)
+		require.Equal(t, http.StatusNoContent, status)
+		assert.Empty(t, birthdaySummaries(t, reader, readerCal.UUID), "calendar")
+		out, isErr = mcpTool(t, readerMCP, "list_upcoming_birthdays", map[string]any{"days": 7})
+		require.False(t, isErr)
+		assert.EqualValues(t, 0, out["count"], "MCP")
+		out, isErr = mcpTool(t, readerMCP, "list_upcoming_birthdays", map[string]any{"address_book_id": abUUID})
+		assert.True(t, isErr, "a revoked book is not readable")
+		assert.Equal(t, "No address book with id "+abUUID+" is readable by you.", out["message"])
+		var widget struct {
+			Count int `json:"count"`
+		}
+		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/contact-dates/upcoming", reader, nil, &widget))
+		assert.Zero(t, widget.Count, "widget")
+
+		// A read-write share shows them as well.
+		shareAddressBook(t, token, abUUID, readerEmail, "read-write")
+		assert.Contains(t, birthdaySummaries(t, reader, readerCal.UUID), title, "shared read-write book")
+	})
+
+	t.Run("contact dates round-trip and stay out of the calendar", func(t *testing.T) {
+		annDay := time.Now().UTC().AddDate(0, 0, 3)
+		ann := fmt.Sprintf("2010-%02d-%02d", annDay.Month(), annDay.Day())
+		status, body := restCall(t, http.MethodPatch, "/addressbooks/"+abUUID+"/contacts/"+johnID, token, map[string]any{
+			"dates": []map[string]any{
+				{"label": "Birthday", "date": bday},
+				{"label": "Wedding anniversary", "date": ann, "reminder": "day_before_0900"},
+				{"label": "Anniversary", "date": "--01-01"},
+			},
+		})
+		require.Equalf(t, http.StatusOK, status, "%s", body)
+
+		var c struct {
+			Birthday string `json:"birthday"`
+			Dates    []struct {
+				Label    string  `json:"label"`
+				Date     string  `json:"date"`
+				Yearly   bool    `json:"yearly"`
+				Reminder *string `json:"reminder"`
+			} `json:"dates"`
+		}
+		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/addressbooks/"+abUUID+"/contacts/"+johnID, token, nil, &c))
+		assert.Equal(t, bday, c.Birthday)
+		got := map[string]string{}
+		for _, d := range c.Dates {
+			got[d.Label] = d.Date
+			assert.True(t, d.Yearly)
+		}
+		assert.Equal(t, map[string]string{"Birthday": bday, "Wedding anniversary": ann, "Anniversary": "--01-01"}, got)
+
+		// CardDAV serves the labelled date; a client's edit of the label
+		// comes back over REST.
+		var abPath struct {
+			Path string `json:"Path"`
+		}
+		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/addressbooks/"+abUUID, token, nil, &abPath))
+		var contact struct {
+			UID string `json:"uid"`
+		}
+		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/addressbooks/"+abUUID+"/contacts/"+johnID, token, nil, &contact))
+		cardURL := davURL(davUser, "addressbooks", abPath.Path, contact.UID+".vcf")
+		status, headers, vcf := davCall(t, http.MethodGet, cardURL, ownerEmail, davPass, "", nil)
+		require.Equalf(t, http.StatusOK, status, "%s", vcf)
+		assert.Contains(t, string(vcf), "X-ABDATE")
+		assert.Contains(t, string(vcf), "Wedding anniversary")
+		edited := strings.Replace(string(vcf), "Wedding anniversary", "Hochzeitstag", 1)
+		status, _, body = davCall(t, http.MethodPut, cardURL, ownerEmail, davPass, edited,
+			map[string]string{"Content-Type": "text/vcard", "If-Match": headers.Get("ETag")})
+		require.Truef(t, status == http.StatusNoContent || status == http.StatusCreated || status == http.StatusOK, "PUT %d %s", status, body)
+		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/addressbooks/"+abUUID+"/contacts/"+johnID, token, nil, &c))
+		labels := []string{}
+		for _, d := range c.Dates {
+			labels = append(labels, d.Label)
+		}
+		assert.Contains(t, labels, "Hochzeitstag")
+
+		// Only birthdays are in the calendar and its feed.
+		for _, s := range birthdaySummaries(t, token, cal.UUID) {
+			assert.True(t, strings.HasPrefix(s, "John Doe ("), s)
+		}
+
+		// The widget lists both, sorted, with the years only when known.
+		var widget struct {
+			Dates []struct {
+				Name       string `json:"name"`
+				Label      string `json:"label"`
+				IsBirthday bool   `json:"is_birthday"`
+				Date       string `json:"date"`
+				Years      *int   `json:"years"`
+				DaysUntil  int    `json:"days_until"`
+			} `json:"dates"`
+			Count int `json:"count"`
+		}
+		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/contact-dates/upcoming?days=30", token, nil, &widget))
+		require.GreaterOrEqual(t, widget.Count, 2)
+		assert.Equal(t, "Birthday", widget.Dates[0].Label)
+		assert.Equal(t, age, *widget.Dates[0].Years)
+		assert.Equal(t, "Hochzeitstag", widget.Dates[1].Label)
+		assert.Equal(t, annDay.Year()-2010, *widget.Dates[1].Years)
+		assert.LessOrEqual(t, widget.Dates[0].DaysUntil, widget.Dates[1].DaysUntil)
+
+		status, _ = restCall(t, http.MethodGet, "/contact-dates/upcoming?days=0", token, nil)
+		assert.Equal(t, http.StatusBadRequest, status)
+		status, _ = restCall(t, http.MethodGet, "/contact-dates/upcoming?limit=abc", token, nil)
+		assert.Equal(t, http.StatusBadRequest, status)
+
+		// An invalid date is a 400 that changes nothing; an invalid BDAY
+		// written by a client still saves.
+		status, _ = restCall(t, http.MethodPatch, "/addressbooks/"+abUUID+"/contacts/"+johnID, token, map[string]any{
+			"dates": []map[string]any{{"label": "X", "date": "2023-02-29"}},
+		})
+		assert.Equal(t, http.StatusBadRequest, status)
+		badURL := davURL(davUser, "addressbooks", abPath.Path, "bad-bday.vcf")
+		status, _, body = davCall(t, http.MethodPut, badURL, ownerEmail, davPass,
+			"BEGIN:VCARD\r\nVERSION:3.0\r\nUID:bad-bday\r\nFN:Bad Bday\r\nBDAY:2023-13-40\r\nEND:VCARD\r\n",
+			map[string]string{"Content-Type": "text/vcard"})
+		assert.Truef(t, status == http.StatusCreated || status == http.StatusNoContent, "%d %s", status, body)
+		status, _, vcf = davCall(t, http.MethodGet, badURL, ownerEmail, davPass, "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Contains(t, string(vcf), "BDAY:2023-13-40", "stored unchanged")
+	})
+
+	t.Run("deleting the contact removes its events", func(t *testing.T) {
+		status, _ := restCall(t, http.MethodDelete, "/addressbooks/"+abUUID+"/contacts/"+johnID, token, nil)
+		require.Equal(t, http.StatusNoContent, status)
+		assert.False(t, containsPrefix(birthdaySummaries(t, token, cal.UUID), "John Doe"))
+	})
+	_ = username
+}
