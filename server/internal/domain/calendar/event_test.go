@@ -176,3 +176,49 @@ func TestExpandRecurringEventWindowWidening(t *testing.T) {
 		assert.Len(t, instances, 0, "a zero-duration occurrence exactly at the window start must be excluded")
 	})
 }
+
+func TestWalkUpcoming(t *testing.T) {
+	obj := &CalendarObject{ICalData: `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:series
+DTSTART;TZID=Europe/Berlin:20260101T100000
+DTEND;TZID=Europe/Berlin:20260101T110000
+RRULE:FREQ=DAILY
+EXDATE;TZID=Europe/Berlin:20260102T100000
+END:VEVENT
+BEGIN:VEVENT
+UID:series
+RECURRENCE-ID;TZID=Europe/Berlin:20260130T100000
+DTSTART:20260101T080000Z
+SUMMARY:Moved
+END:VEVENT
+END:VCALENDAR`}
+	var got []EventInstance
+	from := time.Date(2026, 1, 1, 8, 30, 0, 0, time.UTC)
+	incomplete, err := WalkUpcoming(obj, from, 2, func(e EventInstance) { got = append(got, e) })
+	require.NoError(t, err)
+	assert.False(t, incomplete)
+	require.Len(t, got, 3)
+	assert.Equal(t, "20260130T090000Z", got[0].RecurrenceID)
+	assert.Equal(t, "Moved", got[0].Summary)
+	assert.Equal(t, time.Hour, got[0].End.Sub(got[0].Start))
+	assert.Equal(t, "20260101T090000Z", got[1].RecurrenceID)
+	assert.Equal(t, "20260103T090000Z", got[2].RecurrenceID)
+}
+
+func TestWalkUpcomingReportsIterationCap(t *testing.T) {
+	obj := &CalendarObject{ICalData: `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:dense
+DTSTART:20260101T000000Z
+DTEND:20260101T000001Z
+RRULE:FREQ=SECONDLY
+END:VEVENT
+END:VCALENDAR`}
+	from := time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)
+	incomplete, err := WalkUpcoming(obj, from, 8, func(EventInstance) { t.Fatal("unexpected occurrence") })
+	require.NoError(t, err)
+	assert.True(t, incomplete)
+}

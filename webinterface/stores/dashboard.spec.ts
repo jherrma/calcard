@@ -55,6 +55,10 @@ function event(id: string, start: Date, end: Date, extra: Partial<CalendarEvent>
   };
 }
 
+function upcoming(e: CalendarEvent) {
+  return { ...e, calendar_uuid: 'cal-uuid-1', calendar_name: 'Work', calendar_color: '#123456' };
+}
+
 function contact(id: string, updatedAt: Date, abId = 1): Contact {
   return {
     id,
@@ -83,6 +87,7 @@ describe('refresh()', () => {
     apiMock.mockImplementation((url: string) => {
       if (url === '/api/v1/calendars') return { calendars: [calendar(1), calendar(2)] };
       if (url === '/api/v1/addressbooks') return { addressbooks: [book(1)] };
+      if (url === '/api/v1/events/upcoming?limit=7') return { events: [], truncated: false };
       if (url.includes('/events?')) {
         return { events: [event(`e-${url.slice(-4)}`, new Date(2026, 6, 30, 12, 0), new Date(2026, 6, 30, 13, 0))] };
       }
@@ -288,7 +293,7 @@ describe('getters', () => {
   it('upcomingEvents keeps in-progress and all-day events but drops finished ones', () => {
     const store = seeded();
 
-    // 'earlier-today' and 'past' have ended; 'running' has not, so it leads.
+    store.upcoming = store.events.map(upcoming);
     expect(store.upcomingEvents.map((e) => e.id)).toEqual([
       'all-day', 'running', 'later-today', 'tomorrow', 'next-month',
     ]);
@@ -297,8 +302,8 @@ describe('getters', () => {
   it('upcomingEvents is capped at the widget limit', () => {
     const store = useDashboardStore();
     store.now = NOW.getTime();
-    store.events = Array.from({ length: 12 }, (_, i) =>
-      event(`e${i}`, new Date(2026, 6, 31, 9 + i, 0), new Date(2026, 6, 31, 10 + i, 0))
+    store.upcoming = Array.from({ length: 12 }, (_, i) =>
+      upcoming(event(`e${i}`, new Date(2026, 6, 31, 9 + i, 0), new Date(2026, 6, 31, 10 + i, 0)))
     );
 
     expect(store.upcomingEvents).toHaveLength(7);
@@ -638,5 +643,53 @@ describe('task lists are never asked for events (#170)', () => {
     expect(eventUrls().map((u) => u.split('/')[4])).toEqual(['cal-uuid-1']);
     expect(store.events.map((e) => e.id)).toEqual(['standup']);
     expect(store.eventsIncomplete).toBe(false);
+  });
+});
+
+describe('upcoming occurrences', () => {
+  const endpoint = '/api/v1/events/upcoming?limit=7';
+  const distant = upcoming(event('distant', new Date(2027, 2, 1), new Date(2027, 2, 2)));
+
+  it('loads distant events without paging and keeps the agenda when upcoming fails', async () => {
+    const today = event('today', NOW, new Date(2026, 6, 30, 11));
+    let offline = false;
+    apiMock.mockImplementation((url: string) => {
+      if (url === '/api/v1/calendars') return { calendars: [calendar(1)] };
+      if (url === '/api/v1/addressbooks') return { addressbooks: [] };
+      if (url === endpoint) {
+        if (offline) throw new Error('offline');
+        return { events: [distant], truncated: false };
+      }
+      return { events: [today] };
+    });
+    const store = useDashboardStore();
+    store.now = NOW.getTime();
+    await store.refresh();
+    expect(store.upcomingEvents).toEqual([distant]);
+    expect(store.loadedMonths).toEqual(['2026-07', '2026-08']);
+    expect(eventUrls()).toHaveLength(1);
+    await store.setMiniMonth(new Date(2025, 2, 1));
+    expect(store.upcomingEvents).toEqual([distant]);
+    expect(apiMock.mock.calls.filter(([url]) => url === endpoint)).toHaveLength(1);
+
+    offline = true;
+    await store.refresh();
+    expect(apiMock.mock.calls.filter(([url]) => url === endpoint)).toHaveLength(2);
+    expect(store.upcomingFailed).toBe(true);
+    expect(store.isLoadingUpcoming).toBe(false);
+    expect(store.eventsIncomplete).toBe(false);
+    expect(store.todayEvents).toEqual([today]);
+  });
+
+  it('refills the list when a displayed occurrence ends', async () => {
+    const store = useDashboardStore();
+    const now = Date.now();
+    store.now = now - 60_000;
+    store.upcoming = [upcoming(event('ending', new Date(now - 120_000), new Date(now)))];
+    apiMock.mockResolvedValue({ events: [], truncated: false });
+    await store.tick();
+    await store.tick();
+    expect(apiMock).toHaveBeenCalledExactlyOnceWith(endpoint);
+    expect(store.upcomingEvents).toEqual([]);
   });
 });

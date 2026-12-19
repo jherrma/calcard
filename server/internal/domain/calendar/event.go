@@ -156,6 +156,24 @@ func seriesLocation(masters []ical.Event) *time.Location {
 // order, then stray overrides), under the per-object caps of recurrence.go.
 // fn returns false to stop the walk.
 func forEachOccurrence(cal *ical.Calendar, start, end time.Time, fn func(Occurrence) bool) {
+	walkOccurrences(cal, start, end, 0, fn)
+}
+
+// WalkUpcoming visits detached overrides and up to count ordinary occurrences
+// per series. The caller ranks them together. The bool reports a safety stop.
+func WalkUpcoming(obj *CalendarObject, from time.Time, count int, visit func(EventInstance)) (bool, error) {
+	cal, err := ical.NewDecoder(strings.NewReader(obj.ICalData)).Decode()
+	if err != nil {
+		return false, fmt.Errorf("failed to parse iCalendar data: %w", err)
+	}
+	incomplete := walkOccurrences(cal, from, time.Time{}, count, func(o Occurrence) bool {
+		visit(ToEventInstance(obj, o.Start, o.End, o.RecurrenceID, o.Master, o.Override))
+		return true
+	})
+	return incomplete, nil
+}
+
+func walkOccurrences(cal *ical.Calendar, start, end time.Time, upcoming int, fn func(Occurrence) bool) (incomplete bool) {
 	allEvents := cal.Events()
 	if len(allEvents) == 0 {
 		return
@@ -181,11 +199,15 @@ func forEachOccurrence(cal *ical.Calendar, start, end time.Time, fn func(Occurre
 	// / floating forms all collapse to the same key the generated occurrences
 	// use. Fall back to the raw value when the property can't be parsed.
 	exceptions := make(map[string]ical.Event, len(rawExceptions))
+	var overrideKeys []string // stable document order even if the instance cap is hit
 	for i := range rawExceptions {
 		rid := rawExceptions[i].Props.Get(ical.PropRecurrenceID)
 		key := rid.Value
 		if k, err := RecurrenceIDKeyFromProp(rid, docLoc); err == nil {
 			key = k
+		}
+		if _, seen := exceptions[key]; upcoming > 0 && !seen {
+			overrideKeys = append(overrideKeys, key)
 		}
 		exceptions[key] = rawExceptions[i]
 	}
@@ -223,12 +245,31 @@ func forEachOccurrence(cal *ical.Calendar, start, end time.Time, fn func(Occurre
 			}
 		}
 
+		// Detached overrides can move across either bound of the generated
+		// prefix. Visit them independently and suppress their original beats.
+		if upcoming > 0 && i == 0 {
+			for _, rid := range overrideKeys {
+				exc := exceptions[rid]
+				if remainingInstances == 0 {
+					return true
+				}
+				original, _ := time.Parse(RecurrenceIDLayout, rid)
+				actualStart, actualEnd, wall := overrideAnchors(exc, original, mDuration, masterWall)
+				if actualEnd.After(start) {
+					emit(Occurrence{Start: actualStart, End: actualEnd, Wall: wall, RecurrenceID: rid, Master: master, Override: &exc})
+				}
+			}
+		}
+
 		if rruleProp == nil {
 			// Single occurrence master
 			rid := mStart.UTC().Format("20060102T150405Z")
-			if remainingInstances > 0 && mStart.Before(end) && mEnd.After(start) {
+			if remainingInstances > 0 && (upcoming > 0 || mStart.Before(end)) && mEnd.After(start) {
 				var ok bool
 				if exc, found := exceptions[rid]; found {
+					if upcoming > 0 {
+						continue
+					}
 					ok = emit(Occurrence{Start: mStart, End: mEnd, Wall: masterWall, RecurrenceID: rid, Master: master, Override: &exc})
 				} else {
 					ok = emit(Occurrence{Start: mStart, End: mEnd, Wall: masterWall, Master: master})
@@ -265,10 +306,11 @@ func forEachOccurrence(cal *ical.Calendar, start, end time.Time, fn func(Occurre
 		lower := start.Add(-mDuration).In(loc)
 		upper := end.In(loc)
 		next := rule.Iterator()
+		generated := 0
 		for remainingIterations > 0 && remainingInstances > 0 {
 			remainingIterations--
 			dt, ok := next()
-			if !ok || dt.After(upper) {
+			if !ok || (upcoming == 0 && dt.After(upper)) {
 				break
 			}
 			if dt.Before(lower) {
@@ -282,6 +324,9 @@ func forEachOccurrence(cal *ical.Calendar, start, end time.Time, fn func(Occurre
 			}
 
 			if exc, ok := exceptions[rid]; ok {
+				if upcoming > 0 {
+					continue
+				}
 				// Use exception data
 				tStart, tEnd, wall := overrideAnchors(exc, dt, mDuration, masterWall)
 
@@ -296,14 +341,22 @@ func forEachOccurrence(cal *ical.Calendar, start, end time.Time, fn func(Occurre
 				// widened lower bound can surface beats that ended before the
 				// window opened.
 				occEnd := dt.Add(mDuration)
-				if !dt.Before(end) || !occEnd.After(start) {
+				if (upcoming == 0 && !dt.Before(end)) || !occEnd.After(start) {
 					continue
 				}
 				if !emit(Occurrence{Start: dt, End: occEnd, Wall: masterWall, RecurrenceID: rid, Master: master}) {
 					return
 				}
+				generated++
+				if generated == upcoming {
+					break
+				}
 			}
 		}
+	}
+
+	if upcoming > 0 && len(masters) > 0 {
+		return remainingIterations == 0 || remainingInstances == 0
 	}
 
 	// Add any "stray" exceptions that weren't picked up by any master expansion
@@ -315,7 +368,7 @@ func forEachOccurrence(cal *ical.Calendar, start, end time.Time, fn func(Occurre
 		if !emitted[rid] {
 			tStart, _ := e.DateTimeStart(time.UTC)
 			tEnd, _ := e.DateTimeEnd(time.UTC)
-			if tStart.Before(end) && tEnd.After(start) {
+			if (upcoming > 0 || tStart.Before(end)) && tEnd.After(start) {
 				e := e
 				if !emit(Occurrence{Start: tStart, End: tEnd, Wall: isWallProp(e.Props.Get(ical.PropDateTimeStart)), RecurrenceID: rid, Override: &e}) {
 					return
@@ -323,6 +376,7 @@ func forEachOccurrence(cal *ical.Calendar, start, end time.Time, fn func(Occurre
 			}
 		}
 	}
+	return remainingInstances == 0
 }
 
 // overrideAnchors is the start and end of a series occurrence that an override

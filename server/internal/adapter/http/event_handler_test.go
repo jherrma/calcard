@@ -17,8 +17,10 @@ import (
 	"github.com/jherrma/caldav-server/internal/adapter/repository"
 	"github.com/jherrma/caldav-server/internal/config"
 	"github.com/jherrma/caldav-server/internal/domain/calendar"
+	"github.com/jherrma/caldav-server/internal/domain/sharing"
 	"github.com/jherrma/caldav-server/internal/domain/user"
 	"github.com/jherrma/caldav-server/internal/infrastructure/database"
+	calendarusecase "github.com/jherrma/caldav-server/internal/usecase/calendar"
 	eventusecase "github.com/jherrma/caldav-server/internal/usecase/event"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -80,6 +82,8 @@ func setupEventHandlerTest(t *testing.T) (*fiber.App, database.Database, *user.U
 	handler := NewEventHandler(eventListUC, eventGetUC, eventCreateUC, eventUpdateUC, eventDeleteUC, eventMoveUC, calendarRepo)
 
 	v1 := app.Group("/api/v1")
+	list := calendarusecase.NewListCalendarsUseCase(calendarRepo, repository.NewCalendarShareRepository(db.DB()))
+	v1.Get("/events/upcoming", Authenticate(jwtManager, userRepo), UpcomingEvents(eventusecase.NewUpcomingUseCase(calendarRepo, list)))
 	calendars := v1.Group("/calendars", Authenticate(jwtManager, userRepo))
 	events := calendars.Group("/:calendar_id/events")
 	events.Post("/", handler.Create)
@@ -869,4 +873,132 @@ func TestEventHandlerReminderWrites(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, string(raw))
 	assert.Empty(t, decode(raw).Reminders)
 	assert.Contains(t, string(raw), `"reminders":[]`)
+}
+
+type upcomingPage struct {
+	Events    []upcomingEventResponse `json:"events"`
+	Truncated bool                    `json:"truncated"`
+}
+
+func getUpcoming(t *testing.T, app *fiber.App, token, query string, status int) upcomingPage {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, "/api/v1/events/upcoming"+query, nil)
+	require.NoError(t, err)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := app.Test(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, status, resp.StatusCode)
+	var page upcomingPage
+	if status == http.StatusOK {
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		assert.NotContains(t, string(body), "ical_data")
+		assert.NotContains(t, string(body), "secret")
+		require.NoError(t, json.Unmarshal(body, &page))
+		require.NotNil(t, page.Events)
+	}
+	return page
+}
+
+func TestUpcomingAccessAndOrdering(t *testing.T) {
+	app, db, caller, own, token := setupEventHandlerTest(t)
+	defer db.Close()
+	ctx := context.Background()
+	f := searchFixture{db: db}
+	other := &user.User{UUID: "other", Username: "other", Email: "other@example.com", IsActive: true}
+	require.NoError(t, repository.NewUserRepository(db.DB()).Create(ctx, other))
+	shares := repository.NewCalendarShareRepository(db.DB())
+	start := time.Date(2027, 9, 1, 9, 0, 0, 0, time.UTC)
+	for _, name := range []string{"a-read", "z-write", "secret-private", "secret-revoked"} {
+		cal := &calendar.Calendar{UUID: name, Name: name, Path: name, UserID: other.ID, Color: "#112233"}
+		require.NoError(t, repository.NewCalendarRepository(db.DB()).Create(ctx, cal))
+		f.addEvent(t, cal, name, name, start, "")
+		if name == "secret-private" {
+			continue
+		}
+		share := &sharing.CalendarShare{UUID: name, CalendarID: cal.ID, SharedWithID: caller.ID, Permission: "read"}
+		if name == "z-write" {
+			share.Permission = "read-write"
+		}
+		require.NoError(t, shares.Create(ctx, share))
+		if name == "secret-revoked" {
+			require.NoError(t, shares.Revoke(ctx, share.ID))
+		}
+	}
+	f.addEvent(t, own, "own", "Mine", start, "")
+	deleted := f.addEvent(t, own, "deleted", "secret", start, "")
+	require.NoError(t, db.DB().Delete(deleted).Error)
+	task := f.addEvent(t, own, "task", "secret", start, "")
+	require.NoError(t, db.DB().Model(task).Update("component_type", calendar.ComponentToDo).Error)
+	page := getUpcoming(t, app, token, "?from=2027-01-01T00:00:00Z", 200)
+	require.Len(t, page.Events, 3)
+	assert.False(t, page.Truncated)
+	assert.Equal(t, "a-read", page.Events[0].CalendarUUID)
+	assert.Equal(t, "#112233", page.Events[0].CalendarColor)
+	assert.Equal(t, "Work", page.Events[1].CalendarName)
+	assert.Equal(t, "z-write", page.Events[2].CalendarUUID)
+}
+
+func TestUpcomingParametersAndLimits(t *testing.T) {
+	app, db, _, cal, token := setupEventHandlerTest(t)
+	defer db.Close()
+	getUpcoming(t, app, "", "", 401)
+	for _, query := range []string{"?limit=0", "?limit=-1", "?limit=abc", "?from=bad", "?from=", "?limit="} {
+		getUpcoming(t, app, token, query, 400)
+	}
+	f := searchFixture{db: db}
+	f.addEvent(t, cal, "past", "past", time.Now().Add(-2*time.Hour), "")
+	assert.Empty(t, getUpcoming(t, app, token, "", 200).Events)
+	f.addEvent(t, cal, "daily", "daily", time.Now().Add(time.Hour), "RRULE:FREQ=DAILY\r\n")
+	page := getUpcoming(t, app, token, "", 200)
+	require.Len(t, page.Events, 7)
+	assert.True(t, page.Truncated)
+	for i, e := range page.Events {
+		require.NotNil(t, e.RecurrenceID)
+		assert.Equal(t, e.Start.UTC().Format(calendar.RecurrenceIDLayout), *e.RecurrenceID)
+		if i > 0 {
+			assert.True(t, e.Start.After(page.Events[i-1].Start))
+		}
+	}
+	page = getUpcoming(t, app, token, "?limit=101", 200)
+	assert.Len(t, page.Events, 100)
+	assert.True(t, page.Truncated)
+}
+
+func TestUpcomingOverlapAndOverrides(t *testing.T) {
+	app, db, _, cal, token := setupEventHandlerTest(t)
+	defer db.Close()
+	f := searchFixture{db: db}
+	start := time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC)
+	f.addEvent(t, cal, "finished", "finished", start.Add(-time.Hour), "")
+	f.addEvent(t, cal, "excluded", "secret", start, "RRULE:FREQ=DAILY;COUNT=1\r\nEXDATE:20270101T090000Z\r\n")
+	f.addEvent(t, cal, "series", "daily", start, "RRULE:FREQ=DAILY;COUNT=10\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:series\r\nRECURRENCE-ID:20270110T090000Z\r\nDTSTART:20270101T083000Z\r\nDTEND:20270101T093000Z\r\nSUMMARY:Moved\r\n")
+	f.addEvent(t, cal, "extended", "secret", start, "RRULE:FREQ=DAILY;COUNT=1\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:extended\r\nRECURRENCE-ID:20270101T090000Z\r\nDTSTART:20270301T090000Z\r\nDTEND:20270301T100000Z\r\nSUMMARY:Postponed\r\n")
+	day := &calendar.CalendarObject{UUID: "day", CalendarID: cal.ID, Path: "day.ics", ICalData: `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:day
+SUMMARY:Day
+DTSTART;VALUE=DATE:20270101
+DTEND;VALUE=DATE:20270102
+END:VEVENT
+END:VCALENDAR`}
+	require.NoError(t, day.PopulateDenormFieldsFromICal())
+	require.NoError(t, db.DB().Create(day).Error)
+	page := getUpcoming(t, app, token, "?from=2027-01-01T11:00:00%2B02:00&limit=2", 200)
+	require.Len(t, page.Events, 2)
+	assert.True(t, page.Truncated)
+	assert.True(t, page.Events[0].IsAllDay)
+	assert.Equal(t, "Moved", page.Events[1].Summary)
+	require.NotNil(t, page.Events[1].RecurrenceID)
+	assert.Equal(t, "20270110T090000Z", *page.Events[1].RecurrenceID)
+
+	// The master index ends in January, but the override is still upcoming.
+	page = getUpcoming(t, app, token, "?from=2027-02-01T00:00:00Z", 200)
+	require.Len(t, page.Events, 1)
+	assert.Equal(t, "Postponed", page.Events[0].Summary)
+	assert.False(t, page.Truncated)
 }

@@ -14,17 +14,17 @@
       </button>
     </template>
 
+    <p v-if="failed" role="alert" class="text-sm text-amber-600 dark:text-amber-400">
+      Could not load upcoming events. Try refreshing.
+    </p>
     <CommonSkeletonList v-if="showSkeleton" :count="4" />
 
-    <div v-else-if="events.length === 0" class="flex flex-col items-center gap-2 py-8 text-center">
+    <div v-else-if="!failed && events.length === 0" class="flex flex-col items-center gap-2 py-8 text-center">
       <i class="pi pi-calendar text-3xl text-surface-300 dark:text-surface-600" />
       <p class="text-sm text-surface-600 dark:text-surface-400">No upcoming events</p>
-      <p class="text-xs text-surface-500 dark:text-surface-400">
-        Nothing scheduled for the rest of {{ horizonLabel }}.
-      </p>
     </div>
 
-    <ul v-else class="space-y-0.5">
+    <ul v-else-if="events.length" class="space-y-0.5">
       <li v-for="item in items" :key="item.key">
         <button
           type="button"
@@ -40,7 +40,7 @@
               {{ item.title }}
             </span>
             <span class="block text-xs text-surface-500 dark:text-surface-400 truncate">
-              {{ item.when }}
+              {{ item.when }} · {{ item.event.calendar_name }}
             </span>
           </span>
           <span
@@ -59,10 +59,11 @@
 
 <script setup lang="ts">
 import type { CalendarEvent } from '~/types/calendar';
-import { useCalendarStore } from '~/stores/calendars';
+import type { UpcomingEvent } from '~/stores/dashboard';
 
 const props = defineProps<{
-  events: CalendarEvent[];
+  events: UpcomingEvent[];
+  failed?: boolean;
   /** Dashboard clock in epoch ms — drives the Today/Tomorrow labels. */
   now: number;
   loading?: boolean;
@@ -73,17 +74,9 @@ defineEmits<{
   'view-all': [];
 }>();
 
-const calendarStore = useCalendarStore();
-
 // Only skeleton on a first load; a background refresh keeps the current list
 // visible instead of flashing placeholders every five minutes.
 const showSkeleton = computed(() => props.loading && props.events.length === 0);
-
-// How far ahead the dashboard actually looked, so the empty state doesn't claim
-// "nothing ever" when it only fetched the current and next month.
-const horizonLabel = computed(() =>
-  addMonths(new Date(props.now), 1).toLocaleDateString(undefined, { month: 'long' })
-);
 
 const items = computed(() =>
   props.events.map((event) => {
@@ -95,7 +88,7 @@ const items = computed(() =>
       key: `${event.id}|${event.recurrence_id ?? ''}|${event.start}`,
       event,
       title: event.summary || '(No title)',
-      color: calendarStore.calendars.find((c) => String(c.id) === String(event.calendar_id))?.color || '#3b82f6',
+      color: event.calendar_color || '#3b82f6',
       relative,
       isNear: relative === 'Today' || relative === 'Tomorrow',
       when: describeWhen(event, start),

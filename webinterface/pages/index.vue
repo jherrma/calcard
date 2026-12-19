@@ -14,7 +14,7 @@
         severity="secondary"
         outlined
         size="small"
-        :loading="dashboardStore.isLoadingEvents || dashboardStore.isLoadingContacts"
+        :loading="dashboardStore.isLoadingUpcoming || dashboardStore.isLoadingEvents || dashboardStore.isLoadingContacts"
         @click="refresh()"
       />
     </header>
@@ -73,7 +73,8 @@
       <DashboardUpcomingEventsCard
         :events="dashboardStore.upcomingEvents"
         :now="dashboardStore.now"
-        :loading="dashboardStore.isLoadingEvents"
+        :loading="dashboardStore.isLoadingUpcoming"
+        :failed="dashboardStore.upcomingFailed"
         @select="openEvent"
         @view-all="navigateTo('/calendar')"
       />
@@ -208,7 +209,7 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null;
 onMounted(async () => {
   clockTimer = setInterval(() => dashboardStore.tick(), CLOCK_INTERVAL_MS);
   refreshTimer = setInterval(() => refresh(), REFRESH_INTERVAL_MS);
-  dashboardStore.tick();
+  dashboardStore.now = Date.now();
   // The mini calendar starts its weeks on the user's first_day_of_week. Usually
   // already loaded at login (useAccentColor asks for preferences); this is a
   // no-op then, and never rejects, so it is not awaited ahead of the events.
