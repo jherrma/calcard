@@ -5,17 +5,13 @@ import type { MonthRange } from '~/utils/dashboardDates';
 import { useCalendarStore } from '~/stores/calendars';
 import { useContactsStore } from '~/stores/contacts';
 
-/**
- * Dashboard state (story 042).
- *
- * There is deliberately NO backend aggregation endpoint: the dashboard composes
- * what the existing per-resource endpoints already return. It keeps its OWN
- * event list rather than reusing `stores/calendars.ts`'s, because that one is
- * bound to whatever range FullCalendar currently displays — sharing it would
- * make the two screens fight over the fetched window. Calendars and address
- * books themselves (colours, permissions, counts) still come from the existing
- * stores so there is one source of truth for them.
- */
+// Upcoming occurrences are independent of the ranges cached for the agenda,
+// statistics and mini calendar.
+export interface UpcomingEvent extends CalendarEvent {
+  calendar_uuid: string;
+  calendar_name: string;
+  calendar_color: string;
+}
 
 /** Upcoming events shown at once — story asks for "next 5-7". */
 export const UPCOMING_EVENTS_LIMIT = 7;
@@ -29,11 +25,8 @@ export const INITIAL_MONTHS = 2;
 /**
  * Months a refresh keeps alive.
  *
- * The widgets themselves only read the current month and the next (agenda,
- * upcoming horizon, "events this month"); every other month in `events` is there
- * purely because the mini calendar was pointed at it. So a refresh keeps the
- * displayed month plus its immediate neighbours — paging one step then needs no
- * fetch — and DROPS everything else from both `events` and `loadedMonths`.
+ * Keep the agenda and statistics current and prefetch next month. For the
+ * mini calendar, retain the displayed month plus its immediate neighbours.
  *
  * Dropping is what bounds the work: month navigation appends for as long as the
  * user clicks, and without pruning a user who paged back to 2020 would make
@@ -66,6 +59,9 @@ function byStartAscending(a: CalendarEvent, b: CalendarEvent): number {
 interface DashboardState {
   /** Every event fetched so far, deduped by {@link eventKey}. */
   events: CalendarEvent[];
+  upcoming: UpcomingEvent[];
+  isLoadingUpcoming: boolean;
+  upcomingFailed: boolean;
   /** `YYYY-MM` keys already fetched, so month navigation doesn't refetch. */
   loadedMonths: string[];
   /**
@@ -97,6 +93,9 @@ interface DashboardState {
 export const useDashboardStore = defineStore('dashboard', {
   state: (): DashboardState => ({
     events: [],
+    upcoming: [],
+    isLoadingUpcoming: false,
+    upcomingFailed: false,
     loadedMonths: [],
     miniMonthKey: '',
     recentContacts: [],
@@ -149,8 +148,8 @@ export const useDashboardStore = defineStore('dashboard', {
      * thing" — and today's all-day events run until midnight, so they remain
      * visible for the whole day rather than vanishing at 00:01.
      */
-    upcomingEvents(state: DashboardState): CalendarEvent[] {
-      return state.events
+    upcomingEvents(state: DashboardState): UpcomingEvent[] {
+      return state.upcoming
         .filter((e: CalendarEvent) => {
           const bounds = eventBounds(e.start, e.end);
           return bounds !== null && bounds.end > state.now;
@@ -193,8 +192,26 @@ export const useDashboardStore = defineStore('dashboard', {
 
   actions: {
     /** Advance the dashboard clock (the page calls this on a 1-minute timer). */
-    tick() {
+    async tick() {
+      const visible = this.upcomingEvents.length;
       this.now = Date.now();
+      if (this.upcomingEvents.length < visible) await this.fetchUpcoming();
+    },
+
+    async fetchUpcoming() {
+      if (this.isLoadingUpcoming) return;
+      this.isLoadingUpcoming = true;
+      try {
+        const result = await useApi()<{ events: UpcomingEvent[]; truncated: boolean }>(
+          `/api/v1/events/upcoming?limit=${UPCOMING_EVENTS_LIMIT}`
+        );
+        this.upcoming = result.events;
+        this.upcomingFailed = false;
+      } catch {
+        this.upcomingFailed = true;
+      } finally {
+        this.isLoadingUpcoming = false;
+      }
     },
 
     /** Point the mini calendar at `month` and make sure its events are loaded. */
@@ -206,10 +223,8 @@ export const useDashboardStore = defineStore('dashboard', {
     },
 
     /**
-     * Re-read everything on screen: calendars + address books, then events and
-     * the recent-contacts preview in parallel. `fetchCalendars`/`fetchAddressBooks`
-     * swallow their own failures into their store's `error`, so this never
-     * rejects — a dead calendars call just leaves the widgets empty.
+     * Fetch upcoming occurrences independently. Month ranges and contact
+     * previews need the refreshed calendar and address book lists first.
      *
      * Mount uses this same path (the page calls it from `onMounted`). It used to
      * have a separate `load()` that only filled in MISSING months, which meant
@@ -227,9 +242,10 @@ export const useDashboardStore = defineStore('dashboard', {
 
       const calendarStore = useCalendarStore();
       const contactsStore = useContactsStore();
+      const upcoming = this.fetchUpcoming();
       await Promise.all([calendarStore.fetchCalendars(), contactsStore.fetchAddressBooks()]);
 
-      await Promise.all([this.reloadEvents(), this.fetchRecentContacts()]);
+      await Promise.all([this.reloadEvents(), this.fetchRecentContacts(), upcoming]);
     },
 
     /**

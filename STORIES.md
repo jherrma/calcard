@@ -156,7 +156,6 @@ filed straight onto the tracker and never got a story file.
 | --- | --- |
 | **045 Error Handling** | A real `NuxtErrorBoundary`, a connectivity indicator, determinate import/export progress (needs an API decision), transient-failure retry, undo. |
 | **049 Responsive** | Touch and mobile-native behaviour: bottom nav, swipe paging, pull-to-refresh, 44 px touch targets, day-view default on phones, correct input types, lazy photos. The layout itself is done. |
-| **#159** `GET /events/upcoming` | Cross-calendar upcoming events with recurrence expansion — would replace the dashboard's per-calendar fan-out the way #156 replaced the search fan-out. |
 | **#157** Per-sharee visibility | Persistent hide/show of a shared collection, honoured over DAV too, without letting a sharee self-leave. Touches the sharing model. |
 | **#112** Dependency majors | The safe sweep landed in #149/#150; the tracked major upgrades remain. |
 | **#68** DAV interop pass | Real clients (iOS/macOS, DAVx⁵, Thunderbird). **Thunderbird 156.0.1 done for #170 task lists on 2026-11-03** (all its rows pass, including mixed legacy calendars and narrowed-set pickup after a restart; see "#170 real-client interop" above). Still open: Apple Calendar/Reminders and DAVx⁵ (+ Tasks.org), including their narrowed-set refresh action. These need physical devices and cannot be done in CI. |

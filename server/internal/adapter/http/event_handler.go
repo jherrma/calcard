@@ -2,6 +2,7 @@ package http
 
 import (
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -379,4 +380,58 @@ func (h *EventHandler) Move(c fiber.Ctx) error {
 	}
 
 	return c.JSON(eventResponseFromObject(obj))
+}
+
+type upcomingEventResponse struct {
+	dto.EventResponse
+	CalendarUUID  string `json:"calendar_uuid"`
+	CalendarName  string `json:"calendar_name"`
+	CalendarColor string `json:"calendar_color"`
+}
+
+// GET /api/v1/events/upcoming
+//
+// Returns {events, truncated} across readable calendars, ordered by start.
+// Includes occurrences ending strictly after RFC 3339
+// from (default now), including ongoing and all-day events. The positive limit
+// defaults to 7 and is capped at 100. truncated means more occurrences exist
+// or a recurrence safety bound prevented complete evaluation.
+func UpcomingEvents(uc *event.UpcomingUseCase) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		userID, err := GetUserIDFromContext(c)
+		if err != nil {
+			return UnauthorizedResponse(c, "missing authentication token")
+		}
+		params := c.Queries()
+		from := time.Now()
+		if raw, ok := params["from"]; ok {
+			parsed, err := time.Parse(time.RFC3339, raw)
+			if err != nil {
+				return BadRequestResponse(c, "Invalid from time format")
+			}
+			from = parsed
+		}
+		limit := 7
+		if raw, ok := params["limit"]; ok {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 1 {
+				return BadRequestResponse(c, "Limit must be a positive integer")
+			}
+			limit = min(n, 100)
+		}
+		items, truncated, err := uc.Execute(c.Context(), userID, from, limit)
+		if err != nil {
+			return ErrorResponse(c, fiber.StatusInternalServerError, "Failed to load upcoming events")
+		}
+		events := make([]upcomingEventResponse, len(items))
+		for i, item := range items {
+			events[i] = upcomingEventResponse{
+				EventResponse: eventResponseFromInstance(item.Instance),
+				CalendarUUID:  item.CalendarUUID,
+				CalendarName:  item.CalendarName,
+				CalendarColor: item.CalendarColor,
+			}
+		}
+		return c.JSON(fiber.Map{"events": events, "truncated": truncated})
+	}
 }

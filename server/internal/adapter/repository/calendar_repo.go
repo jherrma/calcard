@@ -928,3 +928,22 @@ func (r *CalendarRepository) ReplaceFeedObjects(ctx context.Context, calendarID 
 	}
 	return stats, nil
 }
+
+// UpcomingCandidates limits only single events. A series may contribute zero
+// or many results, and its indexed end ignores detached overrides.
+func (r *CalendarRepository) UpcomingCandidates(ctx context.Context, ids []uint, from time.Time, count int) ([]*calendar.CalendarObject, error) {
+	from = from.UTC()
+	base := func() *gorm.DB {
+		return r.db.WithContext(ctx).Where("calendar_objects.calendar_id IN ? AND component_type = ?", ids, calendar.ComponentEvent)
+	}
+	var singles, series []*calendar.CalendarObject
+	err := base().Joins("JOIN calendars ON calendars.id = calendar_objects.calendar_id").
+		Where("recurrence_end_time IS NULL AND start_time IS NOT NULL AND end_time > ?", from).
+		Order("start_time, calendars.uuid, calendar_objects.uuid").Limit(count).Find(&singles).Error
+	if err != nil {
+		return nil, err
+	}
+	err = base().Where("recurrence_end_time IS NOT NULL AND (recurrence_end_time > ? OR UPPER(i_cal_data) LIKE ?)", from, "%RECURRENCE-ID%").
+		Find(&series).Error
+	return append(singles, series...), err
+}
