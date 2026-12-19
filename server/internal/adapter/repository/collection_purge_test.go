@@ -110,6 +110,8 @@ func seedFullAddressBook(t *testing.T, db *gorm.DB, owner *user.User, name strin
 		}
 		require.NoError(t, db.Create(contact).Error)
 		require.NoError(t, db.Create(&addressbook.ContactPhoto{AddressObjectID: contact.ID, PhotoData: "AA==", PhotoType: "JPEG"}).Error)
+		require.NoError(t, db.Create(&addressbook.ContactDate{AddressObjectID: contact.ID, AddressBookID: book.ID,
+			Label: addressbook.LabelBirthday, Month: 3, Day: 12, Yearly: true}).Error)
 		if deleted {
 			require.NoError(t, db.Delete(contact).Error)
 		}
@@ -134,6 +136,7 @@ func bookRows(t *testing.T, db *gorm.DB, f bookFixture) map[string]int64 {
 		"address_books":                countRows(t, db, &addressbook.AddressBook{}, "id = ?", id),
 		"address_objects":              countRows(t, db, &addressbook.AddressObject{}, "address_book_id = ?", id),
 		"contact_photos":               countRows(t, db, &addressbook.ContactPhoto{}, "address_object_id IN ?", f.contacts),
+		"contact_dates":                countRows(t, db, &addressbook.ContactDate{}, "address_book_id = ?", id),
 		"addressbook_sync_change_logs": countRows(t, db, &addressbook.SyncChangeLog{}, "address_book_id = ?", id),
 		"addressbook_shares":           countRows(t, db, &sharing.AddressBookShare{}, "address_book_id = ?", id),
 	}
@@ -299,6 +302,7 @@ func TestPurgeDeletedCollections(t *testing.T) {
 		"calendars":                    1,
 		"addressbook_shares":           1,
 		"contact_photos":               3, // two of the old book, one orphan
+		"contact_dates":                2, // the old book's two contacts
 		"address_objects":              2,
 		"addressbook_sync_change_logs": 3, // two of the old book, one orphan
 		"address_books":                1,

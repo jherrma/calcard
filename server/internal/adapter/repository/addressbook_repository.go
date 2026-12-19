@@ -15,10 +15,78 @@ import (
 
 type AddressBookRepository struct {
 	db *gorm.DB
+	// birthdays is told after a commit which contacts' dates changed (#254),
+	// so the generated birthday calendars follow. Nil in most tests.
+	birthdays addressbook.BirthdaySync
 }
 
 func NewAddressBookRepository(db *gorm.DB) addressbook.Repository {
 	return &AddressBookRepository{db: db}
+}
+
+// SetBirthdaySync registers the listener told about contact-date changes
+// after each commit (#254). Wired once in routes.go; nil turns it off.
+func (r *AddressBookRepository) SetBirthdaySync(s addressbook.BirthdaySync) {
+	r.birthdays = s
+}
+
+// contactDateChange is what one object write did to the contact's dates: the
+// listener is only told when the birthday calendar could show something else.
+type contactDateChange struct {
+	birthday bool // the birthday (or, with one, the name) changed
+}
+
+// replaceContactDates re-derives the contact_dates rows of obj from its vCard
+// inside tx (#254), the way PopulateDenormFieldsFromICal keeps the calendar
+// columns: every write path of an address object goes through here, so the
+// rows never drift from the vCard. A value that does not parse yields no row
+// and never fails the write. oldName is the contact's name before the write
+// ("" for a new contact). It reports whether the birthday calendar is
+// affected: the birthday row changed, or the contact has one and its name
+// changed.
+func replaceContactDates(tx *gorm.DB, obj *addressbook.AddressObject, oldName string) (contactDateChange, error) {
+	var old []addressbook.ContactDate
+	if err := tx.Where("address_object_id = ?", obj.ID).Order("id").Find(&old).Error; err != nil {
+		return contactDateChange{}, err
+	}
+	rows := addressbook.ParseContactDatesFromVCard(obj.VCardData)
+	if err := tx.Where("address_object_id = ?", obj.ID).Delete(&addressbook.ContactDate{}).Error; err != nil {
+		return contactDateChange{}, err
+	}
+	for i := range rows {
+		rows[i].AddressObjectID = obj.ID
+		rows[i].AddressBookID = obj.AddressBookID
+	}
+	if len(rows) > 0 {
+		if err := tx.Create(&rows).Error; err != nil {
+			return contactDateChange{}, err
+		}
+	}
+	oldBirthday, hadBirthday := addressbook.BirthdayOf(old)
+	newBirthday, hasBirthday := addressbook.BirthdayOf(rows)
+	changed := hadBirthday != hasBirthday ||
+		(hasBirthday && (!oldBirthday.SameDate(newBirthday) || oldName != obj.FormattedName || oldBirthday.AddressBookID != obj.AddressBookID))
+	return contactDateChange{birthday: changed}, nil
+}
+
+// deleteContactDates removes the contact_dates rows of one contact and
+// reports whether it had a birthday.
+func deleteContactDates(tx *gorm.DB, objectID uint) (bool, error) {
+	var n int64
+	if err := tx.Model(&addressbook.ContactDate{}).
+		Where("address_object_id = ? AND label = ?", objectID, addressbook.LabelBirthday).
+		Count(&n).Error; err != nil {
+		return false, err
+	}
+	return n > 0, tx.Where("address_object_id = ?", objectID).Delete(&addressbook.ContactDate{}).Error
+}
+
+// notifyContact tells the birthday listener about one contact, after commit.
+func (r *AddressBookRepository) notifyContact(ctx context.Context, change contactDateChange, contactUUID string, bookIDs ...uint) {
+	if r.birthdays == nil || !change.birthday {
+		return
+	}
+	r.birthdays.ContactChanged(ctx, contactUUID, bookIDs...)
 }
 
 func (r *AddressBookRepository) Create(ctx context.Context, ab *addressbook.AddressBook) error {
@@ -135,9 +203,25 @@ func (r *AddressBookRepository) UpdateMetadata(ctx context.Context, ab *addressb
 // (purgeAddressBooks). Every delete path — REST, MCP, a DAV client's DELETE on
 // the collection — ends here.
 func (r *AddressBookRepository) Delete(ctx context.Context, id uint) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	// The owner and the readers lose the book's birthdays (#254): collect
+	// them before the shares go.
+	var affected []uint
+	if r.birthdays != nil {
+		var err error
+		if affected, err = affectedUsers(r.db.WithContext(ctx), []uint{id}); err != nil {
+			return err
+		}
+	}
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return purgeAddressBooks(tx, nil, id)
 	})
+	if err != nil {
+		return err
+	}
+	if r.birthdays != nil && len(affected) > 0 {
+		r.birthdays.UsersChanged(ctx, affected...)
+	}
+	return nil
 }
 
 func (r *AddressBookRepository) GetByUserAndPath(ctx context.Context, userID uint, path string) (*addressbook.AddressBook, error) {
@@ -426,7 +510,8 @@ func (r *AddressBookRepository) CreateObject(ctx context.Context, object *addres
 	object.VCardData = strippedVCard
 	object.ContentLength = len(strippedVCard)
 
-	return r.db.Transaction(func(tx *gorm.DB) error {
+	var change contactDateChange
+	err = r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.WithContext(ctx).Create(object).Error; err != nil {
 			return err
 		}
@@ -441,8 +526,17 @@ func (r *AddressBookRepository) CreateObject(ctx context.Context, object *addres
 				return err
 			}
 		}
+		var err error
+		if change, err = replaceContactDates(tx.WithContext(ctx), object, ""); err != nil {
+			return err
+		}
 		return r.recordAddressBookChange(tx, object.AddressBookID, object.Path, object.UID, "created")
 	})
+	if err != nil {
+		return err
+	}
+	r.notifyContact(ctx, change, object.UUID, object.AddressBookID)
+	return nil
 }
 
 func (r *AddressBookRepository) GetObjectByID(ctx context.Context, id uint) (*addressbook.AddressObject, error) {
@@ -557,7 +651,12 @@ func (r *AddressBookRepository) UpdateObject(ctx context.Context, object *addres
 	object.VCardData = strippedVCard
 	object.ContentLength = len(strippedVCard)
 
-	return r.db.Transaction(func(tx *gorm.DB) error {
+	var change contactDateChange
+	err = r.db.Transaction(func(tx *gorm.DB) error {
+		oldName, err := storedName(tx.WithContext(ctx), object.ID)
+		if err != nil {
+			return err
+		}
 		if err := tx.WithContext(ctx).Save(object).Error; err != nil {
 			return err
 		}
@@ -566,8 +665,28 @@ func (r *AddressBookRepository) UpdateObject(ctx context.Context, object *addres
 		if err := r.upsertPhoto(ctx, tx, object.ID, photoData, photoType); err != nil {
 			return err
 		}
+		if change, err = replaceContactDates(tx.WithContext(ctx), object, oldName); err != nil {
+			return err
+		}
 		return r.recordAddressBookChange(tx, object.AddressBookID, object.Path, object.UID, "modified")
 	})
+	if err != nil {
+		return err
+	}
+	r.notifyContact(ctx, change, object.UUID, object.AddressBookID)
+	return nil
+}
+
+// storedName is the formatted name the contact had before a write.
+func storedName(tx *gorm.DB, objectID uint) (string, error) {
+	var names []string
+	if err := tx.Model(&addressbook.AddressObject{}).Where("id = ?", objectID).Pluck("formatted_name", &names).Error; err != nil {
+		return "", err
+	}
+	if len(names) == 0 {
+		return "", nil
+	}
+	return names[0], nil
 }
 
 // MoveObject reassigns an object to a new address book and records both the
@@ -591,11 +710,20 @@ func (r *AddressBookRepository) MoveObject(ctx context.Context, object *addressb
 	object.VCardData = strippedVCard
 	object.ContentLength = len(strippedVCard)
 
-	return r.db.Transaction(func(tx *gorm.DB) error {
+	var change contactDateChange
+	err = r.db.Transaction(func(tx *gorm.DB) error {
+		oldName, err := storedName(tx.WithContext(ctx), object.ID)
+		if err != nil {
+			return err
+		}
 		if err := tx.WithContext(ctx).Save(object).Error; err != nil {
 			return err
 		}
 		if err := r.upsertPhoto(ctx, tx, object.ID, photoData, photoType); err != nil {
+			return err
+		}
+		// The dates move with the contact (their book id changes).
+		if change, err = replaceContactDates(tx.WithContext(ctx), object, oldName); err != nil {
 			return err
 		}
 		// Target book sees the object arrive.
@@ -605,6 +733,11 @@ func (r *AddressBookRepository) MoveObject(ctx context.Context, object *addressb
 		// Source book sees the object leave.
 		return r.recordAddressBookChange(tx, sourceAddressBookID, object.Path, object.UID, "deleted")
 	})
+	if err != nil {
+		return err
+	}
+	r.notifyContact(ctx, change, object.UUID, sourceAddressBookID, object.AddressBookID)
+	return nil
 }
 
 // upsertPhoto persists the extracted PHOTO for an address object: it inserts or
@@ -635,7 +768,9 @@ func (r *AddressBookRepository) upsertPhoto(ctx context.Context, tx *gorm.DB, ob
 }
 
 func (r *AddressBookRepository) DeleteObjectByUUID(ctx context.Context, uuid string) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
+	var change contactDateChange
+	var bookID uint
+	err := r.db.Transaction(func(tx *gorm.DB) error {
 		// Look up the object first so we still have its AddressBookID /
 		// Path / UID after the soft-delete — we need them for the change
 		// log entry below.
@@ -658,8 +793,19 @@ func (r *AddressBookRepository) DeleteObjectByUUID(ctx context.Context, uuid str
 		if err := r.upsertPhoto(ctx, tx, obj.ID, "", ""); err != nil {
 			return err
 		}
+		// The parsed dates (#254) go with the contact.
+		hadBirthday, err := deleteContactDates(tx.WithContext(ctx), obj.ID)
+		if err != nil {
+			return err
+		}
+		change, bookID = contactDateChange{birthday: hadBirthday}, obj.AddressBookID
 		return r.recordAddressBookChange(tx, obj.AddressBookID, obj.Path, obj.UID, "deleted")
 	})
+	if err != nil {
+		return err
+	}
+	r.notifyContact(ctx, change, uuid, bookID)
+	return nil
 }
 
 // recordAddressBookChange advances the address book's sync token and writes

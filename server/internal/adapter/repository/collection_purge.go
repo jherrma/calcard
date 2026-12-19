@@ -137,6 +137,8 @@ func deleteAddressBookContents(tx *gorm.DB, counts purgeCounts, m collectionMatc
 	}{
 		{&sharing.AddressBookShare{}, m.where("address_book_id"), m.ids},
 		{&addressbook.ContactPhoto{}, "address_object_id IN (?)", contacts},
+		// The parsed contact dates (#254) carry the book id themselves.
+		{&addressbook.ContactDate{}, m.where("address_book_id"), m.ids},
 		{&addressbook.AddressObject{}, m.where("address_book_id"), m.ids},
 		{&addressbook.SyncChangeLog{}, m.where("address_book_id"), m.ids},
 	}

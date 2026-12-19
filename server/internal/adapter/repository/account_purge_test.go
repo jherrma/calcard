@@ -24,7 +24,7 @@ var accountModels = []any{
 	&user.User{}, &user.EmailVerification{}, &user.RefreshToken{}, &user.PasswordReset{},
 	&user.AppPassword{}, &user.OAuthConnection{}, &user.UserPreference{},
 	&calendar.Calendar{}, &calendar.CalendarObject{}, &calendar.SyncChangeLog{}, &calendar.CalendarSubscription{}, &calendar.AlarmAcknowledgement{},
-	&addressbook.AddressBook{}, &addressbook.AddressObject{}, &addressbook.ContactPhoto{}, &addressbook.SyncChangeLog{},
+	&addressbook.AddressBook{}, &addressbook.AddressObject{}, &addressbook.ContactDate{}, &addressbook.ContactPhoto{}, &addressbook.SyncChangeLog{},
 	&user.CalDAVCredential{}, &user.CardDAVCredential{}, &user.MCPToken{},
 	&sharing.CalendarShare{}, &sharing.AddressBookShare{},
 }

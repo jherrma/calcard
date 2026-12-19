@@ -67,7 +67,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		// the same transaction, so delete_calendar needs the table.
 		&calendar.CalendarSubscription{},
 		&addressbook.AddressBook{},
-		&addressbook.AddressObject{},
+		&addressbook.AddressObject{}, &addressbook.ContactDate{},
 		&addressbook.ContactPhoto{},
 		&addressbook.SyncChangeLog{},
 		&sharing.CalendarShare{},

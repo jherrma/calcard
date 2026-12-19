@@ -25,6 +25,11 @@ func (uc *CreateUseCase) Execute(ctx context.Context, userID uint, addressBookID
 	if input.UID == "" {
 		input.UID = uuid.New().String()
 	}
+	if input.Dates != nil {
+		if _, err := ToDomainDates(input.Dates); err != nil {
+			return nil, err
+		}
+	}
 
 	vcardData, err := ToVCard(input)
 	if err != nil {

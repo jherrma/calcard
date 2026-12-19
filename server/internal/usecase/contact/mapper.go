@@ -28,6 +28,9 @@ func ToContact(vcardData string) (*contact.Contact, error) {
 		Notes:         card.PreferredValue(vcard.FieldNote),
 	}
 
+	// Dates (#254): the birthday, anniversaries and labelled dates.
+	c.Dates = FromDomainDates(addressbook.ParseContactDates(card))
+
 	// Name
 	if n := card.Name(); n != nil {
 		c.FamilyName = n.FamilyName
@@ -117,6 +120,16 @@ var managedVCardFields = []string{
 // applyContactToCard writes the managed contact fields onto card, replacing any
 // existing managed values but preserving unmanaged properties already present.
 func applyContactToCard(card vcard.Card, c *contact.Contact) {
+	// The stored birthday, so an unchanged one keeps its parameters
+	// (X-APPLE-OMIT-YEAR, a reminder override, #254).
+	var oldBirthday *vcard.Field
+	for _, f := range card[vcard.FieldBirthday] {
+		if f.Group == "" {
+			oldBirthday = f
+			break
+		}
+	}
+
 	// Clear the managed fields before re-writing them, but only the plain
 	// (ungrouped) instances. Grouped entries such as item1.URL are part of an
 	// Apple-style custom-label linkage (item1.URL + item1.X-ABLabel); deleting
@@ -166,8 +179,20 @@ func applyContactToCard(card vcard.Card, c *contact.Contact) {
 	if c.Title != "" {
 		card.SetValue(vcard.FieldTitle, c.Title)
 	}
-	if c.Birthday != "" {
-		card.SetValue(vcard.FieldBirthday, c.Birthday)
+	if c.Dates != nil {
+		// A dates list replaces every date of the contact (#254). The
+		// Birthday field still applies when the list has no birthday.
+		rows, _ := ToDomainDates(c.Dates)
+		addressbook.WriteContactDates(card, rows)
+		if _, ok := addressbook.BirthdayOf(rows); !ok && c.Birthday != "" {
+			card.SetValue(vcard.FieldBirthday, c.Birthday)
+		}
+	} else if c.Birthday != "" {
+		if oldBirthday != nil && oldBirthday.Value == c.Birthday {
+			card.Add(vcard.FieldBirthday, oldBirthday)
+		} else {
+			card.SetValue(vcard.FieldBirthday, c.Birthday)
+		}
 	}
 	if c.Notes != "" {
 		card.SetValue(vcard.FieldNote, c.Notes)

@@ -73,7 +73,44 @@ func RunDataMigrations(db *gorm.DB) error {
 	if err := releaseRevokedCredentialUsernames(db); err != nil {
 		return fmt.Errorf("release revoked credential usernames: %w", err)
 	}
+	// After the purges, so no row is derived for a contact about to go.
+	if err := backfillContactDates(db, now); err != nil {
+		return fmt.Errorf("backfill contact dates: %w", err)
+	}
 	return nil
+}
+
+// backfillContactDatesMarkerKey is the system_settings key that records that
+// backfillContactDates has run (value: when, RFC 3339 UTC).
+const backfillContactDatesMarkerKey = "migration.backfill_contact_dates.v1"
+
+// backfillContactDates derives the contact_dates rows (#254) of every live
+// contact stored before the table existed. ONE-SHOT: it claims
+// backfillContactDatesMarkerKey in the same transaction as its writes; every
+// write path keeps the rows current afterwards. It is safe to run again
+// (delete the marker row): each contact's rows are deleted and re-derived from
+// its vCard, the source of truth, so a second run leaves the same rows. A
+// vCard that does not decode, or a date that does not parse, yields no row.
+// It writes nothing but contact_dates: no ETag, sync token or updated_at
+// changes, so no CardDAV client re-downloads anything.
+func backfillContactDates(db *gorm.DB, now time.Time) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		claimed, err := claimMarker(tx, backfillContactDatesMarkerKey, now)
+		if err != nil || !claimed {
+			return err // not claimed: ran before
+		}
+		var batch []addressbook.AddressObject
+		return tx.Model(&addressbook.AddressObject{}).
+			Select("id", "address_book_id", "v_card_data", "formatted_name").
+			FindInBatches(&batch, migrationBatchSize, func(btx *gorm.DB, _ int) error {
+				for i := range batch {
+					if err := repository.RebuildContactDates(btx.Session(&gorm.Session{NewDB: true}), &batch[i]); err != nil {
+						return err
+					}
+				}
+				return nil
+			}).Error
+	})
 }
 
 // purgeDeletedAccounts removes the data of accounts deleted before account

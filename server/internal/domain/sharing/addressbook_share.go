@@ -20,6 +20,13 @@ type AddressBookShare struct {
 	DeletedAt     gorm.DeletedAt          `gorm:"index" json:"-"`
 	AddressBook   addressbook.AddressBook `gorm:"foreignKey:AddressBookID" json:"-"`
 	SharedWith    user.User               `gorm:"foreignKey:SharedWithID" json:"shared_with"`
+
+	// HideBirthdays is the reader-side "show in birthday calendar" setting
+	// (#254), inverted so existing rows and new shares default to shown: the
+	// sharee's generated birthday calendar leaves out this book's birthdays
+	// while it is true. Only the sharee changes it; the owner and other
+	// readers are unaffected.
+	HideBirthdays bool `gorm:"not null;default:false" json:"-"`
 }
 
 // TableName overrides the table name
