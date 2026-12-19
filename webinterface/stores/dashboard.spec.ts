@@ -681,6 +681,52 @@ describe('upcoming occurrences', () => {
     expect(store.todayEvents).toEqual([today]);
   });
 
+  it('lets a refresh overtake a running fetch: the newest answer wins', async () => {
+    const stale = upcoming(event('stale', new Date(2026, 7, 1, 9), new Date(2026, 7, 1, 10)));
+    const fresh = upcoming(event('fresh', new Date(2026, 7, 2, 9), new Date(2026, 7, 2, 10)));
+    const answers: Array<(value: unknown) => void> = [];
+    apiMock.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const store = useDashboardStore();
+    store.now = NOW.getTime();
+
+    const tickFetch = store.fetchUpcoming();
+    const refreshFetch = store.fetchUpcoming();
+    expect(apiMock).toHaveBeenCalledTimes(2);
+    expect(store.isLoadingUpcoming).toBe(true);
+
+    answers[1]!({ events: [fresh], truncated: false });
+    await refreshFetch;
+    expect(store.upcoming).toEqual([fresh]);
+    expect(store.isLoadingUpcoming).toBe(false);
+
+    // The older request settles last and must not bring its list back.
+    answers[0]!({ events: [stale], truncated: false });
+    await tickFetch;
+    expect(store.upcoming).toEqual([fresh]);
+    expect(store.isLoadingUpcoming).toBe(false);
+  });
+
+  it('ignores the outcome of an overtaken fetch, a failure included', async () => {
+    const fresh = upcoming(event('fresh', new Date(2026, 7, 2, 9), new Date(2026, 7, 2, 10)));
+    const pending: Array<{ resolve: (value: unknown) => void; reject: (reason: unknown) => void }> = [];
+    apiMock.mockImplementation(() => new Promise((resolve, reject) => pending.push({ resolve, reject })));
+    const store = useDashboardStore();
+    store.now = NOW.getTime();
+
+    const older = store.fetchUpcoming();
+    const newer = store.fetchUpcoming();
+    pending[0]!.reject(new Error('offline'));
+    await older;
+    expect(store.upcomingFailed).toBe(false);
+    expect(store.isLoadingUpcoming).toBe(true);
+
+    pending[1]!.resolve({ events: [fresh], truncated: false });
+    await newer;
+    expect(store.upcoming).toEqual([fresh]);
+    expect(store.upcomingFailed).toBe(false);
+    expect(store.isLoadingUpcoming).toBe(false);
+  });
+
   it('refills the list when a displayed occurrence ends', async () => {
     const store = useDashboardStore();
     const now = Date.now();

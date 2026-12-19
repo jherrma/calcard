@@ -1,17 +1,17 @@
-import type { Calendar, CalendarEvent } from '~/types/calendar';
+import type { Calendar, CalendarEvent, UpcomingEvent, UpcomingEventsResponse } from '~/types/calendar';
 import type { AddressBook, Contact } from '~/types/contacts';
 // Type-only: the FUNCTIONS in utils/ are auto-imported, exported interfaces are not.
 import type { MonthRange } from '~/utils/dashboardDates';
 import { useCalendarStore } from '~/stores/calendars';
 import { useContactsStore } from '~/stores/contacts';
 
-// Upcoming occurrences are independent of the ranges cached for the agenda,
-// statistics and mini calendar.
-export interface UpcomingEvent extends CalendarEvent {
-  calendar_uuid: string;
-  calendar_name: string;
-  calendar_color: string;
-}
+/**
+ * Sequence number of the newest `fetchUpcoming` call. Each call takes the next
+ * number and only the newest one may write its answer, failure or loading flag,
+ * so an older request that settles late (a clock tick's refill overtaken by a
+ * manual refresh) can never put stale occurrences back on screen.
+ */
+let upcomingRequest = 0;
 
 /** Upcoming events shown at once — story asks for "next 5-7". */
 export const UPCOMING_EVENTS_LIMIT = 7;
@@ -198,19 +198,27 @@ export const useDashboardStore = defineStore('dashboard', {
       if (this.upcomingEvents.length < visible) await this.fetchUpcoming();
     },
 
+    /**
+     * Load the next occurrences across every readable calendar (#159). They
+     * are independent of the month ranges cached for the agenda, statistics and
+     * mini calendar. A call made while another is in flight is sent anyway and
+     * its answer wins (see {@link upcomingRequest}): returning early instead
+     * would let a refresh show what an older, still running request fetched.
+     */
     async fetchUpcoming() {
-      if (this.isLoadingUpcoming) return;
+      const request = ++upcomingRequest;
       this.isLoadingUpcoming = true;
       try {
-        const result = await useApi()<{ events: UpcomingEvent[]; truncated: boolean }>(
+        const result = await useApi()<UpcomingEventsResponse>(
           `/api/v1/events/upcoming?limit=${UPCOMING_EVENTS_LIMIT}`
         );
+        if (request !== upcomingRequest) return;
         this.upcoming = result.events;
         this.upcomingFailed = false;
       } catch {
-        this.upcomingFailed = true;
+        if (request === upcomingRequest) this.upcomingFailed = true;
       } finally {
-        this.isLoadingUpcoming = false;
+        if (request === upcomingRequest) this.isLoadingUpcoming = false;
       }
     },
 
