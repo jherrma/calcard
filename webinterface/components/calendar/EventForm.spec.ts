@@ -687,6 +687,52 @@ describe('EventForm rejects an incomplete typed date in an all-day field', () =>
   });
 });
 
+// The timed Start and End fields on the 12-hour clock: there PrimeVue's own
+// parser reads a one-digit day (`2026-12-2 11:00 AM`, typed on the way to
+// `2026-12-20`), committed it and rewrote the field to `2026-12-02 11:00 AM`
+// under the cursor, so the next digit made it `2026-12-002 11:00 AM`.
+describe('EventForm timed fields on the 12-hour clock commit a complete date only', () => {
+  async function twelveHourForm() {
+    seedStores({ [PREF_TIME_FORMAT]: '12h' });
+    const wrapper = mount(EventForm, {
+      props: { event: baseEvent() },
+      shallow: true,
+      attachTo: document.body,
+      global: { plugins: [pinia, PrimeVue], stubs: { DatePicker: false, InputText: false } },
+    });
+    await nextTick();
+    return { wrapper, vm: wrapper.vm as unknown as FormVm };
+  }
+
+  const field = (wrapper: ReturnType<typeof mount>, id: string) => {
+    const found = wrapper.findAllComponents({ name: 'DatePicker' }).find(c => c.attributes('id') === id);
+    expect(found).toBeTruthy();
+    return found!.find('input');
+  };
+
+  it.each(['event-start', 'event-end'] as const)('%s: does not commit a short day while it is being typed', async (id) => {
+    const { wrapper, vm } = await twelveHourForm();
+    const key = id === 'event-start' ? 'start' : 'end';
+    const before = vm.form[key].getTime();
+    const input = field(wrapper, id);
+
+    (input.element as HTMLInputElement).value = '2026-12-2 11:00 AM';
+    await input.trigger('input');
+    await nextTick();
+    await nextTick();
+
+    expect(vm.form[key].getTime()).toBe(before);
+    expect((input.element as HTMLInputElement).value).toBe('2026-12-2 11:00 AM');
+
+    (input.element as HTMLInputElement).value = '2026-12-20 11:00 AM';
+    await input.trigger('input');
+    await nextTick();
+
+    expect(vm.form[key]).toEqual(new Date(2026, 11, 20, 11, 0, 0, 0));
+    wrapper.unmount();
+  });
+});
+
 // PrimeVue's DatePicker (4.5.5) starts listening for a click outside its popup
 // only once the popup's enter transition has ended. A click on another field
 // before that left the popup open with the focus elsewhere, where it could

@@ -468,7 +468,8 @@ watch(() => form.all_day, () => {
 });
 
 // While a date field is focused, its picker's popup must not take the focus.
-// An all-day field commits a full-width date only, like the timed ones.
+// A field commits complete typed text only: a full-width date, with a time
+// when it shows one, on either clock.
 // Every popup closes on a click outside it, even one right after it opened.
 const startPicker = ref<DateFieldPicker & DateOnlyPicker & DatePickerPopup>();
 const endPicker = ref<DateFieldPicker & DateOnlyPicker & DatePickerPopup>();

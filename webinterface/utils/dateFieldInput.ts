@@ -124,21 +124,23 @@ export function keepFocusInTheField(picker: DateFieldPicker | null | undefined):
 export interface DateOnlyPicker {
   showTime: boolean;
   timeOnly: boolean;
+  hourFormat: string;
   parseValue: (text: string) => unknown;
 }
 
 /**
- * Lets a date-only field (all-day) commit a typed date only once it is a
- * complete, full-width `YYYY-MM-DD`, as the timed fields do.
+ * Lets a Start or End field commit typed text only once it is complete: a
+ * full-width `YYYY-MM-DD` in a date-only field (all-day), and what
+ * `parseTypedDateTime` accepts in a field that shows a time.
  *
  * PrimeVue's DatePicker (4.5.5) reads a one-digit day: `2026-12-2`, typed on
  * the way to `2026-12-20`, is the 2nd to it. It commits that at once and
  * rewrites the field to `2026-12-02` under the cursor, so the next digit makes
- * it `2026-12-002`, which is no date, and the form kept the 2nd. Here its
- * parser refuses text that is not a complete date, the way it already refuses
- * `2026-12-0`, and the picker leaves the field alone until the date is
- * complete. A field that shows a time is not touched (`parseTypedDateTime`
- * commits those).
+ * it `2026-12-002`, which is no date, and the form kept the 2nd. The same
+ * happens with a time on the 12-hour clock (`2026-12-2 11:00 AM`); on the
+ * 24-hour clock its parser fails on its own. Here its parser refuses text that
+ * is not complete, the way it already refuses `2026-12-0`, and the picker
+ * leaves the field alone until it is. A time-only picker is not touched.
  */
 export function commitCompleteDatesOnly(picker: DateOnlyPicker | null | undefined): void {
   if (!picker) return;
@@ -146,8 +148,11 @@ export function commitCompleteDatesOnly(picker: DateOnlyPicker | null | undefine
   const parseValue = picker.parseValue;
 
   picker.parseValue = function (this: DateOnlyPicker, text: string) {
-    if (!this.showTime && !this.timeOnly && text && text.trim() !== '' && !parseTypedDate(text)) {
-      throw new Error('Incomplete date');
+    if (!this.timeOnly && text && text.trim() !== '') {
+      const complete = this.showTime
+        ? parseTypedDateTime(text, this.hourFormat === '12' ? '12' : '24')
+        : parseTypedDate(text);
+      if (!complete) throw new Error('Incomplete date');
     }
     return parseValue.call(this, text);
   };

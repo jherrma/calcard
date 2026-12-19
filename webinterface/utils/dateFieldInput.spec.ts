@@ -170,11 +170,12 @@ describe('closeOnOutsideClickAtOnce', () => {
 });
 
 describe('commitCompleteDatesOnly', () => {
-  const fakePicker = (showTime: boolean) => {
+  const fakePicker = (showTime: boolean, hourFormat = '24') => {
     const parsed: string[] = [];
     const picker = {
       showTime,
       timeOnly: false,
+      hourFormat,
       parseValue(text: string): unknown {
         parsed.push(text);
         return new Date(2026, 11, 2);
@@ -201,11 +202,24 @@ describe('commitCompleteDatesOnly', () => {
     expect(parsed).toEqual(['2026-12-20', '']);
   });
 
-  it('leaves a field with a time alone', () => {
-    const { picker, parsed } = fakePicker(true);
+  it('refuses a short day in a field with a time, on either clock', () => {
+    const twelve = fakePicker(true, '12');
+    expect(() => twelve.picker.parseValue('2026-12-2 11:00 AM')).toThrow();
+    expect(() => twelve.picker.parseValue('2026-12-20 11:00')).toThrow();
+    expect(twelve.parsed).toEqual([]);
 
-    picker.parseValue('2026-12-2 09:30');
+    const twentyFour = fakePicker(true, '24');
+    expect(() => twentyFour.picker.parseValue('2026-12-2 09:30')).toThrow();
+    expect(twentyFour.parsed).toEqual([]);
+  });
 
-    expect(parsed).toEqual(['2026-12-2 09:30']);
+  it('hands a complete date and time to the picker', () => {
+    const twelve = fakePicker(true, '12');
+    twelve.picker.parseValue('2026-12-20 11:00 AM');
+    expect(twelve.parsed).toEqual(['2026-12-20 11:00 AM']);
+
+    const twentyFour = fakePicker(true, '24');
+    twentyFour.picker.parseValue('2026-12-20 09:30');
+    expect(twentyFour.parsed).toEqual(['2026-12-20 09:30']);
   });
 });
