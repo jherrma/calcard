@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -190,10 +189,7 @@ func TestUpcomingIndexesPostgres(t *testing.T) {
 	if dsn == "" {
 		t.Skip(alarmIndexPostgresEnv + " not set")
 	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.Exec("DROP TABLE IF EXISTS calendar_objects").Error)
-	t.Cleanup(func() { _ = db.Exec("DROP TABLE IF EXISTS calendar_objects") })
+	db := openPostgresTestSchema(t, dsn, "upcomingidx")
 	seedUpcomingRows(t, db)
 	for name, want := range map[string]string{
 		"idx_calobj_cal_overrides": "WHERE (has_overrides = true)",
@@ -201,7 +197,7 @@ func TestUpcomingIndexesPostgres(t *testing.T) {
 		"idx_calobj_cal_end":       "(calendar_id, end_time) WHERE (recurrence_end_time IS NULL)",
 	} {
 		var def string
-		require.NoError(t, db.Raw("SELECT indexdef FROM pg_indexes WHERE tablename = 'calendar_objects' AND indexname = ?", name).Scan(&def).Error)
+		require.NoError(t, db.Raw("SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'calendar_objects' AND indexname = ?", name).Scan(&def).Error)
 		require.NotEmpty(t, def, name)
 		assert.Contains(t, def, want, name)
 	}
