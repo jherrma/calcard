@@ -20,7 +20,6 @@ import (
 	"github.com/jherrma/caldav-server/internal/domain/sharing"
 	"github.com/jherrma/caldav-server/internal/domain/user"
 	"github.com/jherrma/caldav-server/internal/infrastructure/database"
-	calendarusecase "github.com/jherrma/caldav-server/internal/usecase/calendar"
 	eventusecase "github.com/jherrma/caldav-server/internal/usecase/event"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -82,8 +81,7 @@ func setupEventHandlerTest(t *testing.T) (*fiber.App, database.Database, *user.U
 	handler := NewEventHandler(eventListUC, eventGetUC, eventCreateUC, eventUpdateUC, eventDeleteUC, eventMoveUC, calendarRepo)
 
 	v1 := app.Group("/api/v1")
-	list := calendarusecase.NewListCalendarsUseCase(calendarRepo, repository.NewCalendarShareRepository(db.DB()))
-	v1.Get("/events/upcoming", Authenticate(jwtManager, userRepo), UpcomingEvents(eventusecase.NewUpcomingUseCase(calendarRepo, list)))
+	v1.Get("/events/upcoming", Authenticate(jwtManager, userRepo), UpcomingEvents(eventusecase.NewUpcomingUseCase(calendarRepo)))
 	calendars := v1.Group("/calendars", Authenticate(jwtManager, userRepo))
 	events := calendars.Group("/:calendar_id/events")
 	events.Post("/", handler.Create)
