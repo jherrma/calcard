@@ -61,16 +61,17 @@ func (uc *UpcomingUseCase) Execute(ctx context.Context, userID uint, from time.T
 		if cal == nil {
 			continue
 		}
-		incomplete, err := calendar.WalkUpcoming(obj, from, limit+1, func(inst calendar.EventInstance) {
+		incomplete, err := calendar.WalkUpcoming(obj, from, limit+1, func(inst calendar.EventInstance) bool {
 			item := UpcomingEvent{inst, cal.UUID, cal.Name, cal.Color}
 			pos, _ := slices.BinarySearchFunc(best, item, compareUpcoming)
 			if pos > limit {
-				return
+				return false
 			}
 			if len(best) > limit {
 				best = best[:limit]
 			}
 			best = slices.Insert(best, pos, item)
+			return true
 		})
 		if err != nil {
 			return nil, false, err
