@@ -24,12 +24,14 @@
       />
 
       <!-- Calendar: fills the rest of the column, edge to edge. min-h-0 lets a
-           long month shrink (it scrolls inside) instead of growing the page. -->
+           long month shrink (it scrolls inside) instead of growing the page.
+           calendar-page-grid drops the grid's own top and left borders: the
+           toolbar and the calendar list draw those lines (fullcalendar.css). -->
       <ClientOnly>
         <FullCalendar
           ref="calendarRef"
           :options="calendarOptions"
-          class="flex-1 min-h-0"
+          class="calendar-page-grid flex-1 min-h-0"
         />
         <template #fallback>
           <div class="flex-1 flex items-center justify-center">
@@ -118,9 +120,6 @@ import type { Calendar, CalendarEvent } from '~/types/calendar';
 definePageMeta({
   middleware: 'auth',
   layout: 'default',
-  // The calendar needs the width: the app sidebar stays closed here at every
-  // width and is opened from the header, so the grid gets its 256px.
-  hideSidebar: true,
 });
 
 const calendarStore = useCalendarStore();
@@ -130,6 +129,13 @@ const confirm = useConfirm();
 const route = useRoute();
 
 const calendarRef = ref<InstanceType<typeof FullCalendar>>();
+
+// FullCalendar re-measures itself on a window resize only, before the layout's
+// column has finished moving: follow its own element instead.
+useCalendarAutoSize(
+  computed(() => calendarRef.value?.$el as HTMLElement | undefined),
+  () => calendarRef.value?.getApi().updateSize(),
+);
 const showAddCalendarDialog = ref(false);
 const showCalendarSettingsDialog = ref(false);
 const settingsCalendar = ref<Calendar | null>(null);

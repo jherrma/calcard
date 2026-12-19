@@ -88,3 +88,22 @@
   border-top-color: transparent;
   border-bottom-color: transparent;
 }
+
+/*
+ * The calendar page's grid runs edge to edge in its column (no wrapper
+ * padding), so its own frame doubled the lines around it (#270): the
+ * toolbar's bottom border sat on the grid's top border, and from lg up the
+ * calendar list's right border sat against the grid's left border. Those two
+ * lines belong to the toolbar and the list; the grid keeps its left border
+ * below lg, where the list is hidden. The cells draw the right and bottom
+ * edges, as before.
+ */
+.calendar-page-grid.fc-theme-standard .fc-scrollgrid {
+  border-top-width: 0;
+}
+
+@screen lg {
+  .calendar-page-grid.fc-theme-standard .fc-scrollgrid {
+    border-left-width: 0;
+  }
+}

@@ -1,9 +1,10 @@
 // @vitest-environment nuxt
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import type { TestingPinia } from '@pinia/testing';
+import PrimeVue from 'primevue/config';
 import EventForm from './EventForm.vue';
 import { useCalendarStore } from '~/stores/calendars';
 import {
@@ -436,5 +437,407 @@ describe('EventForm reminders', () => {
     (vm as ReminderVm).reminders = [];
     vm.handleSubmit();
     expect(submitted(wrapper)).not.toHaveProperty('reminders');
+  });
+});
+
+// #270: the Enter guard alone let an incomplete date through. On blur PrimeVue
+// puts the previous value back into the field, so Save then sent the old date.
+describe('EventForm rejects an incomplete typed date on blur and Save', () => {
+  type DateFieldVm = FormVm & { errors: Record<string, string> };
+  const FORMAT_24 = 'Use the format YYYY-MM-DD HH:MM';
+
+  // The shallow DatePicker stub re-emits what the real picker emits: `input`
+  // with the native event, `blur` with { originalEvent, value } before it puts
+  // the previous value back, `keydown` for Enter.
+  const picker = (wrapper: ReturnType<typeof mount>, id: string) => {
+    const found = wrapper.findAllComponents({ name: 'DatePicker' }).find(c => c.attributes('id') === id);
+    expect(found).toBeTruthy();
+    return found!;
+  };
+  const typeInto = (wrapper: ReturnType<typeof mount>, id: string, text: string) => {
+    const target = { value: text } as HTMLInputElement;
+    picker(wrapper, id).vm.$emit('input', { target } as unknown as Event);
+  };
+  const blur = (wrapper: ReturnType<typeof mount>, id: string, text: string) => {
+    picker(wrapper, id).vm.$emit('blur', { originalEvent: new Event('blur'), value: text });
+  };
+
+  async function timedForm() {
+    const mounted = await mountForm(baseEvent());
+    mounted.vm.form.all_day = false;
+    await nextTick();
+    return { ...mounted, vm: mounted.vm as DateFieldVm };
+  }
+
+  it('shows the Enter error when the field is left with an incomplete date', async () => {
+    const { wrapper, vm } = await timedForm();
+    typeInto(wrapper, 'event-start', '2026-12-0');
+    blur(wrapper, 'event-start', '2026-12-0');
+    await nextTick();
+
+    expect(vm.errors.start).toBe(FORMAT_24);
+    expect(wrapper.text()).toContain(FORMAT_24);
+  });
+
+  it('does not save the previous date after the field put it back', async () => {
+    const { wrapper, vm } = await timedForm();
+    const before = vm.form.end.getTime();
+    typeInto(wrapper, 'event-end', '2026-12-0');
+    // In the browser the popup's closing re-render puts the old value back
+    // even before the blur, so blur reports the old, valid text.
+    blur(wrapper, 'event-end', '2026-02-09 12:00');
+    await nextTick();
+    expect(vm.errors.end).toBe(FORMAT_24);
+    // PrimeVue has put the old value back; the form still holds it.
+    expect(vm.form.end.getTime()).toBe(before);
+
+    vm.handleSubmit();
+
+    expect(wrapper.emitted('submit')).toBeFalsy();
+    expect(vm.errors.end).toBe(FORMAT_24);
+  });
+
+  it('puts the typed text back into the field after the picker restored the old one', async () => {
+    const { wrapper } = await timedForm();
+    typeInto(wrapper, 'event-start', '2026-12-0');
+    const input = document.createElement('input');
+    input.value = '2026-02-09 11:00'; // what the picker put back
+    const originalEvent = new Event('blur');
+    Object.defineProperty(originalEvent, 'target', { value: input });
+    picker(wrapper, 'event-start').vm.$emit('blur', { originalEvent, value: input.value });
+    await nextTick();
+    await nextTick();
+
+    expect(input.value).toBe('2026-12-0');
+  });
+
+  it('refuses Save even when no blur came first', async () => {
+    const { wrapper, vm } = await timedForm();
+    typeInto(wrapper, 'event-start', '2026-12-0');
+
+    vm.handleSubmit();
+
+    expect(wrapper.emitted('submit')).toBeFalsy();
+    expect(vm.errors.start).toBe(FORMAT_24);
+  });
+
+  it('uses the 12-hour message on the 12-hour clock', async () => {
+    seedStores({ [PREF_TIME_FORMAT]: '12h' });
+    const wrapper = mount(EventForm, { props: { event: baseEvent() }, shallow: true, global: { plugins: [pinia] } });
+    const vm = wrapper.vm as unknown as DateFieldVm;
+    blur(wrapper, 'event-start', '2026-12-01 09:30');
+    vm.handleSubmit();
+
+    expect(wrapper.emitted('submit')).toBeFalsy();
+    expect(vm.errors.start).toBe('Use the format YYYY-MM-DD hh:mm AM/PM');
+  });
+
+  it('saves once a complete date is typed', async () => {
+    const { wrapper, vm } = await timedForm();
+    typeInto(wrapper, 'event-start', '2026-12-0');
+    blur(wrapper, 'event-start', '2026-12-0');
+    typeInto(wrapper, 'event-start', '2026-02-09 09:30');
+    blur(wrapper, 'event-start', '2026-02-09 09:30');
+
+    vm.handleSubmit();
+
+    expect(vm.errors.start).toBeUndefined();
+    const payload = wrapper.emitted('submit')![0]![0] as EventFormData;
+    expect(payload.start).toEqual(new Date(2026, 1, 9, 9, 30, 0, 0));
+  });
+
+  it('saves once a day is picked in the popup', async () => {
+    const { wrapper, vm } = await timedForm();
+    blur(wrapper, 'event-start', '2026-12-0');
+    picker(wrapper, 'event-start').vm.$emit('date-select', new Date(2026, 1, 9, 10, 0));
+    await nextTick();
+
+    expect(vm.errors.start).toBeUndefined();
+    vm.handleSubmit();
+    expect(wrapper.emitted('submit')).toBeTruthy();
+  });
+
+  it('refuses an all-day field too, with the date-only format', async () => {
+    const { wrapper, vm } = await mountForm(baseEvent({ all_day: true, start: '2026-02-09', end: '2026-02-10' }));
+    blur(wrapper, 'event-start', '2026-12-0');
+    vm.handleSubmit();
+
+    expect((vm as DateFieldVm).errors.start).toBe('Use the format YYYY-MM-DD');
+    expect(wrapper.emitted('submit')).toBeFalsy();
+  });
+
+  it('forgets the typed text when all-day is switched', async () => {
+    const { wrapper, vm } = await timedForm();
+    typeInto(wrapper, 'event-start', '2026-12-0');
+    blur(wrapper, 'event-start', '2026-12-0');
+    vm.form.all_day = true;
+    await nextTick();
+
+    expect(vm.errors.start).toBeUndefined();
+    vm.handleSubmit();
+    expect(wrapper.emitted('submit')).toBeTruthy();
+  });
+
+  // A new event's End follows its Start. The field then shows the new end,
+  // so the incomplete text typed into it before is gone.
+  it('forgets the typed End text when a new Start moves the End', async () => {
+    const { wrapper, vm: formVm } = await mountCreateForm({ [PREF_DEFAULT_ALL_DAY]: 'false' });
+    const vm = formVm as DateFieldVm;
+    vm.form.summary = 'Planning';
+    typeInto(wrapper, 'event-end', '2026-12-0');
+    blur(wrapper, 'event-end', '2026-12-0');
+    await nextTick();
+    expect(vm.errors.end).toBe(FORMAT_24);
+
+    typeInto(wrapper, 'event-start', '2026-03-10 10:00');
+    await nextTick();
+
+    expect(vm.errors.end).toBeUndefined();
+    vm.handleSubmit();
+    expect(vm.errors.end).toBeUndefined();
+    const payload = wrapper.emitted('submit')![0]![0] as EventFormData;
+    expect(payload.end).toEqual(new Date(2026, 2, 10, 11, 0, 0, 0));
+  });
+
+  it('forgets the typed text when the form sets the date itself', async () => {
+    const { wrapper, vm } = await timedForm();
+    typeInto(wrapper, 'event-start', '2026-12-0');
+    blur(wrapper, 'event-start', '2026-12-0');
+    await nextTick();
+    expect(vm.errors.start).toBe(FORMAT_24);
+
+    vm.form.start = new Date(2026, 1, 9, 10, 0);
+    await nextTick();
+
+    expect(vm.errors.start).toBeUndefined();
+    vm.handleSubmit();
+    expect(wrapper.emitted('submit')).toBeTruthy();
+  });
+});
+
+// The all-day Start and End fields: the real PrimeVue DatePicker parses the
+// date-only text itself. `2026-12-0` is not a date to it, so it keeps the
+// previous value, puts it back into the field on blur, and Save sent that
+// previous date without a word.
+describe('EventForm rejects an incomplete typed date in an all-day field', () => {
+  type DateFieldVm = FormVm & { errors: Record<string, string> };
+  const FORMAT_DATE = 'Use the format YYYY-MM-DD';
+
+  async function allDayForm() {
+    seedStores();
+    const wrapper = mount(EventForm, {
+      props: { event: baseEvent({ all_day: true, start: '2026-02-09T00:00:00', end: '2026-02-10T00:00:00' }) },
+      shallow: true,
+      attachTo: document.body,
+      global: { plugins: [pinia, PrimeVue], stubs: { DatePicker: false, InputText: false } },
+    });
+    await nextTick();
+    return { wrapper, vm: wrapper.vm as unknown as DateFieldVm };
+  }
+
+  const field = (wrapper: ReturnType<typeof mount>, id: string) => {
+    const found = wrapper.findAllComponents({ name: 'DatePicker' }).find(c => c.attributes('id') === id);
+    expect(found).toBeTruthy();
+    return found!.find('input');
+  };
+
+  async function typeAndLeave(wrapper: ReturnType<typeof mount>, id: string, text: string) {
+    const input = field(wrapper, id);
+    (input.element as HTMLInputElement).value = text;
+    await input.trigger('input');
+    await input.trigger('blur');
+    await nextTick();
+    await nextTick();
+    return input.element as HTMLInputElement;
+  }
+
+  it('shows the date-only format error on blur and keeps the typed text', async () => {
+    const { wrapper, vm } = await allDayForm();
+    const input = await typeAndLeave(wrapper, 'event-start', '2026-12-0');
+
+    expect(vm.errors.start).toBe(FORMAT_DATE);
+    expect(wrapper.text()).toContain(FORMAT_DATE);
+    expect(input.value).toBe('2026-12-0');
+    wrapper.unmount();
+  });
+
+  it('does not save the previous date', async () => {
+    const { wrapper, vm } = await allDayForm();
+    await typeAndLeave(wrapper, 'event-end', '2026-12-0');
+
+    vm.handleSubmit();
+
+    expect(wrapper.emitted('submit')).toBeFalsy();
+    expect(vm.errors.end).toBe(FORMAT_DATE);
+    wrapper.unmount();
+  });
+
+  it('uses the date-only message on the 12-hour clock too', async () => {
+    seedStores({ [PREF_TIME_FORMAT]: '12h' });
+    const { wrapper, vm } = await allDayForm();
+    await typeAndLeave(wrapper, 'event-start', '2026-12-0');
+
+    vm.handleSubmit();
+
+    expect(wrapper.emitted('submit')).toBeFalsy();
+    expect(vm.errors.start).toBe(FORMAT_DATE);
+    wrapper.unmount();
+  });
+
+  it('does not commit a short day while it is being typed', async () => {
+    const { wrapper, vm } = await allDayForm();
+    const before = vm.form.end.getTime();
+    const input = field(wrapper, 'event-end');
+
+    // `2026-12-2` on the way to `2026-12-20`: committing it would rewrite the
+    // field to `2026-12-02` under the cursor, and the next digit would make
+    // it `2026-12-002`.
+    (input.element as HTMLInputElement).value = '2026-12-2';
+    await input.trigger('input');
+    await nextTick();
+    await nextTick();
+
+    expect(vm.form.end.getTime()).toBe(before);
+    expect((input.element as HTMLInputElement).value).toBe('2026-12-2');
+
+    (input.element as HTMLInputElement).value = '2026-12-20';
+    await input.trigger('input');
+    await nextTick();
+
+    expect(vm.form.end).toEqual(new Date(2026, 11, 20));
+    wrapper.unmount();
+  });
+
+  it('saves the typed date once it is complete', async () => {
+    const { wrapper, vm } = await allDayForm();
+    await typeAndLeave(wrapper, 'event-start', '2026-12-0');
+    await typeAndLeave(wrapper, 'event-start', '2026-02-08');
+
+    vm.handleSubmit();
+
+    expect(vm.errors.start).toBeUndefined();
+    const payload = wrapper.emitted('submit')![0]![0] as EventFormData;
+    expect(payload.all_day).toBe(true);
+    expect(new Date(payload.start).getDate()).toBe(8);
+    wrapper.unmount();
+  });
+});
+
+// The timed Start and End fields on the 12-hour clock: there PrimeVue's own
+// parser reads a one-digit day (`2026-12-2 11:00 AM`, typed on the way to
+// `2026-12-20`), committed it and rewrote the field to `2026-12-02 11:00 AM`
+// under the cursor, so the next digit made it `2026-12-002 11:00 AM`.
+describe('EventForm timed fields on the 12-hour clock commit a complete date only', () => {
+  async function twelveHourForm() {
+    seedStores({ [PREF_TIME_FORMAT]: '12h' });
+    const wrapper = mount(EventForm, {
+      props: { event: baseEvent() },
+      shallow: true,
+      attachTo: document.body,
+      global: { plugins: [pinia, PrimeVue], stubs: { DatePicker: false, InputText: false } },
+    });
+    await nextTick();
+    return { wrapper, vm: wrapper.vm as unknown as FormVm };
+  }
+
+  const field = (wrapper: ReturnType<typeof mount>, id: string) => {
+    const found = wrapper.findAllComponents({ name: 'DatePicker' }).find(c => c.attributes('id') === id);
+    expect(found).toBeTruthy();
+    return found!.find('input');
+  };
+
+  it.each(['event-start', 'event-end'] as const)('%s: does not commit a short day while it is being typed', async (id) => {
+    const { wrapper, vm } = await twelveHourForm();
+    const key = id === 'event-start' ? 'start' : 'end';
+    const before = vm.form[key].getTime();
+    const input = field(wrapper, id);
+
+    (input.element as HTMLInputElement).value = '2026-12-2 11:00 AM';
+    await input.trigger('input');
+    await nextTick();
+    await nextTick();
+
+    expect(vm.form[key].getTime()).toBe(before);
+    expect((input.element as HTMLInputElement).value).toBe('2026-12-2 11:00 AM');
+
+    (input.element as HTMLInputElement).value = '2026-12-20 11:00 AM';
+    await input.trigger('input');
+    await nextTick();
+
+    expect(vm.form[key]).toEqual(new Date(2026, 11, 20, 11, 0, 0, 0));
+    wrapper.unmount();
+  });
+});
+
+// PrimeVue's DatePicker (4.5.5) starts listening for a click outside its popup
+// only once the popup's enter transition has ended. A click on another field
+// before that left the popup open with the focus elsewhere, where it could
+// cover the Title field and take the next click on it as a day.
+describe('EventForm date popups close on a click outside at once', () => {
+  let wrapper: ReturnType<typeof mount> | undefined;
+
+  // A popup is teleported to the body and may outlive its form.
+  afterEach(() => {
+    wrapper?.unmount();
+    wrapper = undefined;
+    document.querySelectorAll('.p-datepicker-panel').forEach(panel => panel.remove());
+  });
+
+  async function formWithRealPickers() {
+    seedStores();
+    wrapper = mount(EventForm, {
+      props: { event: baseEvent() },
+      shallow: true,
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, PrimeVue],
+        stubs: { DatePicker: false, InputText: false, Portal: false, teleport: false, transition: false },
+      },
+    });
+    await nextTick();
+    return wrapper;
+  }
+
+  const popups = () => document.querySelectorAll('.p-datepicker-panel').length;
+
+  it.each(['event-start', 'event-end'])('%s: a click on the Title right after opening closes the popup', async (id) => {
+    await formWithRealPickers();
+    const picker = wrapper!.findAllComponents({ name: 'DatePicker' }).find(c => c.attributes('id') === id)!;
+    await picker.find('input').trigger('focus');
+    await nextTick();
+    expect(popups()).toBe(1);
+
+    // Still inside the enter transition: no animation frame has run yet.
+    document.getElementById('event-title')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await nextTick();
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(popups()).toBe(0);
+  });
+
+  it('closes the popup for a click outside once it is open', async () => {
+    await formWithRealPickers();
+    const picker = wrapper!.findAllComponents({ name: 'DatePicker' }).find(c => c.attributes('id') === 'event-start')!;
+    await picker.find('input').trigger('focus');
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    document.getElementById('event-title')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await nextTick();
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(popups()).toBe(0);
+  });
+
+  it('keeps the popup open for a click inside it', async () => {
+    await formWithRealPickers();
+    const picker = wrapper!.findAllComponents({ name: 'DatePicker' }).find(c => c.attributes('id') === 'event-start')!;
+    await picker.find('input').trigger('focus');
+    await nextTick();
+
+    document.querySelector('.p-datepicker-panel')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await nextTick();
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(popups()).toBe(1);
   });
 });
