@@ -559,6 +559,21 @@ only `console.warn`: no toast, no retry. The flag re-arms when `isAuthenticated`
 Settings -> Calendar has a filterable "Time zone" Select (`UTC` + `Intl.supportedValuesOf('timeZone')`) saved
 through the preferences PATCH, a 400 shows the server's text.
 
+### Birthdays and contact dates (#254)
+
+- The server's generated "Birthdays" calendar comes with `generated: true` in `GET /calendars`. It is read-only:
+  `writableCalendars` and the calendar page's `isCalendarEditable` leave it out, its sidebar menu offers only
+  Edit and Public link (`ShareDialog` `public-link-only`), and `CalendarSettingsDialog` hides Sharing and Delete.
+- Dashboard: `DashboardUpcomingDatesCard` shows `GET /api/v1/contact-dates/upcoming` (30 days,
+  `dashboardStore.fetchUpcomingDates`, part of `refresh()`); display helpers in `utils/contactDates.ts`.
+- Settings → Calendar: `birthday_reminder` and `contact_date_reminder` (options `CONTACT_REMINDER_OPTIONS` in
+  `stores/preferences.ts`, sent only when changed: writing `birthday_reminder` rebuilds the calendar) and
+  `<LazySettingsBirthdayCalendarBooks>`, the reader-side switch per shared address book
+  (`contactsStore.setBirthdayCalendarVisibility`). It is lazy on purpose: importing the contacts store into the
+  page's module graph made `mockNuxtImport('useApi')` miss the preferences store in `calendar.spec.ts`.
+- The contact page lists the dates other than the birthday, read-only. A contact-date reminder
+  (`object_type: "contact_date"`) opens `/contacts`.
+
 ### Reminders (#169)
 
 `stores/alarms.ts` is the data layer of the web app's reminders; `components/common/ReminderToast.vue` renders its

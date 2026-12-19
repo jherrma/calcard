@@ -34,7 +34,7 @@ The entrypoint (`cmd/server/main.go`) follows this sequence:
 4. Handle CLI commands (e.g., `./server migrate` for manual migrations).
 5. Auto-migrate database schema if `database.auto_migrate` is enabled.
 6. Initialize Fiber server, register routes (dependency injection happens in `infrastructure/server/routes.go`), and start listening.
-7. `Server.startBackground` starts the background jobs `SetupRoutes` built (`BackgroundServices`): the subscription worker (`subscriptions.enabled`, `worker_interval > 0`) and the alarm acknowledgement cleanup (`alarms.cleanup_interval > 0`, #169; keys in `CONFIGURATION.md`, "Alarms Section"). Each runs in its own goroutine under one cancellable context; none starts when both are off (the subscription worker disabled and `alarms.cleanup_interval` 0). Shutdown cancels the context and waits for all of them before the database closes.
+7. `Server.startBackground` starts the background jobs `SetupRoutes` built (`BackgroundServices`): the subscription worker (`subscriptions.enabled`, `worker_interval > 0`), the alarm acknowledgement cleanup (`alarms.cleanup_interval > 0`, #169; keys in `CONFIGURATION.md`, "Alarms Section") and the birthday calendars (#254, always: a rebuild of every user's birthday calendar at start and every 24 h). Each runs in its own goroutine under one cancellable context; none starts when both are off (the subscription worker disabled and `alarms.cleanup_interval` 0). Shutdown cancels the context and waits for all of them before the database closes.
 
 ## API Surface
 
@@ -57,7 +57,8 @@ JSON API for the web frontend. Two response shapes coexist: `/auth/*` (setup, re
 | Tasks (cross-list) | `GET /tasks` — one page of the tasks of every task list the caller can read, one query; `GET /tasks/summary?as_of=` — open/overdue/due-today/completed counts, overall and per list (#170). Raw JSON. Details under "Tasks (#170)" below |
 | Alarms | `GET /alarms/upcoming?until=` — the VALARM alarms with a trigger in `[now − 24 h, until]` (`until` RFC 3339 with offset, default now + 24 h, clamped to now + 7 d; `until` before `from` is an empty list, a bad value 400 `Invalid 'until' value`) (#169). Raw JSON `{alarms, count, from, until, server_time, truncated}`, `Cache-Control: no-store`, at most 500 entries sorted by `trigger_at` then `key`. Scope: the calendars the caller can read, owned and shared, never a subscribed one, resolved on every request (`ListReadableCalendarIDs`); floating and all-day triggers resolve in the calendar OWNER's time zone (`timezone` preference, UTC when unset), so every reader gets the same instants and keys. `POST /alarms/acknowledge` body `{keys}` (1 to 500, each `^[0-9a-f]{32}$`, duplicates allowed and collapsed; all validated before anything is written; 204, also when every row existed; 400 `Invalid request body` / `keys is required` / `Too many keys: at most 500 per request` / `Invalid alarm key at index <n>`) writes `alarm_acknowledgements(user_id, alarm_key, acknowledged_at UTC)` for the caller only, with no check that the key belongs to one of their alarms (no existence probe). The key match is the join: `upcoming` asks `AcknowledgedKeys(user, keys)` per 500 keys (alarm keys contain the trigger instant, so SQL cannot join) and drops what the caller acknowledged; nothing else suppresses an alarm, `ACKNOWLEDGED` in the iCalendar is never read, and owner and sharees acknowledge independently. Rows are removed by the account purge; a deleted calendar's rows just age out. The routes are always registered |
 | Address Books | CRUD, export |
-| Contacts | CRUD, search (over every readable address book, shared included — #162), move, photo. The contact must live in the URL's `:addressbook_id` (move included), else 404 |
+| Contacts | CRUD, search (over every readable address book, shared included — #162), move, photo. The contact must live in the URL's `:addressbook_id` (move included), else 404. Contacts carry `dates` (#254; see "Birthdays (#254)") |
+| Birthdays | `PUT /addressbooks/:id/birthday-calendar` (reader-side toggle), `GET /contact-dates/upcoming` (dashboard widget) — #254, raw JSON, see "Birthdays (#254)" |
 | Search | `GET /api/v1/search` — unified search over events (no date bound), contacts, calendars and address books (#156). The events group holds VEVENTs only (tasks are not searched); calendar hits carry `kind` |
 | Sharing | Calendar and address book share CRUD |
 | Credentials | App passwords, CalDAV/CardDAV credentials. Creation validates (F31): the name is trimmed and required (max 100 characters, as for MCP tokens); app-password `scopes` must be a non-empty subset of `caldav`/`carddav` and default to both when omitted; a DAV credential's `expires_at` must lie in the future, its password must be 8 to 72 bytes, and its username must be 3–50 lowercase letters `a`–`z` — upper case is refused, never folded (the SPA generates 16). Each violation is a 400; a username in use is a 409. Only creation is checked: rows stored before keep working unchanged |
@@ -101,6 +102,44 @@ Access is the event routes' (`adapter/http/calendar_access.go`): the list and cr
 
 `/search` has no task group: it sees a task list only as a calendar with `kind: "tasks"`. The MCP task tools (`list_tasks`, `create_task`, `update_task`, `complete_task`, `uncomplete_task`, `delete_task`, `get_task_summary`, see "MCP" below) call these same use cases and answer in these same shapes.
 
+#### Birthdays (#254)
+
+**Contact dates.** `domain/addressbook/contact_date.go` parses BDAY ("Birthday", the first that parses),
+ANNIVERSARY and Apple's grouped `itemN.X-ABDATE` + `itemN.X-ABLabel` (`_$!<Anniversary>!$_` → "Anniversary",
+no label → "Other") into `contact_dates` (`address_object_id`, `address_book_id`, `label`, `month`, `day`,
+`year` NULL without one, `yearly`, `reminder`; index `idx_contact_dates_book_md (address_book_id, month, day)`).
+No year: `--MMDD`/`--MM-DD`, `0000`, `1604`, or the year `X-APPLE-OMIT-YEAR` names; 1900 is a year. Date-times
+are reduced to their date; anything else gives no row and never fails a save. `X-CALCARD-YEARLY=FALSE` marks a
+one-off date, `X-CALCARD-REMINDER` a date's own reminder. The rows are rebuilt by `AddressBookRepository`
+inside the transaction of every object write (`CreateObject`, `UpdateObject`, `MoveObject`,
+`DeleteObjectByUUID`), so REST, CardDAV, import and MCP are all covered; the collection cascade deletes them;
+the one-shot data migration `backfillContactDates` derives them for old rows. REST `dates` are written back by
+`addressbook.WriteContactDates` (vCard 4.0 ANNIVERSARY, 3.0 Apple X-ABDATE); a REST edit without `dates` keeps
+every date line and an unchanged BDAY byte for byte.
+
+**The birthday calendar.** `Calendar.Generated` marks it; `calendar.EffectivePermission` caps it at read like a
+subscription (REST, CalDAV, MCP), but it is not `Subscribed`, so #169 alarms fire. Delete (REST, MCP, CalDAV
+collection DELETE), people sharing, import and widening are refused; rename, recolour and the public link work.
+`usecase/birthday.Service` (also `addressbook.BirthdaySync`) builds the events deterministically (UID
+`birthday-<contact uuid>-<year>@calcard`, a constant DTSTAMP, `TRANSP:TRANSPARENT`, SUMMARY, one VALARM
+`TRIGGER:PT9H|PT6H|-PT15H` from `birthday_reminder` or the date's own reminder) and stores them with
+`CalendarRepository.ReplaceGeneratedObjects` (the feed diff scoped to a UID prefix, hard deletes), so a rebuild
+without input change writes nothing and keeps ctag and sync token. Triggers: the address-book repository after
+a commit that changed a birthday or a birthday contact's name (per contact, for the owner and every reader);
+share create/revoke, the toggle and `birthday_reminder` (the user's whole calendar, at once); the background job
+`birthday.Job` at boot and every 24 h (a failing user is logged, the others go on). Sources: the user's own books
+and the books shared with them whose share has `hide_birthdays = false`. A contact in two books is two contacts
+(two UUIDs), so it gives two events.
+
+**Upcoming dates.** `usecase/contactdate` serves `GET /contact-dates/upcoming` (every label, default 30 days) and
+MCP `list_upcoming_birthdays` (birthdays only, `days` 1..366 default six months, `limit` 1..500 default 50,
+`address_book_id` one readable book or the "No address book with id … is readable by you." error). Today is the
+date in the user's `timezone`; the reader toggle does not apply (it is about the calendar and its feed).
+`AlarmSource` adds the reminders of the non-birthday dates to `/alarms/upcoming` (`object_type: "contact_date"`).
+
+**Feed.** `/public/calendar/:token` answers `Cache-Control: private, max-age=300`; the error and payload loggers
+write `/public/calendar/[REDACTED]` instead of the token.
+
 ### CalDAV/CardDAV (`/dav/...`)
 
 WebDAV protocol endpoints for native calendar/contact client sync (Apple Calendar, Thunderbird, DAVx5, etc.). Uses HTTP Basic Auth with app passwords or DAV credentials. The Basic-auth username — the account's (or its e-mail), a CalDAV or a CardDAV credential's — is accepted in any case. New usernames are stored in lower case (registration generates 16 lowercase letters, setup lower-cases the admin's, a credential's must be lowercase). The CalDAV credential lookup lower-cases the input in Go and matches it exactly; account and CardDAV credential lookups try the exact spelling, then an unambiguous `LOWER()` match in SQL (F02). The `/dav/{username}/` URL segment is compared exactly.
@@ -125,9 +164,9 @@ JSON-RPC messages, `GET /mcp` returns a manifest (or opens the SSE notification 
 `Accept: text/event-stream`), `DELETE /mcp` terminates a session.
 
 Authentication is a bearer **MCP access token** (`calcard_mcp_…`, minted per user at
-`/api/v1/mcp-tokens`); a JWT access token is also accepted but expires in minutes. 26 tools
+`/api/v1/mcp-tokens`); a JWT access token is also accepted but expires in minutes. 27 tools
 (event and contact CRUD, creating/renaming/deleting calendars and address books, unified search,
-`find_free_slots`, and the seven task tools) and four resources are advertised. Calendar output
+`find_free_slots`, the seven task tools and `list_upcoming_birthdays`, #254) and four resources are advertised. Calendar output
 carries the read-only `kind` (#170); `create_calendar` takes an optional `kind` (`events`, the REST
 default, `tasks` or `both`) and `update_calendar` a widen-only one (`both`; narrowing answers
 `Cannot narrow a calendar's component set`), exactly as `POST`/`PATCH /calendars`.
@@ -218,4 +257,6 @@ Integration tests are gated behind the `integration` build tag so they're exclud
 - **iCalendar text is plain text on the API**: SUMMARY, DESCRIPTION and LOCATION are RFC 5545 TEXT (`\,` `\;` `\\` `\n`) in the stored iCalendar but plain text in every REST/MCP answer, in the denormalized `summary`/`description`/`location` columns and in search. Read them with `calendar.UnescapeText`/`TextPropValue` (never go-ical's `Prop.Text`, which splits at an unescaped comma) and write them with `calendar.NewTextProp` (escapes once, turns CR/CRLF into `\n`; go-ical's `SetText` copies a CR and its encoder then refuses the object). So a text the API answered can be sent back unchanged: tasks and events compare and write it without gaining a backslash per save. The boot step `unescapeTextColumns` re-derives rows stored before. The UID is an identifier and stays raw.
 - **Server-written timestamps are UTC**: go-ical's `SetDateTime` writes the `…Z` form only for `time.UTC`; a `time.Now()` (zone `time.Local`) becomes `DTSTAMP;TZID=Local:…`, which RFC 5545 §3.8.7.2 forbids. Always pass `time.Now().UTC()`, and the same for a vCard `REV` formatted with a literal `Z` (F04).
 - **Deleting a collection is permanent**: a calendar or address book deleted over REST, MCP, CalDAV/CardDAV or the subscription endpoints is hard-deleted with everything in it — events/contacts, photos, change log, shares, subscription, public link — in one transaction, by the collection cascade in `adapter/repository/collection_purge.go` (account deletion runs the same cascade for each of the account's collections). Callers just call the repository `Delete`; a new table that hangs off a collection must be added to that cascade, or deleted collections leak its rows. The boot data migration `purgeDeletedCollections` removes what older versions left behind (they soft-deleted only the collection row).
+- **Generated calendars** (#254): `Calendar.Generated` (the birthday calendar) is read-only through `calendar.EffectivePermission`; its only writer is `CalendarRepository.ReplaceGeneratedObjects`, called by `usecase/birthday`. A new write path into calendars needs no extra check as long as it goes through the capped permission.
+- **Contact dates** (#254): `contact_dates` is derived from the vCard inside every `AddressBookRepository` object write; never write `address_objects.v_card_data` around it.
 - **Dependency injection**: All wiring happens in `infrastructure/server/routes.go`.
