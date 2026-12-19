@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseTypedDate, parseTypedDateTime, keepFocusInTheField, closeOnOutsideClickAtOnce, isIncompleteDateText, dateFieldFormatError } from './dateFieldInput';
+import { parseTypedDate, parseTypedDateTime, keepFocusInTheField, closeOnOutsideClickAtOnce, commitCompleteDatesOnly, isIncompleteDateText, dateFieldFormatError } from './dateFieldInput';
 import type { DateFieldPicker } from './dateFieldInput';
 
 const local = (year: number, month: number, day: number, hours: number, minutes: number) =>
@@ -169,3 +169,43 @@ describe('closeOnOutsideClickAtOnce', () => {
   });
 });
 
+describe('commitCompleteDatesOnly', () => {
+  const fakePicker = (showTime: boolean) => {
+    const parsed: string[] = [];
+    const picker = {
+      showTime,
+      timeOnly: false,
+      parseValue(text: string): unknown {
+        parsed.push(text);
+        return new Date(2026, 11, 2);
+      },
+    };
+    commitCompleteDatesOnly(picker);
+    return { picker, parsed };
+  };
+
+  it('refuses a short or incomplete date in a date-only field', () => {
+    const { picker, parsed } = fakePicker(false);
+
+    expect(() => picker.parseValue('2026-12-2')).toThrow();
+    expect(() => picker.parseValue('2026-12-0')).toThrow();
+    expect(parsed).toEqual([]);
+  });
+
+  it('hands a complete date and an empty field to the picker', () => {
+    const { picker, parsed } = fakePicker(false);
+
+    picker.parseValue('2026-12-20');
+    picker.parseValue('');
+
+    expect(parsed).toEqual(['2026-12-20', '']);
+  });
+
+  it('leaves a field with a time alone', () => {
+    const { picker, parsed } = fakePicker(true);
+
+    picker.parseValue('2026-12-2 09:30');
+
+    expect(parsed).toEqual(['2026-12-2 09:30']);
+  });
+});

@@ -120,6 +120,39 @@ export function keepFocusInTheField(picker: DateFieldPicker | null | undefined):
   };
 }
 
+/** The part of a PrimeVue DatePicker that `commitCompleteDatesOnly` works on. */
+export interface DateOnlyPicker {
+  showTime: boolean;
+  timeOnly: boolean;
+  parseValue: (text: string) => unknown;
+}
+
+/**
+ * Lets a date-only field (all-day) commit a typed date only once it is a
+ * complete, full-width `YYYY-MM-DD`, as the timed fields do.
+ *
+ * PrimeVue's DatePicker (4.5.5) reads a one-digit day: `2026-12-2`, typed on
+ * the way to `2026-12-20`, is the 2nd to it. It commits that at once and
+ * rewrites the field to `2026-12-02` under the cursor, so the next digit makes
+ * it `2026-12-002`, which is no date, and the form kept the 2nd. Here its
+ * parser refuses text that is not a complete date, the way it already refuses
+ * `2026-12-0`, and the picker leaves the field alone until the date is
+ * complete. A field that shows a time is not touched (`parseTypedDateTime`
+ * commits those).
+ */
+export function commitCompleteDatesOnly(picker: DateOnlyPicker | null | undefined): void {
+  if (!picker) return;
+
+  const parseValue = picker.parseValue;
+
+  picker.parseValue = function (this: DateOnlyPicker, text: string) {
+    if (!this.showTime && !this.timeOnly && text && text.trim() !== '' && !parseTypedDate(text)) {
+      throw new Error('Incomplete date');
+    }
+    return parseValue.call(this, text);
+  };
+}
+
 /** The part of a PrimeVue DatePicker that `closeOnOutsideClickAtOnce` works on. */
 export interface DatePickerPopup {
   onOverlayEnter: (el: HTMLElement) => void;

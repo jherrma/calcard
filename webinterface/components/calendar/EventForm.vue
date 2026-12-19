@@ -218,7 +218,7 @@
 
 <script setup lang="ts">
 import type { CalendarEvent, EventFormData, Reminder, RecurrenceRule } from '~/types/calendar';
-import type { DateFieldPicker, DatePickerPopup } from '~/utils/dateFieldInput';
+import type { DateFieldPicker, DateOnlyPicker, DatePickerPopup } from '~/utils/dateFieldInput';
 import { useCalendarStore, toRFC3339 } from '~/stores/calendars';
 import { usePreferencesStore } from '~/stores/preferences';
 
@@ -468,14 +468,17 @@ watch(() => form.all_day, () => {
 });
 
 // While a date field is focused, its picker's popup must not take the focus.
+// An all-day field commits a full-width date only, like the timed ones.
 // Every popup closes on a click outside it, even one right after it opened.
-const startPicker = ref<DateFieldPicker & DatePickerPopup>();
-const endPicker = ref<DateFieldPicker & DatePickerPopup>();
+const startPicker = ref<DateFieldPicker & DateOnlyPicker & DatePickerPopup>();
+const endPicker = ref<DateFieldPicker & DateOnlyPicker & DatePickerPopup>();
 const untilPicker = ref<DatePickerPopup>();
 
 onMounted(() => {
   keepFocusInTheField(startPicker.value);
   keepFocusInTheField(endPicker.value);
+  commitCompleteDatesOnly(startPicker.value);
+  commitCompleteDatesOnly(endPicker.value);
   closeOnOutsideClickAtOnce(startPicker.value);
   closeOnOutsideClickAtOnce(endPicker.value);
 });

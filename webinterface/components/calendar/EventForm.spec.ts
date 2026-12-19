@@ -648,6 +648,30 @@ describe('EventForm rejects an incomplete typed date in an all-day field', () =>
     wrapper.unmount();
   });
 
+  it('does not commit a short day while it is being typed', async () => {
+    const { wrapper, vm } = await allDayForm();
+    const before = vm.form.end.getTime();
+    const input = field(wrapper, 'event-end');
+
+    // `2026-12-2` on the way to `2026-12-20`: committing it would rewrite the
+    // field to `2026-12-02` under the cursor, and the next digit would make
+    // it `2026-12-002`.
+    (input.element as HTMLInputElement).value = '2026-12-2';
+    await input.trigger('input');
+    await nextTick();
+    await nextTick();
+
+    expect(vm.form.end.getTime()).toBe(before);
+    expect((input.element as HTMLInputElement).value).toBe('2026-12-2');
+
+    (input.element as HTMLInputElement).value = '2026-12-20';
+    await input.trigger('input');
+    await nextTick();
+
+    expect(vm.form.end).toEqual(new Date(2026, 11, 20));
+    wrapper.unmount();
+  });
+
   it('saves the typed date once it is complete', async () => {
     const { wrapper, vm } = await allDayForm();
     await typeAndLeave(wrapper, 'event-start', '2026-12-0');
