@@ -49,7 +49,10 @@ func (h *PublicCalendarHandler) GetICalFeed(c fiber.Ctx) error {
 	// Set headers
 	c.Set("Content-Type", "text/calendar; charset=utf-8")
 	c.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.ics"`, sanitizeFilename(cal.Name)))
-	c.Set("Cache-Control", "public, max-age=300")
+	// private, not public (#254): the token in the URL is the only secret of
+	// the feed, so a shared cache (a proxy, a CDN) must never keep a copy
+	// that outlives a regenerated or disabled link.
+	c.Set("Cache-Control", "private, max-age=300")
 	c.Set("ETag", currentETag)
 
 	return c.SendString(ical)

@@ -85,7 +85,7 @@ func errorLogger(logger *slog.Logger) fiber.Handler {
 		if status := c.Response().StatusCode(); status >= 400 {
 			logger.Warn("http request failed",
 				slog.String("method", c.Method()),
-				slog.String("path", c.Path()),
+				slog.String("path", redactPath(c.Path())),
 				slog.Int("status", status),
 				slog.Duration("latency", time.Since(start)),
 			)
