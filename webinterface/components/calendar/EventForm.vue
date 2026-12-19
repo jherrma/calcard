@@ -467,6 +467,13 @@ watch(() => form.all_day, () => {
   clearIncompleteDate('end');
 });
 
+// So does any new value the field did not get from typing: a new event's End
+// following its Start, switching all-day off, the popup's time controls. The
+// picker then shows the new value in the field. Typed text changes the value
+// only once it is complete, when there is nothing to forget.
+watch(() => form.start?.getTime(), () => clearIncompleteDate('start'));
+watch(() => form.end?.getTime(), () => clearIncompleteDate('end'));
+
 // While a date field is focused, its picker's popup must not take the focus.
 // A field commits complete typed text only: a full-width date, with a time
 // when it shows one, on either clock.

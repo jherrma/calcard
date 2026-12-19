@@ -577,6 +577,42 @@ describe('EventForm rejects an incomplete typed date on blur and Save', () => {
     vm.handleSubmit();
     expect(wrapper.emitted('submit')).toBeTruthy();
   });
+
+  // A new event's End follows its Start. The field then shows the new end,
+  // so the incomplete text typed into it before is gone.
+  it('forgets the typed End text when a new Start moves the End', async () => {
+    const { wrapper, vm: formVm } = await mountCreateForm({ [PREF_DEFAULT_ALL_DAY]: 'false' });
+    const vm = formVm as DateFieldVm;
+    vm.form.summary = 'Planning';
+    typeInto(wrapper, 'event-end', '2026-12-0');
+    blur(wrapper, 'event-end', '2026-12-0');
+    await nextTick();
+    expect(vm.errors.end).toBe(FORMAT_24);
+
+    typeInto(wrapper, 'event-start', '2026-03-10 10:00');
+    await nextTick();
+
+    expect(vm.errors.end).toBeUndefined();
+    vm.handleSubmit();
+    expect(vm.errors.end).toBeUndefined();
+    const payload = wrapper.emitted('submit')![0]![0] as EventFormData;
+    expect(payload.end).toEqual(new Date(2026, 2, 10, 11, 0, 0, 0));
+  });
+
+  it('forgets the typed text when the form sets the date itself', async () => {
+    const { wrapper, vm } = await timedForm();
+    typeInto(wrapper, 'event-start', '2026-12-0');
+    blur(wrapper, 'event-start', '2026-12-0');
+    await nextTick();
+    expect(vm.errors.start).toBe(FORMAT_24);
+
+    vm.form.start = new Date(2026, 1, 9, 10, 0);
+    await nextTick();
+
+    expect(vm.errors.start).toBeUndefined();
+    vm.handleSubmit();
+    expect(wrapper.emitted('submit')).toBeTruthy();
+  });
 });
 
 // The all-day Start and End fields: the real PrimeVue DatePicker parses the
