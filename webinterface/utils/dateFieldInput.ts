@@ -52,6 +52,21 @@ export function parseTypedDateTime(text: string, hourFormat: '12' | '24'): Date 
   return date;
 }
 
+/** The error a Start or End field shows while its text is not a date. */
+export function dateFieldFormatError(hourFormat: '12' | '24'): string {
+  return hourFormat === '12' ? 'Use the format YYYY-MM-DD hh:mm AM/PM' : 'Use the format YYYY-MM-DD HH:MM';
+}
+
+/**
+ * True when a Start or End field holds text that is not a date, such as the
+ * incomplete `2026-12-0`. Empty text is not this case: the field is then
+ * empty, and the form reports a missing date instead.
+ */
+export function isIncompleteDateText(text: string, hourFormat: '12' | '24'): boolean {
+  const trimmed = text.trim();
+  return trimmed !== '' && !parseTypedDateTime(trimmed, hourFormat);
+}
+
 /** The part of a PrimeVue DatePicker that `keepFocusInTheField` works on. */
 export interface DateFieldPicker {
   focused: boolean;

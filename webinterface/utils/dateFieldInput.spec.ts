@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseTypedDateTime, keepFocusInTheField } from './dateFieldInput';
+import { parseTypedDateTime, keepFocusInTheField, isIncompleteDateText, dateFieldFormatError } from './dateFieldInput';
 import type { DateFieldPicker } from './dateFieldInput';
 
 const local = (year: number, month: number, day: number, hours: number, minutes: number) =>
@@ -94,5 +94,27 @@ describe('keepFocusInTheField', () => {
   it('accepts a picker that is not there', () => {
     expect(() => keepFocusInTheField(null)).not.toThrow();
     expect(() => keepFocusInTheField(undefined)).not.toThrow();
+  });
+});
+
+describe('isIncompleteDateText', () => {
+  it('is true for text that is not a date yet', () => {
+    expect(isIncompleteDateText('2026-12-0', '24')).toBe(true);
+    expect(isIncompleteDateText('2026-12-01 09:3', '24')).toBe(true);
+    expect(isIncompleteDateText('2026-12-01 09:30', '12')).toBe(true);
+  });
+
+  it('is false for a complete date and for an empty field', () => {
+    expect(isIncompleteDateText('2026-12-01 09:30', '24')).toBe(false);
+    expect(isIncompleteDateText('2026-12-01 09:30 PM', '12')).toBe(false);
+    expect(isIncompleteDateText('', '24')).toBe(false);
+    expect(isIncompleteDateText('   ', '24')).toBe(false);
+  });
+});
+
+describe('dateFieldFormatError', () => {
+  it('names the format of the clock in use', () => {
+    expect(dateFieldFormatError('24')).toBe('Use the format YYYY-MM-DD HH:MM');
+    expect(dateFieldFormatError('12')).toBe('Use the format YYYY-MM-DD hh:mm AM/PM');
   });
 });

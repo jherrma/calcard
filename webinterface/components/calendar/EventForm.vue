@@ -64,6 +64,8 @@
         :invalid="!!errors.start"
         @input="applyTypedDateTime($event, 'start')"
         @keydown.enter="guardTypedDateTime($event, 'start')"
+        @blur="checkTypedDateOnBlur($event, 'start')"
+        @date-select="clearIncompleteDate('start')"
       />
       <small v-if="errors.start" class="text-red-500">{{ errors.start }}</small>
     </div>
@@ -82,6 +84,8 @@
         :invalid="!!errors.end"
         @input="applyTypedDateTime($event, 'end')"
         @keydown.enter="guardTypedDateTime($event, 'end')"
+        @blur="checkTypedDateOnBlur($event, 'end')"
+        @date-select="clearIncompleteDate('end')"
       />
       <small v-if="errors.end" class="text-red-500">{{ errors.end }}</small>
     </div>
@@ -389,6 +393,13 @@ const errors = reactive<Record<string, string>>({});
 
 type DateField = 'start' | 'end';
 
+// The text typed into Start or End while it is not a date, else null. When the
+// field loses the focus PrimeVue puts the previous value back into it (the
+// popup's closing re-render may do so even before the blur), so the field text
+// can no longer tell: remember the typed text here, so that blur, Save and
+// Enter refuse the form instead of saving the old date without a word.
+const incompleteText = reactive<Record<DateField, string | null>>({ start: null, end: null });
+
 // PrimeVue's DatePicker (4.5.5) never commits a typed value in 24-hour format:
 // with the time shown its parser reads `ampm.toLowerCase()` although no AM/PM
 // is in the text, throws and swallows the error. The field then shows the typed
@@ -397,26 +408,59 @@ type DateField = 'start' | 'end';
 const applyTypedDateTime = (event: Event, field: DateField) => {
   if (form.all_day) return;
 
-  const parsed = parseTypedDateTime((event.target as HTMLInputElement).value, hourFormat.value);
+  const text = (event.target as HTMLInputElement).value;
+  const parsed = parseTypedDateTime(text, hourFormat.value);
 
   if (parsed) {
     form[field] = parsed;
     delete errors[field];
   }
+  incompleteText[field] = isIncompleteDateText(text, hourFormat.value) ? text : null;
+};
+
+const rejectIncompleteDate = (text: string, field: DateField): boolean => {
+  if (form.all_day || !isIncompleteDateText(text, hourFormat.value)) return false;
+
+  incompleteText[field] = text;
+  errors[field] = dateFieldFormatError(hourFormat.value);
+  return true;
 };
 
 // Enter submits the form. While the field holds text that is not a date, that
 // would silently save the previous value instead of what was typed.
 const guardTypedDateTime = (event: Event, field: DateField) => {
-  if (form.all_day) return;
-
-  const text = (event.target as HTMLInputElement).value.trim();
-
-  if (text && !parseTypedDateTime(text, hourFormat.value)) {
+  if (rejectIncompleteDate((event.target as HTMLInputElement).value, field)) {
     event.preventDefault();
-    errors[field] = hourFormat.value === '12' ? 'Use the format YYYY-MM-DD hh:mm AM/PM' : 'Use the format YYYY-MM-DD HH:MM';
   }
 };
+
+// Leaving a field whose typed text is not a date shows the error, and puts the
+// typed text back once the picker has replaced it with the previous value, so
+// the error names what is in the field.
+const checkTypedDateOnBlur = (event: { originalEvent?: Event; value?: unknown }, field: DateField) => {
+  const text = incompleteText[field] ?? (typeof event.value === 'string' ? event.value : '');
+  if (!rejectIncompleteDate(text, field)) return;
+
+  const input = event.originalEvent?.target;
+  if (input instanceof HTMLInputElement) {
+    nextTick(() => {
+      if (incompleteText[field] === text) input.value = text;
+    });
+  }
+};
+
+// A day picked in the popup, or switching all-day, replaces the typed text.
+const clearIncompleteDate = (field: DateField) => {
+  if (incompleteText[field] === null) return;
+
+  incompleteText[field] = null;
+  delete errors[field];
+};
+
+watch(() => form.all_day, () => {
+  incompleteText.start = null;
+  incompleteText.end = null;
+});
 
 // While a date field is focused, its picker's popup must not take the focus.
 const startPicker = ref<DateFieldPicker>();
@@ -445,6 +489,13 @@ const validate = (): boolean => {
   }
   if (form.start && form.end && form.start >= form.end) {
     errors.end = 'End must be after start';
+  }
+  // Text that is not a date: the form still holds the previous date, which
+  // must not be saved in its place (the same error as on Enter and blur).
+  if (!form.all_day) {
+    for (const field of ['start', 'end'] as const) {
+      if (incompleteText[field] !== null) errors[field] = dateFieldFormatError(hourFormat.value);
+    }
   }
 
   return Object.keys(errors).length === 0;
