@@ -24,12 +24,14 @@
       />
 
       <!-- Calendar: fills the rest of the column, edge to edge. min-h-0 lets a
-           long month shrink (it scrolls inside) instead of growing the page. -->
+           long month shrink (it scrolls inside) instead of growing the page.
+           calendar-page-grid drops the grid's own top and left borders: the
+           toolbar and the calendar list draw those lines (fullcalendar.css). -->
       <ClientOnly>
         <FullCalendar
           ref="calendarRef"
           :options="calendarOptions"
-          class="flex-1 min-h-0"
+          class="calendar-page-grid flex-1 min-h-0"
         />
         <template #fallback>
           <div class="flex-1 flex items-center justify-center">
