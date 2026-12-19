@@ -13,7 +13,27 @@
 /** The `date-format` of the event form's Start and End fields: `YYYY-MM-DD`. */
 export const DATE_FIELD_FORMAT = 'yy-mm-dd';
 
+const TYPED_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TYPED_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})(?:\s+([ap])m)?$/i;
+
+/** The local midnight of year-month-day, or null when that day does not exist. */
+function localDay(year: number, month: number, day: number): Date | null {
+  const date = new Date(year, month - 1, day);
+  const isRealDate = date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+  return isRealDate ? date : null;
+}
+
+/**
+ * Parses the `2026-12-01` of an all-day field into its local midnight. Returns
+ * null for anything else. Like `parseTypedDateTime`, every part must have its
+ * full width, exactly as the field displays it.
+ */
+export function parseTypedDate(text: string): Date | null {
+  const match = TYPED_DATE.exec(text.trim());
+  if (!match) return null;
+
+  return localDay(Number(match[1]), Number(match[2]), Number(match[3]));
+}
 
 /**
  * Parses `2026-12-01 09:30`, or `2026-12-01 09:30 PM` on the 12-hour clock,
@@ -29,16 +49,12 @@ export function parseTypedDateTime(text: string, hourFormat: '12' | '24'): Date 
   const match = TYPED_DATE_TIME.exec(text.trim());
   if (!match) return null;
 
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
   const minutes = Number(match[5]);
   let hours = Number(match[4]);
   const meridiem = match[6]?.toLowerCase();
 
-  const date = new Date(year, month - 1, day);
-  const isRealDate = date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
-  if (!isRealDate) return null;
+  const date = localDay(Number(match[1]), Number(match[2]), Number(match[3]));
+  if (!date) return null;
 
   if (meridiem) {
     if (hours > 12) return null;
@@ -52,19 +68,25 @@ export function parseTypedDateTime(text: string, hourFormat: '12' | '24'): Date 
   return date;
 }
 
-/** The error a Start or End field shows while its text is not a date. */
-export function dateFieldFormatError(hourFormat: '12' | '24'): string {
+/**
+ * The error a Start or End field shows while its text is not a date. An all-day
+ * field shows the date only (`YYYY-MM-DD`), whatever the clock.
+ */
+export function dateFieldFormatError(hourFormat: '12' | '24', allDay = false): string {
+  if (allDay) return 'Use the format YYYY-MM-DD';
   return hourFormat === '12' ? 'Use the format YYYY-MM-DD hh:mm AM/PM' : 'Use the format YYYY-MM-DD HH:MM';
 }
 
 /**
  * True when a Start or End field holds text that is not a date, such as the
- * incomplete `2026-12-0`. Empty text is not this case: the field is then
- * empty, and the form reports a missing date instead.
+ * incomplete `2026-12-0`: a date and time, or with `allDay` a date only. Empty
+ * text is not this case: the field is then empty, and the form reports a
+ * missing date instead.
  */
-export function isIncompleteDateText(text: string, hourFormat: '12' | '24'): boolean {
+export function isIncompleteDateText(text: string, hourFormat: '12' | '24', allDay = false): boolean {
   const trimmed = text.trim();
-  return trimmed !== '' && !parseTypedDateTime(trimmed, hourFormat);
+  if (trimmed === '') return false;
+  return allDay ? !parseTypedDate(trimmed) : !parseTypedDateTime(trimmed, hourFormat);
 }
 
 /** The part of a PrimeVue DatePicker that `keepFocusInTheField` works on. */

@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import type { TestingPinia } from '@pinia/testing';
+import PrimeVue from 'primevue/config';
 import EventForm from './EventForm.vue';
 import { useCalendarStore } from '~/stores/calendars';
 import {
@@ -556,12 +557,108 @@ describe('EventForm rejects an incomplete typed date on blur and Save', () => {
     expect(wrapper.emitted('submit')).toBeTruthy();
   });
 
-  it('leaves an all-day field to the picker', async () => {
+  it('refuses an all-day field too, with the date-only format', async () => {
     const { wrapper, vm } = await mountForm(baseEvent({ all_day: true, start: '2026-02-09', end: '2026-02-10' }));
     blur(wrapper, 'event-start', '2026-12-0');
     vm.handleSubmit();
 
-    expect((vm as DateFieldVm).errors.start).toBeUndefined();
+    expect((vm as DateFieldVm).errors.start).toBe('Use the format YYYY-MM-DD');
+    expect(wrapper.emitted('submit')).toBeFalsy();
+  });
+
+  it('forgets the typed text when all-day is switched', async () => {
+    const { wrapper, vm } = await timedForm();
+    typeInto(wrapper, 'event-start', '2026-12-0');
+    blur(wrapper, 'event-start', '2026-12-0');
+    vm.form.all_day = true;
+    await nextTick();
+
+    expect(vm.errors.start).toBeUndefined();
+    vm.handleSubmit();
     expect(wrapper.emitted('submit')).toBeTruthy();
+  });
+});
+
+// The all-day Start and End fields: the real PrimeVue DatePicker parses the
+// date-only text itself. `2026-12-0` is not a date to it, so it keeps the
+// previous value, puts it back into the field on blur, and Save sent that
+// previous date without a word.
+describe('EventForm rejects an incomplete typed date in an all-day field', () => {
+  type DateFieldVm = FormVm & { errors: Record<string, string> };
+  const FORMAT_DATE = 'Use the format YYYY-MM-DD';
+
+  async function allDayForm() {
+    seedStores();
+    const wrapper = mount(EventForm, {
+      props: { event: baseEvent({ all_day: true, start: '2026-02-09T00:00:00', end: '2026-02-10T00:00:00' }) },
+      shallow: true,
+      attachTo: document.body,
+      global: { plugins: [pinia, PrimeVue], stubs: { DatePicker: false, InputText: false } },
+    });
+    await nextTick();
+    return { wrapper, vm: wrapper.vm as unknown as DateFieldVm };
+  }
+
+  const field = (wrapper: ReturnType<typeof mount>, id: string) => {
+    const found = wrapper.findAllComponents({ name: 'DatePicker' }).find(c => c.attributes('id') === id);
+    expect(found).toBeTruthy();
+    return found!.find('input');
+  };
+
+  async function typeAndLeave(wrapper: ReturnType<typeof mount>, id: string, text: string) {
+    const input = field(wrapper, id);
+    (input.element as HTMLInputElement).value = text;
+    await input.trigger('input');
+    await input.trigger('blur');
+    await nextTick();
+    await nextTick();
+    return input.element as HTMLInputElement;
+  }
+
+  it('shows the date-only format error on blur and keeps the typed text', async () => {
+    const { wrapper, vm } = await allDayForm();
+    const input = await typeAndLeave(wrapper, 'event-start', '2026-12-0');
+
+    expect(vm.errors.start).toBe(FORMAT_DATE);
+    expect(wrapper.text()).toContain(FORMAT_DATE);
+    expect(input.value).toBe('2026-12-0');
+    wrapper.unmount();
+  });
+
+  it('does not save the previous date', async () => {
+    const { wrapper, vm } = await allDayForm();
+    await typeAndLeave(wrapper, 'event-end', '2026-12-0');
+
+    vm.handleSubmit();
+
+    expect(wrapper.emitted('submit')).toBeFalsy();
+    expect(vm.errors.end).toBe(FORMAT_DATE);
+    wrapper.unmount();
+  });
+
+  it('uses the date-only message on the 12-hour clock too', async () => {
+    seedStores({ [PREF_TIME_FORMAT]: '12h' });
+    const { wrapper, vm } = await allDayForm();
+    await typeAndLeave(wrapper, 'event-start', '2026-12-0');
+
+    vm.handleSubmit();
+
+    expect(wrapper.emitted('submit')).toBeFalsy();
+    expect(vm.errors.start).toBe(FORMAT_DATE);
+    wrapper.unmount();
+  });
+
+  it('saves the typed date once it is complete', async () => {
+    const { wrapper, vm } = await allDayForm();
+    await typeAndLeave(wrapper, 'event-start', '2026-12-0');
+    await typeAndLeave(wrapper, 'event-start', '2026-02-08');
+
+    vm.handleSubmit();
+
+    expect(vm.errors.start).toBeUndefined();
+    const payload = wrapper.emitted('submit')![0]![0] as EventFormData;
+    expect(payload.all_day).toBe(true);
+    expect(new Date(payload.start).getDate()).toBe(8);
+    wrapper.unmount();
   });
 });
