@@ -23,6 +23,43 @@ const alarmIndexPostgresEnv = "CALCARD_TEST_POSTGRES_DSN"
 const alarmBoundsQuery = "SELECT id FROM calendar_objects WHERE calendar_id IN (1, 2, 3) " +
 	"AND alarm_last_at >= ? AND alarm_first_at <= ? AND deleted_at IS NULL"
 
+// openPostgresTestSchema opens the database dsn names with search_path set to
+// a schema of its own, created here and dropped with everything in it when the
+// test ends, so a test never creates or drops tables in the database's own
+// schemas (as has_overrides_migration_test.go does).
+func openPostgresTestSchema(t *testing.T, dsn, prefix string) *gorm.DB {
+	t.Helper()
+	admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	require.NoError(t, err)
+	schema := fmt.Sprintf("%s_%d", prefix, time.Now().UnixNano())
+	require.NoError(t, admin.Exec("CREATE SCHEMA "+schema).Error)
+	t.Cleanup(func() {
+		_ = admin.Exec("DROP SCHEMA " + schema + " CASCADE")
+		if sqlDB, err := admin.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	scoped := dsn + " search_path=" + schema
+	if strings.Contains(dsn, "://") {
+		sep := "?"
+		if strings.Contains(dsn, "?") {
+			sep = "&"
+		}
+		scoped = dsn + sep + "search_path=" + schema
+	}
+	db, err := gorm.Open(postgres.Open(scoped), &gorm.Config{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	var current string
+	require.NoError(t, db.Raw("SELECT current_schema()").Scan(&current).Error)
+	require.Equal(t, schema, current, "tests must run in their own schema")
+	return db
+}
+
 // seedAlarmRows fills calendar_objects with a few thousand rows of which one in
 // twenty carries bounds, mostly in the past, as in production.
 func seedAlarmRows(t *testing.T, db *gorm.DB) {
@@ -75,14 +112,11 @@ func TestCalendarObjectAlarmIndexPostgres(t *testing.T) {
 	if dsn == "" {
 		t.Skip(alarmIndexPostgresEnv + " not set")
 	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.Exec("DROP TABLE IF EXISTS calendar_objects").Error)
-	t.Cleanup(func() { _ = db.Exec("DROP TABLE IF EXISTS calendar_objects") })
+	db := openPostgresTestSchema(t, dsn, "alarmidx")
 	seedAlarmRows(t, db)
 
 	var def string
-	require.NoError(t, db.Raw("SELECT indexdef FROM pg_indexes WHERE tablename = 'calendar_objects' AND indexname = 'idx_calobj_cal_alarm'").Scan(&def).Error)
+	require.NoError(t, db.Raw("SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'calendar_objects' AND indexname = 'idx_calobj_cal_alarm'").Scan(&def).Error)
 	require.NotEmpty(t, def, "idx_calobj_cal_alarm exists")
 	require.Contains(t, def, "WHERE (alarm_last_at IS NOT NULL)")
 

@@ -929,21 +929,49 @@ func (r *CalendarRepository) ReplaceFeedObjects(ctx context.Context, calendarID 
 	return stats, nil
 }
 
-// UpcomingCandidates limits only single events. A series may contribute zero
-// or many results, and its indexed end ignores detached overrides.
-func (r *CalendarRepository) UpcomingCandidates(ctx context.Context, ids []uint, from time.Time, count int) ([]*calendar.CalendarObject, error) {
-	from = from.UTC()
-	base := func() *gorm.DB {
-		return r.db.WithContext(ctx).Where("calendar_objects.calendar_id IN ? AND component_type = ?", ids, calendar.ComponentEvent)
+// UpcomingSeries returns the event objects of the calendars ids whose
+// occurrences GET /events/upcoming must expand to know whether any ends after
+// from: the recurring ones still running (recurrence_end_time > from, served
+// by idx_calobj_cal_recur_end) and every object with an override
+// (has_overrides, idx_calobj_cal_overrides), whatever its indexed times,
+// because an override can move an occurrence anywhere. A series that ended
+// before from and has no override is never read. Two queries, one per
+// partial index, whose rows are disjoint; unordered. An empty ids matches
+// nothing without a query.
+func (r *CalendarRepository) UpcomingSeries(ctx context.Context, ids []uint, from time.Time) ([]*calendar.CalendarObject, error) {
+	if len(ids) == 0 {
+		return nil, nil
 	}
-	var singles, series []*calendar.CalendarObject
-	err := base().Joins("JOIN calendars ON calendars.id = calendar_objects.calendar_id").
-		Where("recurrence_end_time IS NULL AND start_time IS NOT NULL AND end_time > ?", from).
-		Order("start_time, calendars.uuid, calendar_objects.uuid").Limit(count).Find(&singles).Error
-	if err != nil {
+	base := func() *gorm.DB {
+		return r.db.WithContext(ctx).Where("calendar_id IN ? AND component_type = ?", ids, calendar.ComponentEvent)
+	}
+	var running, overridden []*calendar.CalendarObject
+	if err := base().Where("recurrence_end_time > ? AND has_overrides = false", from.UTC()).Find(&running).Error; err != nil {
 		return nil, err
 	}
-	err = base().Where("recurrence_end_time IS NOT NULL AND (recurrence_end_time > ? OR UPPER(i_cal_data) LIKE ?)", from, "%RECURRENCE-ID%").
-		Find(&series).Error
-	return append(singles, series...), err
+	if err := base().Where("has_overrides = true").Find(&overridden).Error; err != nil {
+		return nil, err
+	}
+	return append(running, overridden...), nil
+}
+
+// UpcomingSingles returns one page of the other event objects of the calendars
+// ids: neither recurring nor overridden, with a start and an end after from,
+// ordered by start_time then id. idx_calobj_cal_end narrows it to the rows
+// that end after from; the few left are sorted. Every occurrence such
+// an object yields starts at or after its start_time (the earliest DTSTART of
+// its masters), which lets the caller stop paging once the start_time of the
+// last row passes the page it is filling. An empty ids matches nothing
+// without a query.
+func (r *CalendarRepository) UpcomingSingles(ctx context.Context, ids []uint, from time.Time, offset, limit int) ([]*calendar.CalendarObject, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var singles []*calendar.CalendarObject
+	err := r.db.WithContext(ctx).
+		Where("calendar_id IN ? AND component_type = ?", ids, calendar.ComponentEvent).
+		Where("recurrence_end_time IS NULL AND has_overrides = false AND start_time IS NOT NULL AND end_time > ?", from.UTC()).
+		Order("start_time, id").Offset(offset).Limit(limit).
+		Find(&singles).Error
+	return singles, err
 }

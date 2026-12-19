@@ -70,6 +70,28 @@ export interface CalendarEvent {
 }
 
 /**
+ * One occurrence from `GET /api/v1/events/upcoming` (#159): an event (an
+ * expanded occurrence for a series) plus the calendar it belongs to, so the
+ * dashboard can label it without another lookup. Raw JSON.
+ */
+export interface UpcomingEvent extends CalendarEvent {
+  calendar_uuid: string;
+  calendar_name: string;
+  calendar_color: string;
+}
+
+/**
+ * `GET /api/v1/events/upcoming?limit=&from=` (#159): the first `limit`
+ * occurrences that end after `from` (default now) across every readable
+ * calendar, ordered by start. `truncated` = more exist, or a recurrence
+ * safety cap may have hidden one.
+ */
+export interface UpcomingEventsResponse {
+  events: UpcomingEvent[];
+  truncated: boolean;
+}
+
+/**
  * One reminder of an event or task as the REST API answers it (#169, spec §7.3).
  * `editable` is false for what the web app cannot represent (END-related on an event, EMAIL, REPEAT, snooze, ...):
  * such a reminder is shown, never sent and never removed.

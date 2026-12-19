@@ -100,6 +100,18 @@ and the real-client DAV interop under **#68** (Thunderbird, Apple, DAVx5/Tasks.o
 for the user: whether the "050 PWA & Push Notifications" rows should point at #169 (in-app reminders) and #171
 (installability).
 
+## #159 upcoming events: Done (2026-12-19)
+
+`GET /api/v1/events/upcoming` lists the next occurrences across every readable calendar (own, subscribed,
+shared) with recurrence expansion, and the dashboard's Upcoming card reads it instead of its per-calendar
+fan-out (PR #267). The review follow-ups of #269 are in: overridden objects are found through the indexed
+`has_overrides` column (backfilled once at boot) instead of a `LIKE` over the iCalendar, single events are
+paged so an override cannot under-fill the page, dense series that began long ago are expanded from close
+to `from`, an undecodable object is skipped instead of failing the request, `truncated` is exact at the
+limit, and the dashboard lets the newest request win. Covered by the unit, handler, integration (SQLite and
+PostgreSQL) and Vitest suites. Known approximation: all-day and floating times are compared as UTC wall time
+(R3).
+
 ## #170 real-client interop (Phase 4 matrix, 2026-11-03)
 
 #170 (tasks and task lists) is Done: the REST API, the DAV component sets, the one-shot narrowing migration, the

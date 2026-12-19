@@ -92,7 +92,8 @@ webinterface/
 │   ├── dashboard/                 # Dashboard widgets (story 042) → <DashboardWidgetCard> etc.
 │   │   ├── WidgetCard.vue         # Shared card shell (title, icon, badge, actions, footer)
 │   │   ├── TodayAgendaCard.vue    # Day timeline with lane-split overlapping events
-│   │   ├── UpcomingEventsCard.vue # Next 5-7 events with Today/Tomorrow labels
+│   │   ├── UpcomingEventsCard.vue # Next 7 occurrences (GET /events/upcoming) with Today/Tomorrow labels; `failed` = a
+│   │   │                          #   warning above the kept list, never the "No upcoming events" empty state
 │   │   ├── MiniCalendarCard.vue   # 6x7 month grid with event dots + month navigation
 │   │   ├── RecentContactsCard.vue # Most recently updated contacts
 │   │   ├── RecentContactRow.vue   # Single row of the above
@@ -125,7 +126,9 @@ webinterface/
 │   ├── auth.ts              # Auth state, login/register/logout/refresh, token scheduling
 │   ├── calendars.ts         # Calendar + event CRUD, visibility toggling, FullCalendar integration
 │   ├── contacts.ts          # Address book + contact state, search, sorting, letter grouping
-│   ├── dashboard.ts         # Dashboard event window (loadedMonths), recent contacts, clock
+│   ├── dashboard.ts         # Dashboard: month event window (loadedMonths: agenda, mini calendar, month count), the Upcoming
+│   │                        #   card's own GET /events/upcoming?limit=7 (#159; newest request wins, a failure keeps the
+│   │                        #   last list and sets upcomingFailed), recent contacts, the minute clock (tick refills Upcoming)
 │   ├── preferences.ts       # User preferences (event duration, all-day, time format, accent colour, first day of week)
 │   ├── search.ts            # Global search fan-out (events/contacts/collections), cache, recents
 │   ├── sharing.ts           # Share CRUD for calendars AND address books, calendar public link,
@@ -151,7 +154,7 @@ webinterface/
 ├── types/
 │   ├── alarms.ts            # #169: UpcomingAlarm, UpcomingAlarmsResponse, AcknowledgeAlarmsBody
 │   ├── auth.ts              # User, LoginResponse, RefreshResponse, SystemSettings, AuthMethod
-│   ├── calendar.ts          # Calendar, CalendarEvent, RecurrenceRule, EventFormData
+│   ├── calendar.ts          # Calendar, CalendarEvent, RecurrenceRule, EventFormData, UpcomingEvent + UpcomingEventsResponse (#159)
 │   ├── contacts.ts          # AddressBook, Contact, ContactEmail/Phone/Address/URL
 │   ├── about.ts             # OpenSourcePackage, OpenSourceManifest, UNKNOWN_LICENSE
 │   ├── api.ts               # ApiResponse, ApiError, ValidationError, PaginatedResponse

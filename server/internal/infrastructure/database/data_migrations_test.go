@@ -1059,9 +1059,10 @@ func (f *narrowFixture) state() narrowState {
 	var s narrowState
 	require.NoError(f.t, f.g.Unscoped().Order("id").Find(&s.Calendars).Error)
 	require.NoError(f.t, f.g.Order("id").Find(&s.Changes).Error)
-	// The alarm-bounds marker is claimed by every RunDataMigrations and is not
-	// what these tests are about.
-	require.NoError(f.t, f.g.Where("key <> ?", backfillAlarmBoundsMarkerKey).Order("key").Find(&s.Settings).Error)
+	// The alarm-bounds and has_overrides markers are claimed by every
+	// RunDataMigrations and are not what these tests are about.
+	require.NoError(f.t, f.g.Where("key NOT IN ?", []string{backfillAlarmBoundsMarkerKey, backfillHasOverridesMarkerKey}).
+		Order("key").Find(&s.Settings).Error)
 	return s
 }
 

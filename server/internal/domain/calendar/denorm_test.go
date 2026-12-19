@@ -1,8 +1,12 @@
 package calendar
 
 import (
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func wrap(body string) string {
@@ -348,4 +352,34 @@ func TestAlarmBounds_ContainExpandedInstants(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestPopulateDenormFields_HasOverrides(t *testing.T) {
+	const master = "BEGIN:VEVENT\r\nUID:a@x\r\nDTSTART:20260101T100000Z\r\nDTEND:20260101T110000Z\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT"
+	const override = "BEGIN:VEVENT\r\nUID:a@x\r\nRECURRENCE-ID:20260102T100000Z\r\nDTSTART:20260301T100000Z\r\nDTEND:20260301T110000Z\r\nEND:VEVENT"
+	cases := []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"plain series", master, false},
+		{"series with an override", master + "\r\n" + override, true},
+		{"override without its master", override, true},
+		{"lower-case property name", strings.Replace(override, "RECURRENCE-ID", "recurrence-id", 1), true},
+		{"text that only mentions it", strings.Replace(master, "RRULE:FREQ=DAILY", "SUMMARY:about RECURRENCE-ID", 1), false},
+		{"task override", "BEGIN:VTODO\r\nUID:t@x\r\nDTSTART:20260101T100000Z\r\nRRULE:FREQ=DAILY\r\nEND:VTODO\r\n" +
+			"BEGIN:VTODO\r\nUID:t@x\r\nRECURRENCE-ID:20260102T100000Z\r\nSUMMARY:x\r\nEND:VTODO", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			o := &CalendarObject{ICalData: wrap(tc.body)}
+			require.NoError(t, o.PopulateDenormFieldsFromICal())
+			assert.Equal(t, tc.want, o.HasOverrides)
+		})
+	}
+
+	// Re-deriving clears a stale true, as for every other column.
+	o := &CalendarObject{ICalData: wrap(master), HasOverrides: true}
+	require.NoError(t, o.PopulateDenormFieldsFromICal())
+	assert.False(t, o.HasOverrides)
 }

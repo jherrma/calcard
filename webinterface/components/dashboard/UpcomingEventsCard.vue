@@ -58,8 +58,7 @@
 </template>
 
 <script setup lang="ts">
-import type { CalendarEvent } from '~/types/calendar';
-import type { UpcomingEvent } from '~/stores/dashboard';
+import type { CalendarEvent, UpcomingEvent } from '~/types/calendar';
 
 const props = defineProps<{
   events: UpcomingEvent[];

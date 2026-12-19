@@ -159,16 +159,30 @@ func forEachOccurrence(cal *ical.Calendar, start, end time.Time, fn func(Occurre
 	walkOccurrences(cal, start, end, 0, fn)
 }
 
-// WalkUpcoming visits detached overrides and up to count ordinary occurrences
-// per series. The caller ranks them together. The bool reports a safety stop.
-func WalkUpcoming(obj *CalendarObject, from time.Time, count int, visit func(EventInstance)) (bool, error) {
+// WalkUpcoming visits the occurrences of obj that end after from, for GET
+// /events/upcoming: every override that replaced a beat (in document order,
+// wherever it moved the beat) and up to count generated occurrences per master,
+// earliest first. The caller ranks them together.
+//
+// visit returns whether the walk should go on with the current series: false
+// on a generated occurrence means "this one already ranks past the page", and
+// since a master's later beats only start later, the rest of that master is
+// skipped (the walk goes on with the next master). The return value is
+// ignored for overrides, which come in no particular time order.
+//
+// The bool is true only when a safety cap (maxRecurrenceIterations,
+// maxRecurrenceInstances) stopped a series before it yielded count
+// occurrences or ran out, so an occurrence may be missing. Reaching count
+// is not a stop. A dense series is expanded from close to from
+// (fastForwardDTStart), so its age alone does not hit the cap; a COUNT rule
+// still counts from its real DTSTART. The error is a decoding failure.
+func WalkUpcoming(obj *CalendarObject, from time.Time, count int, visit func(EventInstance) bool) (bool, error) {
 	cal, err := ical.NewDecoder(strings.NewReader(obj.ICalData)).Decode()
 	if err != nil {
 		return false, fmt.Errorf("failed to parse iCalendar data: %w", err)
 	}
 	incomplete := walkOccurrences(cal, from, time.Time{}, count, func(o Occurrence) bool {
-		visit(ToEventInstance(obj, o.Start, o.End, o.RecurrenceID, o.Master, o.Override))
-		return true
+		return visit(ToEventInstance(obj, o.Start, o.End, o.RecurrenceID, o.Master, o.Override))
 	})
 	return incomplete, nil
 }
@@ -274,8 +288,8 @@ func walkOccurrences(cal *ical.Calendar, start, end time.Time, upcoming int, fn 
 				} else {
 					ok = emit(Occurrence{Start: mStart, End: mEnd, Wall: masterWall, Master: master})
 				}
-				if !ok {
-					return
+				if !ok && upcoming == 0 {
+					return // upcoming mode: the next master may still rank
 				}
 			}
 			continue
@@ -287,6 +301,16 @@ func walkOccurrences(cal *ical.Calendar, start, end time.Time, upcoming int, fn 
 			continue // skip invalid rules
 		}
 		rule.DTStart(mStart.In(loc))
+		if upcoming > 0 {
+			// Start the iterator close to the window instead of at DTSTART,
+			// so a long-running dense series stays within the iteration cap.
+			// Upcoming mode only: the listing and the alarm expansion
+			// (seriesBeats) share the budget counted from DTSTART and must
+			// keep agreeing on which beats exist.
+			if ff := fastForwardDTStart(rule, mStart.In(loc), start.Add(-mDuration).In(loc)); !ff.Equal(mStart) {
+				rule.DTStart(ff)
+			}
+		}
 
 		// Collect EXDATEs as canonical UTC keys for this master. EXDATEKeys
 		// understands comma-separated lists, TZID=, and VALUE=DATE forms.
@@ -307,7 +331,15 @@ func walkOccurrences(cal *ical.Calendar, start, end time.Time, upcoming int, fn 
 		upper := end.In(loc)
 		next := rule.Iterator()
 		generated := 0
-		for remainingIterations > 0 && remainingInstances > 0 {
+		for {
+			if remainingIterations == 0 || remainingInstances == 0 {
+				// A cap ended the series early. Checked before the next
+				// iteration, never after the last wanted beat: a series that
+				// yields its count-th beat on the very last iteration is
+				// complete (the walk breaks below first).
+				incomplete = true
+				break
+			}
 			remainingIterations--
 			dt, ok := next()
 			if !ok || (upcoming == 0 && dt.After(upper)) {
@@ -345,6 +377,9 @@ func walkOccurrences(cal *ical.Calendar, start, end time.Time, upcoming int, fn 
 					continue
 				}
 				if !emit(Occurrence{Start: dt, End: occEnd, Wall: masterWall, RecurrenceID: rid, Master: master}) {
+					if upcoming > 0 {
+						break // the rest of this master ranks past the caller's page
+					}
 					return
 				}
 				generated++
@@ -356,7 +391,7 @@ func walkOccurrences(cal *ical.Calendar, start, end time.Time, upcoming int, fn 
 	}
 
 	if upcoming > 0 && len(masters) > 0 {
-		return remainingIterations == 0 || remainingInstances == 0
+		return incomplete
 	}
 
 	// Add any "stray" exceptions that weren't picked up by any master expansion
@@ -370,13 +405,15 @@ func walkOccurrences(cal *ical.Calendar, start, end time.Time, upcoming int, fn 
 			tEnd, _ := e.DateTimeEnd(time.UTC)
 			if (upcoming > 0 || tStart.Before(end)) && tEnd.After(start) {
 				e := e
-				if !emit(Occurrence{Start: tStart, End: tEnd, Wall: isWallProp(e.Props.Get(ical.PropDateTimeStart)), RecurrenceID: rid, Override: &e}) {
+				// Upcoming mode: strays come in map order, so a false from fn
+				// cannot end the walk (a later stray may still rank).
+				if !emit(Occurrence{Start: tStart, End: tEnd, Wall: isWallProp(e.Props.Get(ical.PropDateTimeStart)), RecurrenceID: rid, Override: &e}) && upcoming == 0 {
 					return
 				}
 			}
 		}
 	}
-	return remainingInstances == 0
+	return incomplete || remainingInstances == 0
 }
 
 // overrideAnchors is the start and end of a series occurrence that an override

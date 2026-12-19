@@ -19,9 +19,10 @@ import (
 
 // RunDataMigrations applies idempotent data fix-ups that schema AutoMigrate
 // cannot express. Safe to run on every boot — each step is a no-op once its
-// rows are already fixed, and narrowCalendarComponentSets and unescapeTextColumns
-// run only once ever (their system_settings markers). Must run AFTER db.Migrate (it relies on the
-// recurrence_end_time and task columns existing).
+// rows are already fixed, and narrowCalendarComponentSets, unescapeTextColumns,
+// backfillAlarmBounds and backfillHasOverrides run only once ever (their
+// system_settings markers). Must run AFTER db.Migrate (it relies on the
+// recurrence_end_time, task, alarm and has_overrides columns existing).
 func RunDataMigrations(db *gorm.DB) error {
 	if err := stripETagQuotes(db); err != nil {
 		return fmt.Errorf("strip etag quotes: %w", err)
@@ -44,6 +45,9 @@ func RunDataMigrations(db *gorm.DB) error {
 	}
 	if err := unescapeTextColumns(db, now); err != nil {
 		return fmt.Errorf("unescape text columns: %w", err)
+	}
+	if err := backfillHasOverrides(db, now); err != nil {
+		return fmt.Errorf("backfill has_overrides: %w", err)
 	}
 	if err := recordTaskKindCutoff(db, now); err != nil {
 		return fmt.Errorf("record %s: %w", taskKindIntroducedAtKey, err)
@@ -374,6 +378,54 @@ func backfillAlarmBounds(db *gorm.DB, now time.Time) error {
 							"alarm_first_at": obj.AlarmFirstAt,
 							"alarm_last_at":  obj.AlarmLastAt,
 						}).Error; err != nil {
+						return err
+					}
+				}
+				return nil
+			}).Error
+	})
+}
+
+// backfillHasOverridesMarkerKey marks backfillHasOverrides as done. After a
+// downgrade to a binary without the has_overrides column (whose writes leave
+// the column at its default, false) and an upgrade again, delete this row to
+// re-run the backfill.
+const backfillHasOverridesMarkerKey = "migration.backfill_has_overrides.v1"
+
+// backfillHasOverrides sets has_overrides (#269) on live rows stored before the
+// column existed, which AutoMigrate added as false for every row. Without it
+// GET /events/upcoming would miss the occurrences that an override moved away
+// from its master's indexed times.
+//
+// The value is re-derived from i_cal_data by PopulateDenormFieldsFromICal, the
+// rule every writer uses. Only rows whose iCalendar mentions RECURRENCE-ID in
+// any case are decoded: a RECURRENCE-ID property must contain that text (a
+// property name always starts its line, so line folding cannot split it), so
+// the LIKE is a superset filter and the decoding decides. A text value that
+// merely mentions it is decoded and left false. Undecodable rows are skipped
+// and stay false.
+//
+// One-shot, like backfillAlarmBounds: the marker is claimed in the same
+// transaction as the writes. Only has_overrides is written, never e_tag,
+// updated_at or i_cal_data, so no DAV client re-downloads anything.
+// Soft-deleted rows are left alone; no query reads them.
+func backfillHasOverrides(db *gorm.DB, now time.Time) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		claimed, err := claimMarker(tx, backfillHasOverridesMarkerKey, now)
+		if err != nil || !claimed {
+			return err // not claimed: ran before
+		}
+		var batch []calendar.CalendarObject
+		return tx.Where("UPPER(i_cal_data) LIKE ?", "%RECURRENCE-ID%").
+			FindInBatches(&batch, migrationBatchSize, func(btx *gorm.DB, _ int) error {
+				for i := range batch {
+					obj := batch[i]
+					if err := obj.PopulateDenormFieldsFromICal(); err != nil || !obj.HasOverrides {
+						continue
+					}
+					if err := btx.Model(&calendar.CalendarObject{}).
+						Where("id = ?", obj.ID).
+						UpdateColumn("has_overrides", true).Error; err != nil {
 						return err
 					}
 				}

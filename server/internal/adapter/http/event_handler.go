@@ -391,11 +391,16 @@ type upcomingEventResponse struct {
 
 // GET /api/v1/events/upcoming
 //
-// Returns {events, truncated} across readable calendars, ordered by start.
-// Includes occurrences ending strictly after RFC 3339
-// from (default now), including ongoing and all-day events. The positive limit
-// defaults to 7 and is capped at 100. truncated means more occurrences exist
-// or a recurrence safety bound prevented complete evaluation.
+// Returns {events, truncated} across readable calendars (owned, subscribed,
+// shared), ordered by start. Includes occurrences ending strictly after RFC
+// 3339 from (default now), including ongoing and all-day events. The positive
+// limit defaults to 7 and is capped at 100. truncated means more occurrences
+// exist or a recurrence safety bound prevented complete evaluation (a COUNT
+// series dense enough to spend the iteration budget before from; other dense
+// series are expanded from close to from). All-day and floating times are
+// compared as their wall clock read in UTC (R3): an all-day event is listed
+// until 00:00 UTC after its last day, whatever the reader's zone. An object
+// whose iCalendar does not decode is skipped and logged.
 func UpcomingEvents(uc *event.UpcomingUseCase) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		userID, err := GetUserIDFromContext(c)

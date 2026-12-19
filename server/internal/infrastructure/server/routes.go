@@ -491,7 +491,7 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 		calendarRepo,
 	)
 
-	upcomingUC := eventusecase.NewUpcomingUseCase(calendarRepo, calendarListUC)
+	upcomingUC := eventusecase.NewUpcomingUseCase(calendarRepo)
 	v1.Get("/events/upcoming", http.Authenticate(jwtManager, userRepo), http.UpcomingEvents(upcomingUC))
 
 	eventGroup := calendarGroup.Group("/:calendar_id/events")
