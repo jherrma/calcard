@@ -28,6 +28,7 @@ import (
 	birthdayusecase "github.com/jherrma/caldav-server/internal/usecase/birthday"
 	calendarusecase "github.com/jherrma/caldav-server/internal/usecase/calendar"
 	contactusecase "github.com/jherrma/caldav-server/internal/usecase/contact"
+	contactdateusecase "github.com/jherrma/caldav-server/internal/usecase/contactdate"
 	eventusecase "github.com/jherrma/caldav-server/internal/usecase/event"
 	"github.com/jherrma/caldav-server/internal/usecase/importexport"
 	"github.com/jherrma/caldav-server/internal/usecase/mcptoken"
@@ -77,6 +78,11 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	mcpTokenRepo := repository.NewMCPTokenRepository(db.DB())
 	subscriptionRepo := repository.NewCalendarSubscriptionRepository(db.DB())
 	contactDateRepo := repository.NewContactDateRepository(db.DB())
+
+	// One owner-zone resolver (#169): the all-day date shift of the update use
+	// cases, the alarm use cases and the upcoming contact dates (#254) share
+	// it, so the fallback logs once.
+	ownerZones := ownerzone.New(userPrefRepo, userRepo)
 
 	// The generated birthday calendars (#254). The address-book repository
 	// tells the service about every contact-date change after its commit, so
@@ -410,9 +416,14 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	abGroup.Patch("/:id/shares/:share_id", abShareHandler.Update)
 	abGroup.Delete("/:id/shares/:share_id", abShareHandler.Revoke)
 
-	// Reader-side "show in birthday calendar" setting of a shared book (#254).
-	birthdayHandler := http.NewBirthdayHandler(birthdayService)
+	// Contact dates (#254): the reader-side "show in birthday calendar"
+	// setting of a shared book, and the upcoming dates of the dashboard
+	// widget (the MCP tool list_upcoming_birthdays shares the use case). The
+	// user's time zone decides which day is today.
+	contactDatesUpcomingUC := contactdateusecase.NewUpcomingUseCase(abListUC, contactDateRepo, ownerZones)
+	birthdayHandler := http.NewBirthdayHandler(birthdayService, contactDatesUpcomingUC)
 	abGroup.Put("/:id/birthday-calendar", birthdayHandler.SetVisibility)
+	v1.Get("/contact-dates/upcoming", http.Authenticate(jwtManager, userRepo), birthdayHandler.Upcoming)
 
 	// Contact Use Cases
 	contactCreateUC := contactusecase.NewCreateUseCase(abCreateContactUC)
@@ -493,9 +504,6 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	eventListUC := eventusecase.NewListEventsUseCase(calendarRepo)
 	eventGetUC := eventusecase.NewGetEventUseCase(calendarRepo)
 	eventCreateUC := eventusecase.NewCreateEventUseCase(calendarRepo)
-	// One owner-zone resolver (#169): the all-day date shift of the update use
-	// cases and the alarm use cases share it, so the fallback logs once.
-	ownerZones := ownerzone.New(userPrefRepo, userRepo)
 	eventUpdateUC := eventusecase.NewUpdateEventUseCase(calendarRepo).WithOwnerZones(ownerZones)
 	eventDeleteUC := eventusecase.NewDeleteEventUseCase(calendarRepo)
 	eventMoveUC := eventusecase.NewMoveEventUseCase(calendarRepo)
@@ -613,6 +621,8 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 			ContactUpdate:     contactUpdateUC,
 			ContactDelete:     contactDeleteUC,
 			Search:            searchUC,
+
+			ContactDatesUpcoming: contactDatesUpcomingUC,
 		})
 		mcpHandler := mcp.NewHandler(
 			mcpServer,

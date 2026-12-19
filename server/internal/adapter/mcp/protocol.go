@@ -158,6 +158,8 @@ it in their task app. Deleting a task is permanent.
 Calendars and address books shared with the user are included in every listing
 and are marked with their permission; a read-only collection will refuse writes.
 Prefer search_events / search_contacts over listing everything and filtering.
+For "whose birthday is coming up?" use list_upcoming_birthdays rather than
+reading every contact.
 
 The collections themselves are managed with create_calendar, update_calendar,
 delete_calendar, create_address_book, update_address_book and

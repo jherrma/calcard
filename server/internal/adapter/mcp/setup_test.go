@@ -21,6 +21,7 @@ import (
 	addressbookuc "github.com/jherrma/caldav-server/internal/usecase/addressbook"
 	calendaruc "github.com/jherrma/caldav-server/internal/usecase/calendar"
 	contactuc "github.com/jherrma/caldav-server/internal/usecase/contact"
+	contactdateuc "github.com/jherrma/caldav-server/internal/usecase/contactdate"
 	eventuc "github.com/jherrma/caldav-server/internal/usecase/event"
 	searchuc "github.com/jherrma/caldav-server/internal/usecase/search"
 	taskuc "github.com/jherrma/caldav-server/internal/usecase/task"
@@ -114,6 +115,8 @@ func newTestEnv(t *testing.T) *testEnv {
 		ContactUpdate:     contactuc.NewUpdateUseCase(abRepo),
 		ContactDelete:     contactuc.NewDeleteUseCase(abRepo),
 		Search:            searchuc.NewUseCase(calRepo, abRepo, calList, abList),
+		ContactDatesUpcoming: contactdateuc.NewUpcomingUseCase(abList,
+			repository.NewContactDateRepository(db), nil),
 	}
 
 	srv := NewServer(deps)

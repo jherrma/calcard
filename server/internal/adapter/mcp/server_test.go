@@ -119,10 +119,12 @@ func TestToolsListAdvertisesEveryToolWithASchema(t *testing.T) {
 		// the task tools (#170)
 		"list_tasks", "create_task", "update_task", "complete_task", "uncomplete_task",
 		"delete_task", "get_task_summary",
+		// contact dates (#254)
+		"list_upcoming_birthdays",
 	} {
 		assert.True(t, names[want], "tool %s is missing", want)
 	}
-	assert.Len(t, tools, 26)
+	assert.Len(t, tools, 27)
 }
 
 func TestToolsListIsSortedForStability(t *testing.T) {

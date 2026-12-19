@@ -172,6 +172,9 @@ func typoCases() map[string]typoCase {
 		"get_task_summary": {args: func(*storageFixture) map[string]interface{} {
 			return map[string]interface{}{"as_of": "2026-03-04T10:00:00+01:00"}
 		}, correct: "as_of", misspelt: "now"},
+		"list_upcoming_birthdays": {args: func(*storageFixture) map[string]interface{} {
+			return map[string]interface{}{"days": 30}
+		}, correct: "days", misspelt: "day"},
 	}
 }
 
