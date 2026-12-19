@@ -133,5 +133,7 @@ describe('alarmLink', () => {
   });
   it('a task opens its list by uuid', () => {
     expect(alarmLink(alarm(1, '2026-11-04T09:00:00Z', { object_type: 'task' }))).toBe('/tasks?list=cal-uuid');
+    // A contact date (#254) is in no calendar.
+    expect(alarmLink(alarm(1, '2026-11-04T09:00:00Z', { object_type: 'contact_date', calendar_id: 0, calendar_uuid: '' }))).toBe('/contacts');
   });
 });

@@ -468,3 +468,47 @@ func TestBirthdayCalendar(t *testing.T) {
 	})
 	_ = username
 }
+
+// TestContactDateReminders (#254): an anniversary fires through
+// GET /alarms/upcoming with the contact_date_reminder default unless the date
+// has its own, and POST /alarms/acknowledge dismisses it.
+func TestContactDateReminders(t *testing.T) {
+	token := registerAndLogin(t, "cdate-alarm@example.test", "BirthdayPass!123", "Dates")
+	_, abUUID := createAddressBook(t, token, "Dates")
+	day := time.Now().UTC().AddDate(0, 0, 2)
+	date := fmt.Sprintf("2010-%02d-%02d", day.Month(), day.Day())
+	contactID := createContactJSON(t, token, abUUID, map[string]any{
+		"formatted_name": "Ann Example",
+		"dates": []map[string]any{
+			{"label": "Wedding anniversary", "date": date},
+			{"label": "Silent day", "date": date, "reminder": "none"},
+		},
+	})
+
+	find := func() []upcomingAlarm {
+		var out []upcomingAlarm
+		for _, a := range upcomingUntil(t, token).Alarms {
+			if a.ObjectType == "contact_date" {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	alarms := find()
+	require.Len(t, alarms, 1, "the default reminder, not the date set to none")
+	a := alarms[0]
+	assert.Equal(t, contactID, a.ObjectID)
+	assert.Equal(t, day.Format("2006-01-02")+"T09:00:00Z", a.TriggerAt, "same day 09:00 in the user's zone (UTC)")
+	require.NotNil(t, a.StartDate)
+	assert.Equal(t, day.Format("2006-01-02"), *a.StartDate)
+	assert.Contains(t, a.Summary, "Wedding anniversary")
+	assert.True(t, a.AllDay)
+
+	setPreference(t, token, "contact_date_reminder", "day_before_0900")
+	alarms = find()
+	require.Len(t, alarms, 1)
+	assert.Equal(t, day.AddDate(0, 0, -1).Format("2006-01-02")+"T09:00:00Z", alarms[0].TriggerAt)
+
+	assert.Equal(t, http.StatusNoContent, acknowledge(t, token, alarms[0].Key))
+	assert.Empty(t, find(), "acknowledged")
+}

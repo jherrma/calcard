@@ -83,6 +83,8 @@ const pad2 = (n: number) => n.toString().padStart(2, '0');
  * unless the occurrence is all-day (then its own date).
  */
 export function alarmLink(alarm: UpcomingAlarm): string {
+  // A contact date (#254) is in no calendar: open the contacts.
+  if (alarm.object_type === 'contact_date') return '/contacts';
   if (alarm.object_type === 'task') {
     return `/tasks?list=${encodeURIComponent(alarm.calendar_uuid)}`;
   }

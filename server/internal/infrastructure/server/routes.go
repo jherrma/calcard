@@ -574,7 +574,10 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	var alarmAckCleanup *alarmusecase.CleanupJob
 	alarmAckRepo := repository.NewAlarmAcknowledgementRepository(db.DB())
 	alarmHandler := http.NewAlarmHandler(
-		alarmusecase.NewUpcomingUseCase(calendarRepo, alarmAckRepo, ownerZones, nil),
+		// Contact dates other than birthdays fire through the same endpoint
+		// (#254); birthdays are VALARMs in the generated calendar.
+		alarmusecase.NewUpcomingUseCase(calendarRepo, alarmAckRepo, ownerZones, nil).
+			WithContactDates(contactdateusecase.NewAlarmSource(abListUC, contactDateRepo, userPrefRepo, ownerZones)),
 		alarmusecase.NewAcknowledgeUseCase(alarmAckRepo, nil))
 	alarmGroup := v1.Group("/alarms", http.Authenticate(jwtManager, userRepo))
 	alarmGroup.Get("/upcoming", alarmHandler.Upcoming)
