@@ -48,6 +48,14 @@ func (o *CalendarObject) PopulateDenormFieldsFromICal() error {
 
 	o.ComponentType = comps[0].Name
 
+	o.HasOverrides = false
+	for _, c := range comps {
+		if c.Props.Get(ical.PropRecurrenceID) != nil {
+			o.HasOverrides = true
+			break
+		}
+	}
+
 	// Masters = components without a RECURRENCE-ID (fall back to all if every
 	// component is an override, which shouldn't normally happen).
 	var masters []*ical.Component

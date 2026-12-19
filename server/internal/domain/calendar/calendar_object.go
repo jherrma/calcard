@@ -30,10 +30,23 @@ const UIDDomain = "calcard.io"
 // lookup by CalendarID alone (its leading column), so there is no separate
 // calendar_id index; dropRedundantCalendarIDIndex removes the one older
 // databases still carry.
+//
+// GET /events/upcoming (#159, #269) reads three more indexes that all lead
+// with calendar_id:
+//   - idx_calobj_cal_end (calendar_id, end_time), partial on
+//     recurrence_end_time IS NULL, for the single events that end after
+//     `from`. end_time is the only bound that query has (an ongoing event
+//     started before `from`), so an index on start_time could only order the
+//     rows, and across several calendar ids not even that;
+//   - idx_calobj_cal_recur_end (calendar_id, recurrence_end_time), partial on
+//     recurrence_end_time IS NOT NULL, for the series still running;
+//   - idx_calobj_cal_overrides (calendar_id, has_overrides), partial on
+//     has_overrides = true, for the objects with overrides, whose moved
+//     occurrences the indexed times do not bound.
 type CalendarObject struct {
 	ID            uint       `gorm:"primaryKey" json:"id"`
 	UUID          string     `gorm:"uniqueIndex;size:36;not null" json:"uuid"`
-	CalendarID    uint       `gorm:"index:idx_calobj_cal_comp,priority:1;index:idx_calobj_cal_alarm,priority:1;not null" json:"calendar_id"`
+	CalendarID    uint       `gorm:"index:idx_calobj_cal_comp,priority:1;index:idx_calobj_cal_alarm,priority:1;index:idx_calobj_cal_end,priority:1;index:idx_calobj_cal_recur_end,priority:1;index:idx_calobj_cal_overrides,priority:1;not null" json:"calendar_id"`
 	Path          string     `gorm:"size:255;not null" json:"path"`
 	UID           string     `gorm:"index;size:255;not null" json:"uid"` // iCalendar UID
 	ETag          string     `gorm:"size:64;not null" json:"etag"`
@@ -44,13 +57,21 @@ type CalendarObject struct {
 	Description   string     `gorm:"type:text" json:"description"` // Denormalized
 	Location      string     `gorm:"size:500" json:"location"`     // Denormalized
 	StartTime     *time.Time `gorm:"index" json:"start_time"`      // Denormalized
-	EndTime       *time.Time `json:"end_time"`
+	EndTime       *time.Time `gorm:"index:idx_calobj_cal_end,priority:2,where:recurrence_end_time IS NULL" json:"end_time"`
 	// RecurrenceEndTime: instant after which a recurring series yields no more
 	// occurrences (last occurrence's end; far-future for unbounded). NULL for
 	// non-recurring objects. Maintained by PopulateDenormFieldsFromICal and used
 	// by ListEvents so recurring events remain visible in windows past their
 	// first occurrence. Not exposed in JSON.
-	RecurrenceEndTime *time.Time `json:"-"`
+	RecurrenceEndTime *time.Time `gorm:"index:idx_calobj_cal_recur_end,priority:2,where:recurrence_end_time IS NOT NULL" json:"-"`
+	// HasOverrides is true when any VEVENT/VTODO of the object carries a
+	// RECURRENCE-ID: an override of one occurrence, which can move it anywhere,
+	// or an override whose master is missing. StartTime, EndTime and
+	// RecurrenceEndTime describe the masters only, so they do not bound such an
+	// object's occurrences. Maintained by PopulateDenormFieldsFromICal, filled
+	// for older rows by the boot backfill backfillHasOverrides, not exposed in
+	// JSON.
+	HasOverrides bool `gorm:"not null;default:false;index:idx_calobj_cal_overrides,priority:2,where:has_overrides = true" json:"-"`
 	// AlarmFirstAt / AlarmLastAt bound, in UTC, every trigger instant the object's
 	// deliverable alarms can produce (alarm_bounds.go): NULL when it has none.
 	// Maintained by PopulateDenormFieldsFromICal, never set by callers, not exposed
