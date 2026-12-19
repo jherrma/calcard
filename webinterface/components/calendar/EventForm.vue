@@ -196,6 +196,7 @@
               <RadioButton v-model="recurrenceEnd" input-id="rec-until" value="until" />
               <label for="rec-until" class="text-sm text-surface-700 dark:text-surface-300 cursor-pointer">On</label>
               <DatePicker
+                ref="untilPicker"
                 v-model="recurrenceUntilDate"
                 :disabled="recurrenceEnd !== 'until'"
                 date-format="yy-mm-dd"
@@ -217,7 +218,7 @@
 
 <script setup lang="ts">
 import type { CalendarEvent, EventFormData, Reminder, RecurrenceRule } from '~/types/calendar';
-import type { DateFieldPicker } from '~/utils/dateFieldInput';
+import type { DateFieldPicker, DatePickerPopup } from '~/utils/dateFieldInput';
 import { useCalendarStore, toRFC3339 } from '~/stores/calendars';
 import { usePreferencesStore } from '~/stores/preferences';
 
@@ -467,13 +468,20 @@ watch(() => form.all_day, () => {
 });
 
 // While a date field is focused, its picker's popup must not take the focus.
-const startPicker = ref<DateFieldPicker>();
-const endPicker = ref<DateFieldPicker>();
+// Every popup closes on a click outside it, even one right after it opened.
+const startPicker = ref<DateFieldPicker & DatePickerPopup>();
+const endPicker = ref<DateFieldPicker & DatePickerPopup>();
+const untilPicker = ref<DatePickerPopup>();
 
 onMounted(() => {
   keepFocusInTheField(startPicker.value);
   keepFocusInTheField(endPicker.value);
+  closeOnOutsideClickAtOnce(startPicker.value);
+  closeOnOutsideClickAtOnce(endPicker.value);
 });
+
+// The Repeat section, and with it the "until" picker, comes and goes.
+watch(untilPicker, (picker) => closeOnOutsideClickAtOnce(picker));
 
 const validate = (): boolean => {
   // Clear previous errors

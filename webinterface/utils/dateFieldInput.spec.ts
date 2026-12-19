@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseTypedDate, parseTypedDateTime, keepFocusInTheField, isIncompleteDateText, dateFieldFormatError } from './dateFieldInput';
+import { parseTypedDate, parseTypedDateTime, keepFocusInTheField, closeOnOutsideClickAtOnce, isIncompleteDateText, dateFieldFormatError } from './dateFieldInput';
 import type { DateFieldPicker } from './dateFieldInput';
 
 const local = (year: number, month: number, day: number, hours: number, minutes: number) =>
@@ -149,3 +149,23 @@ describe('the all-day date fields', () => {
     expect(dateFieldFormatError('12', true)).toBe('Use the format YYYY-MM-DD');
   });
 });
+
+describe('closeOnOutsideClickAtOnce', () => {
+  it('listens for a click outside as the popup starts to open, after the picker\'s own work', () => {
+    const calls: string[] = [];
+    const picker = {
+      onOverlayEnter: (_el: HTMLElement) => { calls.push('enter'); },
+      bindOutsideClickListener: () => { calls.push('bind'); },
+    };
+
+    closeOnOutsideClickAtOnce(picker);
+    picker.onOverlayEnter(document.createElement('div'));
+
+    expect(calls).toEqual(['enter', 'bind']);
+  });
+
+  it('does nothing without a picker', () => {
+    expect(() => closeOnOutsideClickAtOnce(undefined)).not.toThrow();
+  });
+});
+

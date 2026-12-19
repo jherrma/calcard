@@ -119,3 +119,33 @@ export function keepFocusInTheField(picker: DateFieldPicker | null | undefined):
     initFocusableCell.call(this);
   };
 }
+
+/** The part of a PrimeVue DatePicker that `closeOnOutsideClickAtOnce` works on. */
+export interface DatePickerPopup {
+  onOverlayEnter: (el: HTMLElement) => void;
+  bindOutsideClickListener: () => void;
+}
+
+/**
+ * Makes a click outside the popup close it from the moment it opens.
+ *
+ * PrimeVue's DatePicker (4.5.5) starts listening for a mousedown outside its
+ * popup only when the popup's enter transition has ended (`onAfterEnter`). A
+ * click on another field before that, such as Title right after a date field
+ * was clicked, is missed: the popup stays open while the focus is elsewhere,
+ * until the next click outside it, and when it opened upwards over the Title
+ * field that next click on Title picks a day instead. Listening from the
+ * start of the transition closes it on that first click. The listener is the
+ * picker's own: it ignores clicks on the field and in the popup, binds only
+ * once, and is removed when the popup leaves.
+ */
+export function closeOnOutsideClickAtOnce(picker: DatePickerPopup | null | undefined): void {
+  if (!picker) return;
+
+  const onOverlayEnter = picker.onOverlayEnter;
+
+  picker.onOverlayEnter = function (this: DatePickerPopup, el: HTMLElement) {
+    onOverlayEnter.call(this, el);
+    this.bindOutsideClickListener();
+  };
+}

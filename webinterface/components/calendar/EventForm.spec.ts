@@ -1,5 +1,5 @@
 // @vitest-environment nuxt
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
@@ -660,5 +660,78 @@ describe('EventForm rejects an incomplete typed date in an all-day field', () =>
     expect(payload.all_day).toBe(true);
     expect(new Date(payload.start).getDate()).toBe(8);
     wrapper.unmount();
+  });
+});
+
+// PrimeVue's DatePicker (4.5.5) starts listening for a click outside its popup
+// only once the popup's enter transition has ended. A click on another field
+// before that left the popup open with the focus elsewhere, where it could
+// cover the Title field and take the next click on it as a day.
+describe('EventForm date popups close on a click outside at once', () => {
+  let wrapper: ReturnType<typeof mount> | undefined;
+
+  // A popup is teleported to the body and may outlive its form.
+  afterEach(() => {
+    wrapper?.unmount();
+    wrapper = undefined;
+    document.querySelectorAll('.p-datepicker-panel').forEach(panel => panel.remove());
+  });
+
+  async function formWithRealPickers() {
+    seedStores();
+    wrapper = mount(EventForm, {
+      props: { event: baseEvent() },
+      shallow: true,
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, PrimeVue],
+        stubs: { DatePicker: false, InputText: false, Portal: false, teleport: false, transition: false },
+      },
+    });
+    await nextTick();
+    return wrapper;
+  }
+
+  const popups = () => document.querySelectorAll('.p-datepicker-panel').length;
+
+  it.each(['event-start', 'event-end'])('%s: a click on the Title right after opening closes the popup', async (id) => {
+    await formWithRealPickers();
+    const picker = wrapper!.findAllComponents({ name: 'DatePicker' }).find(c => c.attributes('id') === id)!;
+    await picker.find('input').trigger('focus');
+    await nextTick();
+    expect(popups()).toBe(1);
+
+    // Still inside the enter transition: no animation frame has run yet.
+    document.getElementById('event-title')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await nextTick();
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(popups()).toBe(0);
+  });
+
+  it('closes the popup for a click outside once it is open', async () => {
+    await formWithRealPickers();
+    const picker = wrapper!.findAllComponents({ name: 'DatePicker' }).find(c => c.attributes('id') === 'event-start')!;
+    await picker.find('input').trigger('focus');
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    document.getElementById('event-title')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await nextTick();
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(popups()).toBe(0);
+  });
+
+  it('keeps the popup open for a click inside it', async () => {
+    await formWithRealPickers();
+    const picker = wrapper!.findAllComponents({ name: 'DatePicker' }).find(c => c.attributes('id') === 'event-start')!;
+    await picker.find('input').trigger('focus');
+    await nextTick();
+
+    document.querySelector('.p-datepicker-panel')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await nextTick();
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(popups()).toBe(1);
   });
 });
