@@ -16,14 +16,18 @@ const (
 	// birthdayMaxDays caps the look-ahead: a year and a day covers every
 	// birthday once.
 	birthdayMaxDays = 366
+	// birthdayDefaultDays is the default look-ahead, about six months. A
+	// fixed day count, not AddDate(0, 6, 0): that overflows a short month
+	// (Aug 31 plus six months is "Feb 31", which normalises to Mar 3).
+	birthdayDefaultDays = 183
 )
 
 // listUpcomingBirthdaysTool is list_upcoming_birthdays: the contacts whose
 // next birthday falls within the horizon, from every readable address book.
 var listUpcomingBirthdaysTool = Tool{
 	Name: "list_upcoming_birthdays",
-	Description: "List contacts whose next birthday falls within the look-ahead horizon (six months by " +
-		"default; days overrides it), across every address book the user can read, shared ones " +
+	Description: "List contacts whose next birthday falls within the look-ahead horizon (183 days, about " +
+		"six months, by default; days overrides it), across every address book the user can read, shared ones " +
 		"included, or only the one given by address_book_id. Sorted by days until the birthday. " +
 		"Each result has the contact id, name, birthday (YYYY-MM-DD, or --MM-DD without a year), " +
 		"next occurrence, the age they turn (null when the year is unknown) and days until it. " +
@@ -32,7 +36,7 @@ var listUpcomingBirthdaysTool = Tool{
   "type": "object",
   "properties": {
     "address_book_id": {"type": "string", "description": "Address book UUID from list_address_books; omit to search every readable address book"},
-    "days": {"type": "integer", "minimum": 1, "maximum": 366, "description": "Look-ahead in days from today (today counts); default six months"},
+    "days": {"type": "integer", "minimum": 1, "maximum": 366, "description": "Look-ahead in days from today (today counts); default 183"},
     "limit": {"type": "integer", "minimum": 1, "maximum": 500, "description": "Maximum results, default 50, max 500"}
   },
   "additionalProperties": false
@@ -73,11 +77,11 @@ func (s *Server) toolListUpcomingBirthdays(cc *callContext, args json.RawMessage
 		}
 		limit = *in.Limit
 	}
-	horizon := func(today time.Time) time.Time { return today.AddDate(0, 6, 0) }
+	days := birthdayDefaultDays
 	if in.Days != nil {
-		days := *in.Days
-		horizon = func(today time.Time) time.Time { return today.AddDate(0, 0, days) }
+		days = *in.Days
 	}
+	horizon := func(today time.Time) time.Time { return today.AddDate(0, 0, days) }
 	bookID := ""
 	if in.AddressBookID != nil {
 		bookID = *in.AddressBookID

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jherrma/caldav-server/internal/domain/addressbook"
@@ -68,10 +69,10 @@ func TestListUpcomingBirthdays(t *testing.T) {
 		Path: id + ".vcf", UID: id, ETag: "e", VCardVersion: "3.0", FormattedName: "Ann",
 		VCardData: "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:" + id + "\r\nFN:Ann\r\nANNIVERSARY:2000-03-07\r\nEND:VCARD\r\n"}))
 
-	// Default: six months, every readable book, sorted by days until.
+	// Default: 183 days, every readable book, sorted by days until.
 	out := e.birthdays(alice.ID, map[string]interface{}{})
 	assert.Equal(t, "2026-03-04", out.Today)
-	assert.Equal(t, "2026-09-04", out.Until)
+	assert.Equal(t, "2026-09-03", out.Until)
 	var got []string
 	for _, b := range out.Birthdays {
 		age := "null"
@@ -128,4 +129,42 @@ func TestListUpcomingBirthdays(t *testing.T) {
 		res := e.callRaw(alice.ID, "list_upcoming_birthdays", args)
 		assert.True(t, res.IsError, "%v must be refused: %s", args, res.Content[0].Text)
 	}
+}
+
+// TestListUpcomingBirthdays_DefaultHorizonIsFixedDays: the default look-ahead
+// is 183 days, not six calendar months. From Aug 31, AddDate(0, 6, 0) would be
+// "Feb 31", which normalises to Mar 3 and lets a Mar 3 birthday in; 183 days
+// end on Mar 2.
+func TestListUpcomingBirthdays_DefaultHorizonIsFixedDays(t *testing.T) {
+	e := newTestEnv(t)
+	alice := e.newUser("alice@example.com")
+	own := e.newAddressBook(alice.ID, "Mine")
+	e.storeBirthday(own, "Edge", ":1990-03-02")
+	e.storeBirthday(own, "Past", ":1990-03-03")
+
+	call := func(now time.Time, args map[string]interface{}) birthdayResult {
+		t.Helper()
+		encoded, err := json.Marshal(args)
+		require.NoError(t, err)
+		cc := &callContext{ctx: e.ctx(), userID: alice.ID, now: now}
+		res, rpcErr := e.server.tools["list_upcoming_birthdays"](cc, encoded)
+		require.Nil(t, rpcErr)
+		require.False(t, res.IsError, res.Content[0].Text)
+		var out birthdayResult
+		require.NoError(t, json.Unmarshal([]byte(res.Content[0].Text), &out))
+		return out
+	}
+
+	aug31 := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
+	out := call(aug31, map[string]interface{}{})
+	assert.Equal(t, "2026-08-31", out.Today)
+	assert.Equal(t, "2027-03-02", out.Until, "183 days, not AddDate(0, 6, 0) = 2027-03-03")
+	require.Equal(t, 1, out.Count)
+	assert.Equal(t, "Edge", out.Birthdays[0].Name)
+	assert.Equal(t, 183, out.Birthdays[0].DaysUntil)
+
+	// days still overrides the default, up to 366.
+	out = call(aug31, map[string]interface{}{"days": 184})
+	assert.Equal(t, "2027-03-03", out.Until)
+	assert.Equal(t, 2, out.Count)
 }

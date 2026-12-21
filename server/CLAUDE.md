@@ -133,7 +133,7 @@ and the books shared with them whose share has `hide_birthdays = false`. A conta
 (two UUIDs), so it gives two events.
 
 **Upcoming dates.** `usecase/contactdate` serves `GET /contact-dates/upcoming` (every label, default 30 days) and
-MCP `list_upcoming_birthdays` (birthdays only, `days` 1..366 default six months, `limit` 1..500 default 50,
+MCP `list_upcoming_birthdays` (birthdays only, `days` 1..366 default 183, a fixed day count rather than six calendar months, `limit` 1..500 default 50,
 `address_book_id` one readable book or the "No address book with id … is readable by you." error). Today is the
 date in the user's `timezone`; the reader toggle does not apply (it is about the calendar and its feed).
 `AlarmSource` adds the reminders of the non-birthday dates to `/alarms/upcoming` (`object_type: "contact_date"`;

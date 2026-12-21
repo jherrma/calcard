@@ -338,6 +338,13 @@ func TestBirthdayCalendar(t *testing.T) {
 		require.False(t, isErr, "%v", out)
 		assert.EqualValues(t, 1, out["count"])
 
+		// The default horizon is a fixed 183 days, not six calendar months.
+		out, isErr = mcpTool(t, readerMCP, "list_upcoming_birthdays", map[string]any{})
+		require.False(t, isErr, "%v", out)
+		today, err := time.Parse("2006-01-02", out["today"].(string))
+		require.NoError(t, err)
+		assert.Equal(t, today.AddDate(0, 0, 183).Format("2006-01-02"), out["until"])
+
 		// Revoking the share removes the book everywhere for the reader.
 		status, _ = restCall(t, http.MethodDelete, "/addressbooks/"+abUUID+"/shares/"+shareID, token, nil)
 		require.Equal(t, http.StatusNoContent, status)
