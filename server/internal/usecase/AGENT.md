@@ -145,7 +145,7 @@ Data import and export:
   with a VERSION other than 3.0/4.0 (what the CardDAV collections advertise), or when it does not
   decode. A missing FN is derived (`addressbook.EnsureFormattedName`); only a card with nothing to
   derive it from fails. Stored as the go-vcard encoding of the parsed card, like REST and DAV PUT (F27).
-- `backup_export.go` — Full user data backup export.
+- `backup_export.go` — Full user data backup export. Generated calendars (`Calendar.Generated`, the birthday calendar of #254) are skipped: they are rebuilt from the address books, which are in the backup, and would bring shared books' birthdays along.
 - `types.go` — Import/export type definitions.
 
 ### [mcptoken/](mcptoken/)

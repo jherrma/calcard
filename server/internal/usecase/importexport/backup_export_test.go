@@ -262,3 +262,58 @@ func keysOf(m map[string]string) []string {
 	sort.Strings(out)
 	return out
 }
+
+// TestBackupExportSkipsGeneratedCalendars: the generated birthday calendar
+// (#254) is derived from the contacts and rebuilt by the server, so it is not
+// in the backup: no ZIP entry and no metadata row. A user's own calendar with
+// the same name is exported as usual, under the plain name.
+func TestBackupExportSkipsGeneratedCalendars(t *testing.T) {
+	calRepo := &stubCalendarRepo{
+		calendars: []*calendar.Calendar{
+			{ID: 1, Name: "Birthdays", Generated: true},
+			{ID: 2, Name: "Personal"},
+			{ID: 3, Name: "Birthdays"},
+		},
+		objects: map[uint][]*calendar.CalendarObject{
+			1: {{UID: "generated-evt", ICalData: "BEGIN:VEVENT\r\nUID:generated-evt\r\nEND:VEVENT\r\n"}},
+			2: {{UID: "personal-evt", ICalData: "BEGIN:VEVENT\r\nUID:personal-evt\r\nEND:VEVENT\r\n"}},
+			3: {{UID: "own-bday-evt", ICalData: "BEGIN:VEVENT\r\nUID:own-bday-evt\r\nEND:VEVENT\r\n"}},
+		},
+	}
+	uc := NewBackupExportUseCase(calRepo, &stubAddressBookRepo{})
+	var buf bytes.Buffer
+	if _, err := uc.Execute(context.Background(), 42, &buf); err != nil {
+		t.Fatalf("Execute returned error: %v", err)
+	}
+	entries := readZipEntries(t, buf.Bytes())
+
+	var calNames []string
+	for name, content := range entries {
+		if strings.HasPrefix(name, "calendars/") {
+			calNames = append(calNames, name)
+		}
+		if strings.Contains(content, "generated-evt") {
+			t.Errorf("entry %q carries an event of the generated calendar", name)
+		}
+	}
+	sort.Strings(calNames)
+	if want := []string{"calendars/Birthdays.ics", "calendars/Personal.ics"}; fmt.Sprint(calNames) != fmt.Sprint(want) {
+		t.Fatalf("calendar entries = %v, want %v", calNames, want)
+	}
+	if !strings.Contains(entries["calendars/Birthdays.ics"], "own-bday-evt") {
+		t.Errorf("the user's own Birthdays calendar is missing from the export")
+	}
+
+	var meta ExportMetadata
+	if err := json.Unmarshal([]byte(entries["metadata.json"]), &meta); err != nil {
+		t.Fatalf("metadata.json: %v", err)
+	}
+	if len(meta.Calendars) != 2 {
+		t.Fatalf("metadata lists %d calendars, want 2: %+v", len(meta.Calendars), meta.Calendars)
+	}
+	for _, c := range meta.Calendars {
+		if c.Name == "Birthdays" && c.EventCount != 1 {
+			t.Errorf("metadata row for Birthdays = %+v, want the user's own calendar (1 event)", c)
+		}
+	}
+}
