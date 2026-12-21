@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jherrma/caldav-server/internal/adapter/repository"
@@ -12,6 +13,7 @@ import (
 	"github.com/jherrma/caldav-server/internal/domain/calendar"
 	"github.com/jherrma/caldav-server/internal/domain/user"
 	"github.com/jherrma/caldav-server/internal/infrastructure/database"
+	"github.com/jherrma/caldav-server/internal/usecase/importexport"
 	"gorm.io/gorm"
 )
 
@@ -213,4 +215,52 @@ func optimizeIfAsked(db *gorm.DB) error {
 		return nil
 	}
 	return database.Optimize(db)
+}
+
+// BenchmarkPerf268ContactImport stores 5,000 contacts into an empty address
+// book (finding 7). "per-object" is what the import did before #268 for each
+// card (a UID lookup, a path lookup, one CreateObject transaction); "import"
+// runs the import use case as it is now (keys read once, transactions of 200).
+func BenchmarkPerf268ContactImport(b *testing.B) {
+	var vcf strings.Builder
+	for i := 0; i < 5000; i++ {
+		vcf.WriteString(perfCard(i))
+	}
+	b.Run("per-object", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			b.StopTimer()
+			db := perfDB(b)
+			repo := repository.NewAddressBookRepository(db)
+			abID := seedPerfAddressBook(b, db, 0)
+			ctx := context.Background()
+			b.StartTimer()
+			for c := 0; c < 5000; c++ {
+				uid := fmt.Sprintf("card-%d@bench", c)
+				if _, err := repo.GetObjectByUID(ctx, abID, uid); err != nil {
+					b.Fatal(err)
+				}
+				if _, err := repo.GetObjectByPath(ctx, abID, uid+".vcf"); err != nil {
+					b.Fatal(err)
+				}
+				data := perfCard(c)
+				if err := repo.CreateObject(ctx, &addressbook.AddressObject{UUID: fmt.Sprintf("u-%d", c), AddressBookID: abID, Path: uid + ".vcf", UID: uid, ETag: "e", VCardData: data, VCardVersion: "3.0"}); err != nil {
+					b.Fatal(err)
+				}
+			}
+		}
+	})
+	b.Run("import", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			b.StopTimer()
+			db := perfDB(b)
+			repo := repository.NewAddressBookRepository(db)
+			abID := seedPerfAddressBook(b, db, 0)
+			uc := importexport.NewContactImportUseCase(repo)
+			b.StartTimer()
+			res, err := uc.Execute(context.Background(), 1, abID, []byte(vcf.String()), importexport.ImportOptions{})
+			if err != nil || res.Imported != 5000 {
+				b.Fatal(err, res)
+			}
+		}
+	})
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"sort"
 
 	ical "github.com/emersion/go-ical"
 	"github.com/google/uuid"
@@ -92,6 +93,10 @@ func (uc *CalendarImportUseCase) Execute(ctx context.Context, userID uint, calen
 	// the ones it references.
 	timezones := vtimezonesByID(parsedCal)
 
+	// Objects are stored in batches, one transaction each (#268): see
+	// calendarImportBatch.
+	batch := &calendarImportBatch{uc: uc, ctx: ctx, calendarID: cal.ID, result: result, byUID: byUID, paths: paths}
+
 	// One calendar object per UID: a recurring master and its RECURRENCE-ID
 	// overrides are sibling components in the file, but CalDAV requires them in
 	// ONE resource (RFC 4791 §4.1). Every count in the result is per object.
@@ -129,10 +134,13 @@ func (uc *CalendarImportUseCase) Execute(ctx context.Context, userID uint, calen
 			continue
 		}
 
-		// Check for existing event by UID (indexed once, above the loop)
-		existing := byUID[uid]
+		// Check for existing event by UID (indexed once, above the loop). One
+		// this import has not stored yet is stored first, so the decision
+		// below sees what a fresh fetch would.
+		existing := batch.existing(uid)
 		// A replaced object keeps its path, so DAV clients see an update.
 		preferredPath := ""
+		var replace *calendar.CalendarObject
 
 		if existing != nil {
 			switch opts.DuplicateHandling {
@@ -140,20 +148,10 @@ func (uc *CalendarImportUseCase) Execute(ctx context.Context, userID uint, calen
 				result.Skipped++
 				continue
 			case "replace":
-				// Delete existing object
-				if err := uc.calendarRepo.DeleteCalendarObject(ctx, existing); err != nil {
-					result.Failed++
-					result.Errors = append(result.Errors, ImportError{
-						Index:   result.Total - 1,
-						UID:     uid,
-						Summary: summary,
-						Error:   fmt.Sprintf("failed to delete existing: %v", err),
-					})
-					continue
-				}
-				// Drop the now-deleted object from the index so a subsequent
-				// event with the same UID (or a create failure below) sees the
-				// same state a fresh re-fetch would.
+				// Deleted together with the create of its replacement. Drop it
+				// from the index now so a subsequent event with the same UID
+				// sees the same state a fresh re-fetch would.
+				replace = existing
 				delete(byUID, uid)
 				delete(paths, existing.Path)
 				preferredPath = existing.Path
@@ -189,6 +187,7 @@ func (uc *CalendarImportUseCase) Execute(ctx context.Context, userID uint, calen
 				Summary: summary,
 				Error:   fmt.Sprintf("failed to encode: %v", err),
 			})
+			batch.keep(replace)
 			continue
 		}
 
@@ -213,32 +212,120 @@ func (uc *CalendarImportUseCase) Execute(ctx context.Context, userID uint, calen
 				Summary: summary,
 				Error:   fmt.Sprintf("failed to parse: %v", err),
 			})
+			batch.keep(replace)
 			continue
 		}
 
-		if err := uc.calendarRepo.CreateCalendarObject(ctx, obj); err != nil {
-			result.Failed++
-			result.Errors = append(result.Errors, ImportError{
-				Index:   result.Total - 1,
-				UID:     uid,
-				Summary: summary,
-				Error:   fmt.Sprintf("failed to create: %v", err),
-			})
-			continue
-		}
 		// Keep the index in sync with the calendar we're mutating so a later
-		// event carrying the same UID resolves against the just-created object.
-		byUID[uid] = obj
-
-		result.Imported++
+		// event carrying the same UID resolves against this object.
+		batch.add(calendar.ImportWrite{Replace: replace, Create: obj}, ImportError{Index: result.Total - 1, UID: uid, Summary: summary})
 	}
+	batch.flush()
+	sortImportErrors(result)
 
-	// Each CreateCalendarObject already advanced the calendar's sync_token/ctag
-	// (and wrote a change-log row) inside its transaction. Do NOT re-Save the
-	// stale `cal` struct here — that would clobber those tokens with the
-	// pre-import values and desync the change log from the calendar row.
+	// ApplyImport advanced the calendar's sync_token/ctag (and wrote the
+	// change-log rows) inside its transactions. Do NOT re-Save the stale `cal`
+	// struct here — that would clobber those tokens with the pre-import values
+	// and desync the change log from the calendar row.
 
 	return result, nil
+}
+
+// importBatchSize is how many objects one import transaction stores.
+const importBatchSize = 200
+
+// calendarImportBatch collects the objects an import stores and writes them
+// in transactions of importBatchSize through ApplyImport (#268, finding 7),
+// instead of one transaction (three statements and a calendar-row update) per
+// object. byUID and paths are the import's index of the calendar, kept as if
+// every planned write had already happened.
+//
+// When a batch fails, it is retried object by object with the old per-object
+// calls, so the result reports exactly the objects that fail and why, as
+// before. The index is then repaired for those objects; a decision that
+// depends on an object not yet stored waits for its batch (existing).
+type calendarImportBatch struct {
+	uc         *CalendarImportUseCase
+	ctx        context.Context
+	calendarID uint
+	result     *ImportResult
+	byUID      map[string]*calendar.CalendarObject
+	paths      objectPaths
+
+	writes []calendar.ImportWrite
+	items  []ImportError // Index, UID and Summary of each write, for errors
+}
+
+// existing returns the indexed object with uid, storing the pending batch
+// first when that object is in it, so the caller decides on stored state.
+func (b *calendarImportBatch) existing(uid string) *calendar.CalendarObject {
+	if obj := b.byUID[uid]; obj != nil && obj.ID == 0 {
+		b.flush()
+	}
+	return b.byUID[uid]
+}
+
+// keep puts back in the index an object whose replacement failed before it
+// was planned (it could not be encoded): the object stays in the calendar.
+// (Before #268 it was deleted first and lost along with its replacement.)
+func (b *calendarImportBatch) keep(obj *calendar.CalendarObject) {
+	if obj != nil {
+		b.byUID[obj.UID] = obj
+		b.paths[obj.Path] = true
+	}
+}
+
+func (b *calendarImportBatch) add(w calendar.ImportWrite, item ImportError) {
+	b.writes = append(b.writes, w)
+	b.items = append(b.items, item)
+	b.byUID[w.Create.UID] = w.Create
+	if len(b.writes) >= importBatchSize {
+		b.flush()
+	}
+}
+
+func (b *calendarImportBatch) flush() {
+	if len(b.writes) == 0 {
+		return
+	}
+	writes, items := b.writes, b.items
+	b.writes, b.items = nil, nil
+	if err := b.uc.calendarRepo.ApplyImport(b.ctx, b.calendarID, writes); err == nil {
+		b.result.Imported += len(writes)
+		return
+	}
+	repo := b.uc.calendarRepo
+	for i, w := range writes {
+		fail := func(msg string) {
+			b.result.Failed++
+			item := items[i]
+			item.Error = msg
+			b.result.Errors = append(b.result.Errors, item)
+			if b.byUID[w.Create.UID] == w.Create {
+				delete(b.byUID, w.Create.UID)
+			}
+		}
+		if w.Replace != nil {
+			if err := repo.DeleteCalendarObject(b.ctx, w.Replace); err != nil {
+				fail(fmt.Sprintf("failed to delete existing: %v", err))
+				// The old object stays, as if it had never been replaced.
+				b.byUID[w.Replace.UID] = w.Replace
+				b.paths[w.Replace.Path] = true
+				continue
+			}
+		}
+		if err := repo.CreateCalendarObject(b.ctx, w.Create); err != nil {
+			fail(fmt.Sprintf("failed to create: %v", err))
+			continue
+		}
+		b.result.Imported++
+	}
+}
+
+// sortImportErrors puts the errors in item order: a batch retried object by
+// object reports its failures after errors found later in the file.
+func sortImportErrors(result *ImportResult) {
+	sort.SliceStable(result.Errors, func(i, j int) bool { return result.Errors[i].Index < result.Errors[j].Index })
 }
 
 // importItem is one calendar object to be imported: every component of one UID

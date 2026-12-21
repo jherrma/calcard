@@ -225,6 +225,13 @@ type CalendarRepository interface {
 	// (#268). A token whose row is gone answers 403 valid-sync-token, so its
 	// client syncs again from scratch; the current token always stays valid.
 	PruneChangeLog(ctx context.Context, before time.Time) (int64, error)
+	// ApplyImport stores a batch of imported objects in ONE transaction
+	// (#268): for each write, in order, the Replace object (if set) is
+	// soft-deleted and logged "deleted", then Create is inserted and logged
+	// "created". Every change-log row gets its own sync token; the calendar's
+	// token and ctag are written once, to the last. Either every write is
+	// stored or none is.
+	ApplyImport(ctx context.Context, calendarID uint, writes []ImportWrite) error
 
 	// RecordChange advances the calendar sync token and writes a matching
 	// change-log row atomically (for mutations outside the object CRUD methods).
@@ -369,4 +376,12 @@ type CalendarSubscriptionRepository interface {
 	// FindDue returns up to limit enabled subscriptions whose NextSyncAt has
 	// passed, oldest due first so a backlog drains fairly.
 	FindDue(ctx context.Context, now time.Time, limit int) ([]*CalendarSubscription, error)
+}
+
+// ImportWrite is one object a bulk import stores through ApplyImport: Create,
+// after deleting Replace (an existing object of the same calendar) when the
+// import replaces a duplicate.
+type ImportWrite struct {
+	Replace *CalendarObject
+	Create  *CalendarObject
 }

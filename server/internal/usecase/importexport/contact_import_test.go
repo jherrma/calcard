@@ -15,6 +15,7 @@ import (
 type importStubRepo struct {
 	addressbook.Repository
 	created []*addressbook.AddressObject
+	nextID  uint
 }
 
 func (s *importStubRepo) GetUserPermission(ctx context.Context, addressBookID, userID uint) (addressbook.AddressBookPermission, error) {
@@ -129,4 +130,21 @@ func (s *importStubRepo) GetObjectByPath(ctx context.Context, addressBookID uint
 		}
 	}
 	return nil, nil
+}
+
+func (s *importStubRepo) ListObjectKeys(ctx context.Context, addressBookID uint) ([]addressbook.AddressObject, error) {
+	out := make([]addressbook.AddressObject, 0, len(s.created))
+	for _, o := range s.created {
+		out = append(out, *o)
+	}
+	return out, nil
+}
+
+func (s *importStubRepo) ApplyImport(ctx context.Context, addressBookID uint, writes []addressbook.ImportWrite) error {
+	for _, w := range writes {
+		s.nextID++
+		w.Create.ID = s.nextID
+		s.created = append(s.created, w.Create)
+	}
+	return nil
 }

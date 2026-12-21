@@ -191,3 +191,11 @@ func (m *mockRepo) GetObjectETags(context.Context, uint, []string) (map[string]s
 func (m *mockRepo) PruneChangeLog(context.Context, time.Time) (int64, error) {
 	return 0, nil
 }
+
+func (m *mockRepo) ListObjectKeys(context.Context, uint) ([]addressbook.AddressObject, error) {
+	return nil, nil
+}
+
+func (m *mockRepo) ApplyImport(context.Context, uint, []addressbook.ImportWrite) error {
+	return nil
+}

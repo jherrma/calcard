@@ -28,6 +28,12 @@ type mockCalendarRepo struct {
 	deleted []*calendar.CalendarObject
 
 	nextID uint
+
+	applyImportCalls int
+	applyImportErr   error
+	// createErr, when set, fails CreateCalendarObject for the UIDs it returns
+	// true for.
+	createErr func(uid string) error
 }
 
 func (m *mockCalendarRepo) GetByUUID(_ context.Context, _ string) (*calendar.Calendar, error) {
@@ -47,6 +53,11 @@ func (m *mockCalendarRepo) GetCalendarObjects(_ context.Context, _ uint) ([]*cal
 }
 
 func (m *mockCalendarRepo) CreateCalendarObject(_ context.Context, obj *calendar.CalendarObject) error {
+	if m.createErr != nil {
+		if err := m.createErr(obj.UID); err != nil {
+			return err
+		}
+	}
 	m.nextID++
 	obj.ID = m.nextID
 	m.objects = append(m.objects, obj)
@@ -373,4 +384,26 @@ func (m *mockCalendarRepo) GetCalendarObjectsOverlapping(context.Context, uint, 
 
 func (m *mockCalendarRepo) PruneChangeLog(context.Context, time.Time) (int64, error) {
 	return 0, nil
+}
+
+// ApplyImport stores a batch the way the repository does, through the
+// per-object methods, and counts the batches. applyImportErr makes every batch
+// fail before anything is stored, so the use case's object-by-object retry
+// runs.
+func (m *mockCalendarRepo) ApplyImport(ctx context.Context, _ uint, writes []calendar.ImportWrite) error {
+	m.applyImportCalls++
+	if m.applyImportErr != nil {
+		return m.applyImportErr
+	}
+	for _, w := range writes {
+		if w.Replace != nil {
+			if err := m.DeleteCalendarObject(ctx, w.Replace); err != nil {
+				return err
+			}
+		}
+		if err := m.CreateCalendarObject(ctx, w.Create); err != nil {
+			return err
+		}
+	}
+	return nil
 }

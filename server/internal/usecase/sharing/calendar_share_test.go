@@ -303,3 +303,7 @@ func (m *mockCalendarRepo) GetCalendarObjectsOverlapping(context.Context, uint, 
 func (m *mockCalendarRepo) PruneChangeLog(context.Context, time.Time) (int64, error) {
 	return 0, nil
 }
+
+func (m *mockCalendarRepo) ApplyImport(context.Context, uint, []calendar.ImportWrite) error {
+	return nil
+}
