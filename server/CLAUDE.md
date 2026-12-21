@@ -170,6 +170,11 @@ Authentication is a bearer **MCP access token** (`calcard_mcp_…`, minted per u
 carries the read-only `kind` (#170); `create_calendar` takes an optional `kind` (`events`, the REST
 default, `tasks` or `both`) and `update_calendar` a widen-only one (`both`; narrowing answers
 `Cannot narrow a calendar's component set`), exactly as `POST`/`PATCH /calendars`.
+`search_contacts` searches every readable address book, owned and shared, or with the optional
+`address_book_id` (a UUID from `list_address_books`, #254) only that one, like REST
+`/contacts/search?addressbook_id=`; it passes the id to the unified search use case
+(`searchuc.Input.AddressBookUUID`), and a book the caller cannot read, or an unknown id, is
+`No address book with id <id> is readable by you.`, never an empty list.
 
 The task tools (#170, `adapter/mcp/tools_task.go`) are `list_tasks` (REST `GET /tasks`: across every
 readable task list or, with `calendar_id`, one; `status`, `query`, `due_after`/`due_before`,

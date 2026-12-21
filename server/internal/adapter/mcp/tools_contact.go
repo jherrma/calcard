@@ -114,11 +114,12 @@ func (s *Server) registerContactTools() {
 	s.register(Tool{
 		Name: "search_contacts",
 		Description: "Search contacts by name, email, phone or organization across every address " +
-			"book the user can read, owned and shared.",
+			"book the user can read, owned and shared, or in one of them with address_book_id.",
 		InputSchema: json.RawMessage(`{
   "type": "object",
   "properties": {
     "query": {"type": "string", "description": "Search text, at least 2 characters"},
+    "address_book_id": {"type": "string", "description": "Optional address book UUID from list_address_books; limits the search to that book"},
     "limit": {"type": "integer", "description": "Maximum matches, default 20, max 100"}
   },
   "required": ["query"],
@@ -272,8 +273,9 @@ func (s *Server) toolGetContacts(cc *callContext, args json.RawMessage) (*toolCa
 
 func (s *Server) toolSearchContacts(cc *callContext, args json.RawMessage) (*toolCallResult, *RPCError) {
 	var in struct {
-		Query string `json:"query"`
-		Limit int    `json:"limit"`
+		Query         string `json:"query"`
+		AddressBookID string `json:"address_book_id"`
+		Limit         int    `json:"limit"`
 	}
 	if bad := decodeArgs(args, &in); bad != nil {
 		return bad, nil
@@ -283,12 +285,17 @@ func (s *Server) toolSearchContacts(cc *callContext, args json.RawMessage) (*too
 	}
 
 	out, err := s.deps.Search.Execute(cc.ctx, searchuc.Input{
-		UserID: cc.userID,
-		Query:  in.Query,
-		Types:  []string{searchuc.TypeContacts},
-		Limit:  in.Limit,
-		Now:    cc.now,
+		UserID:          cc.userID,
+		Query:           in.Query,
+		Types:           []string{searchuc.TypeContacts},
+		Limit:           in.Limit,
+		Now:             cc.now,
+		AddressBookUUID: in.AddressBookID,
 	})
+	if errors.Is(err, searchuc.ErrAddressBookNotFound) {
+		// Never an empty list: an unreadable book reads like an unknown one.
+		return errorResult("No address book with id " + in.AddressBookID + " is readable by you."), nil
+	}
 	if err != nil {
 		return toolInternalError("search_contacts", err), nil
 	}

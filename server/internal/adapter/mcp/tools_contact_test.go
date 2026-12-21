@@ -209,6 +209,42 @@ func TestSearchContactsSpansSharedBooks(t *testing.T) {
 	assert.False(t, names["Carla Schmidt"], "an unshared book must not be searched")
 }
 
+// address_book_id (#254) limits search_contacts to one readable book; a book
+// the caller cannot read, or an unknown id, is an error, never an empty list.
+func TestSearchContactsInOneBook(t *testing.T) {
+	e := newTestEnv(t)
+	alice := e.newUser("alice@example.com")
+	bob := e.newUser("bob@example.com")
+	own := e.newAddressBook(alice.ID, "Personal")
+	shared := e.newAddressBook(bob.ID, "Bob shared")
+	e.shareAddressBook(shared, alice.ID, "read")
+	hidden := e.newAddressBook(bob.ID, "Bob private")
+
+	mustCreateContact(t, e, alice.ID, own.UUID, "Anna", "Schmidt")
+	mustCreateContact(t, e, bob.ID, shared.UUID, "Bernd", "Schmidt")
+	mustCreateContact(t, e, bob.ID, hidden.UUID, "Carla", "Schmidt")
+
+	names := func(bookID string) []string {
+		payload, isErr := e.call(alice.ID, "search_contacts", map[string]interface{}{"query": "schmidt", "address_book_id": bookID})
+		require.False(t, isErr, "search_contacts failed: %v", payload["error"])
+		var out []string
+		for _, raw := range payload["matches"].([]interface{}) {
+			m := raw.(map[string]interface{})
+			out = append(out, m["contact"].(map[string]interface{})["name"].(string))
+			assert.Equal(t, bookID, m["contact"].(map[string]interface{})["address_book_id"])
+		}
+		return out
+	}
+	assert.Equal(t, []string{"Anna Schmidt"}, names(own.UUID))
+	assert.Equal(t, []string{"Bernd Schmidt"}, names(shared.UUID), "a shared book can be named")
+
+	for _, bad := range []string{hidden.UUID, "00000000-0000-0000-0000-000000000000"} {
+		payload, isErr := e.call(alice.ID, "search_contacts", map[string]interface{}{"query": "schmidt", "address_book_id": bad})
+		require.True(t, isErr, "an unreadable book must be an error, got %v", payload)
+		assert.Equal(t, "No address book with id "+bad+" is readable by you.", payload["error"])
+	}
+}
+
 func mustCreateContact(t *testing.T, e *testEnv, userID uint, bookUUID, first, last string) string {
 	t.Helper()
 	created, isErr := e.call(userID, "create_contact", map[string]interface{}{

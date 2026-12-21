@@ -10,6 +10,7 @@ package search
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -32,6 +33,11 @@ const (
 
 // AllTypes is the default set searched when the caller names none.
 var AllTypes = []string{TypeEvents, TypeContacts, TypeCalendars, TypeAddressBooks}
+
+// ErrAddressBookNotFound is returned when Input.AddressBookUUID names an
+// address book the caller cannot read, or none at all: the two are one answer,
+// so it does not reveal that the book exists.
+var ErrAddressBookNotFound = errors.New("address book not found")
 
 const (
 	// MinQueryLength mirrors the web client's minimum (story 044). Below it the
@@ -65,6 +71,10 @@ type Input struct {
 	// Now is the pivot separating "upcoming" from "past". Injected rather than
 	// read from the clock so tests are deterministic.
 	Now time.Time
+	// AddressBookUUID, when set, limits the contacts group to that one
+	// readable address book; an unreadable or unknown one is
+	// ErrAddressBookNotFound. The other groups are unaffected.
+	AddressBookUUID string
 }
 
 // EventHit is a matching event together with the calendar it lives in, so the
@@ -219,7 +229,19 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (*Output, error) {
 	}
 
 	if wanted[TypeContacts] {
-		group, err := uc.searchContacts(ctx, books, query, limit, offset)
+		searched := books
+		if in.AddressBookUUID != "" {
+			searched = nil
+			for _, ab := range books {
+				if ab.UUID == in.AddressBookUUID {
+					searched = append(searched, ab)
+				}
+			}
+			if len(searched) == 0 {
+				return nil, ErrAddressBookNotFound
+			}
+		}
+		group, err := uc.searchContacts(ctx, searched, query, limit, offset)
 		if err != nil {
 			return nil, err
 		}
