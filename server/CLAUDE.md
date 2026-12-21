@@ -106,7 +106,7 @@ Access is the event routes' (`adapter/http/calendar_access.go`): the list and cr
 
 **Contact dates.** `domain/addressbook/contact_date.go` parses BDAY ("Birthday", the first that parses),
 ANNIVERSARY and Apple's grouped `itemN.X-ABDATE` + `itemN.X-ABLabel` (`_$!<Anniversary>!$_` → "Anniversary",
-no label → "Other") into `contact_dates` (`address_object_id`, `address_book_id`, `label`, `month`, `day`,
+no label → "Other"; a label is cut to 255 characters, the column size) into `contact_dates` (`address_object_id`, `address_book_id`, `label`, `month`, `day`,
 `year` NULL without one, `yearly`, `reminder`; index `idx_contact_dates_book_md (address_book_id, month, day)`).
 No year: `--MMDD`/`--MM-DD`, `0000`, `1604`, or the year `X-APPLE-OMIT-YEAR` names; 1900 is a year. Date-times
 are reduced to their date; anything else gives no row and never fails a save. `X-CALCARD-YEARLY=FALSE` marks a
@@ -126,7 +126,8 @@ collection DELETE), people sharing, import and widening are refused; rename, rec
 `CalendarRepository.ReplaceGeneratedObjects` (the feed diff scoped to a UID prefix, hard deletes), so a rebuild
 without input change writes nothing and keeps ctag and sync token. Triggers: the address-book repository after
 a commit that changed a birthday or a birthday contact's name (per contact, for the owner and every reader);
-share create/revoke, the toggle and `birthday_reminder` (the user's whole calendar, at once); the background job
+share create/revoke, the toggle, `birthday_reminder` and the deletion of an account whose books were shared
+(the readers' whole calendars, after the commit; `gormUserRepo.SetBirthdaySync`); the background job
 `birthday.Job` at boot and every 24 h (a failing user is logged, the others go on). Sources: the user's own books
 and the books shared with them whose share has `hide_birthdays = false`. A contact in two books is two contacts
 (two UUIDs), so it gives two events.
@@ -135,10 +136,13 @@ and the books shared with them whose share has `hide_birthdays = false`. A conta
 MCP `list_upcoming_birthdays` (birthdays only, `days` 1..366 default six months, `limit` 1..500 default 50,
 `address_book_id` one readable book or the "No address book with id … is readable by you." error). Today is the
 date in the user's `timezone`; the reader toggle does not apply (it is about the calendar and its feed).
-`AlarmSource` adds the reminders of the non-birthday dates to `/alarms/upcoming` (`object_type: "contact_date"`).
+`AlarmSource` adds the reminders of the non-birthday dates to `/alarms/upcoming` (`object_type: "contact_date"`;
+uid `contact-date|<contact uuid>|<label>|<date>|<n>`, `n` the ordinal among the contact's dates with that label
+and date, so twin dates keep both alarms through the key de-duplication).
 
 **Feed.** `/public/calendar/:token` answers `Cache-Control: private, max-age=300`; the error and payload loggers
-write `/public/calendar/[REDACTED]` instead of the token.
+write `/public/calendar/[REDACTED]` instead of the token, whatever the case of the path (Fiber routes
+case-insensitively).
 
 ### CalDAV/CardDAV (`/dav/...`)
 

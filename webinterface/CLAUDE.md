@@ -572,7 +572,10 @@ through the preferences PATCH, a 400 shows the server's text.
   (`contactsStore.setBirthdayCalendarVisibility`). It is lazy on purpose: importing the contacts store into the
   page's module graph made `mockNuxtImport('useApi')` miss the preferences store in `calendar.spec.ts`.
 - The contact page lists the dates other than the birthday, read-only. A contact-date reminder
-  (`object_type: "contact_date"`) opens `/contacts`.
+  (`object_type: "contact_date"`) opens `/contacts/<object_id>?ab=<numeric book id>` (`alarmLink` with the
+  contacts store's books, as the dashboard's dates card), or `/contacts` when the book is not loaded.
+- `ContactForm` sends `birthday` only when the user changed the field (`ContactFormData.birthday` is optional):
+  the picker cannot show a birthday without a year (`--0501`, `0000-05-01`), and an absent key leaves BDAY as it is.
 
 ### Reminders (#169)
 
