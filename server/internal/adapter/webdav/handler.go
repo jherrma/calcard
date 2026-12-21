@@ -341,6 +341,13 @@ func (h *Handler) Handler() fiber.Handler {
 			stdCtx = addressbook.WithSkipPhotoHydration(stdCtx)
 		}
 
+		// Likewise a calendar PROPFIND (a Depth 1 listing for ETags, the way
+		// clients poll) that serves no calendar-data needs no iCalendar body:
+		// none is read or decoded (#268).
+		if c.Method() == "PROPFIND" && davCollectionType(reqPath) == "calendars" && !propfindServesCalendarData(c.Body()) {
+			stdCtx = withoutCalendarData(stdCtx)
+		}
+
 		// MKCALENDAR (RFC 4791 §5.3.1) — some clients (Apple Calendar, DAVx5)
 		// send this instead of MKCOL for calendar creation, and emersion only
 		// dispatches MKCOL. Both, and an extended MKCOL (RFC 5689), are checked

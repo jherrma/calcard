@@ -232,11 +232,11 @@ func (b *CalDAVBackend) GetCalendarObject(ctx context.Context, p string, req *ca
 		return nil, webdav.NewHTTPError(http.StatusForbidden, nil)
 	}
 
-	return b.mapCalendarObject(p, obj)
+	return b.mapCalendarObject(ctx, p, obj)
 }
 
 func (b *CalDAVBackend) ListCalendarObjects(ctx context.Context, p string, req *caldav.CalendarCompRequest) ([]caldav.CalendarObject, error) {
-	members, err := b.collectionMembers(ctx, p)
+	members, err := b.collectionMembers(ctx, p, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -247,11 +247,17 @@ func (b *CalDAVBackend) ListCalendarObjects(ctx context.Context, p string, req *
 	return objects, nil
 }
 
-// collectionMembers resolves the calendar collection at p and returns every
-// object in it, decoded, together with its denormalised series end (which the
+// collectionMembers resolves the calendar collection at p and returns its
+// objects, decoded, together with their denormalised series end (which the
 // VTODO time-range matcher needs). An object whose stored iCalendar does not
 // decode is left out, as it always was.
-func (b *CalDAVBackend) collectionMembers(ctx context.Context, p string) ([]queryCandidate, error) {
+//
+// Two shortcuts keep the work proportional to what is asked (#268, finding 5):
+// a request that serves no calendar-data (calendarDataSkipped: a Depth 1
+// PROPFIND for ETags) reads no bodies and decodes nothing, and a VEVENT
+// time-range query (window non-nil) reads only the objects the indexed times
+// do not rule out, a superset the caller still filters exactly.
+func (b *CalDAVBackend) collectionMembers(ctx context.Context, p string, window *eventWindow) ([]queryCandidate, error) {
 	c, _, perm, err := b.ResolvePath(ctx, p)
 	if err != nil {
 		return nil, err
@@ -261,14 +267,22 @@ func (b *CalDAVBackend) collectionMembers(ctx context.Context, p string) ([]quer
 		return nil, webdav.NewHTTPError(http.StatusForbidden, nil)
 	}
 
-	objects, err := b.calendarRepo.GetCalendarObjects(ctx, c.ID)
+	var objects []*calendar.CalendarObject
+	switch {
+	case calendarDataSkipped(ctx):
+		objects, err = b.calendarRepo.GetCalendarObjectsMeta(ctx, c.ID)
+	case window != nil:
+		objects, err = b.calendarRepo.GetCalendarObjectsOverlapping(ctx, c.ID, window.start, window.end)
+	default:
+		objects, err = b.calendarRepo.GetCalendarObjects(ctx, c.ID)
+	}
 	if err != nil {
 		return nil, err
 	}
 
 	members := make([]queryCandidate, 0, len(objects))
 	for _, obj := range objects {
-		co, err := b.mapCalendarObject(path.Join(p, obj.Path), obj)
+		co, err := b.mapCalendarObject(ctx, path.Join(p, obj.Path), obj)
 		if err == nil {
 			members = append(members, queryCandidate{object: *co, recurrenceEnd: obj.RecurrenceEndTime})
 		}
@@ -277,7 +291,7 @@ func (b *CalDAVBackend) collectionMembers(ctx context.Context, p string) ([]quer
 }
 
 func (b *CalDAVBackend) QueryCalendarObjects(ctx context.Context, p string, query *caldav.CalendarQuery) ([]caldav.CalendarObject, error) {
-	members, err := b.collectionMembers(ctx, p)
+	members, err := b.collectionMembers(ctx, p, eventQueryWindow(query))
 	if err != nil {
 		return nil, err
 	}
@@ -428,7 +442,7 @@ func (b *CalDAVBackend) PutCalendarObject(ctx context.Context, p string, icalCal
 		obj = newObj
 	}
 
-	return b.mapCalendarObject(p, obj)
+	return b.mapCalendarObject(ctx, p, obj)
 }
 
 func (b *CalDAVBackend) DeleteCalendarObject(ctx context.Context, p string) error {
@@ -611,16 +625,23 @@ func (b *CalDAVBackend) mapCalendar(username string, c *calendar.Calendar, permi
 	}
 }
 
-func (b *CalDAVBackend) mapCalendarObject(p string, obj *calendar.CalendarObject) (*caldav.CalendarObject, error) {
+// mapCalendarObject converts a stored object for go-webdav. Data is the
+// decoded iCalendar, except on a request that serves no calendar-data
+// (calendarDataSkipped), where it stays nil and nothing is decoded (#268).
+func (b *CalDAVBackend) mapCalendarObject(ctx context.Context, p string, obj *calendar.CalendarObject) (*caldav.CalendarObject, error) {
+	co := &caldav.CalendarObject{
+		Path:          p,
+		ETag:          obj.ETag,
+		ContentLength: int64(obj.ContentLength),
+		ModTime:       obj.UpdatedAt,
+	}
+	if calendarDataSkipped(ctx) {
+		return co, nil
+	}
 	cal, err := ical.NewDecoder(strings.NewReader(obj.ICalData)).Decode()
 	if err != nil {
 		return nil, err
 	}
-	return &caldav.CalendarObject{
-		Path:          p,
-		Data:          cal,
-		ETag:          obj.ETag,
-		ContentLength: int64(obj.ContentLength),
-		ModTime:       obj.UpdatedAt,
-	}, nil
+	co.Data = cal
+	return co, nil
 }

@@ -229,6 +229,46 @@ func (r *CalendarRepository) GetCalendarObjects(ctx context.Context, calendarID 
 	return objects, err
 }
 
+// GetCalendarObjectsMeta is GetCalendarObjects without the bodies: only the
+// columns a DAV listing without calendar-data serves (#268).
+func (r *CalendarRepository) GetCalendarObjectsMeta(ctx context.Context, calendarID uint) ([]*calendar.CalendarObject, error) {
+	var objects []*calendar.CalendarObject
+	err := r.db.WithContext(ctx).
+		Select("id", "path", "e_tag", "content_length", "updated_at", "recurrence_end_time").
+		Where("calendar_id = ?", calendarID).
+		Order("start_time ASC, created_at ASC").
+		Find(&objects).Error
+	return objects, err
+}
+
+// queryPrefilterMargin widens the window GetCalendarObjectsOverlapping
+// compares the indexed times with. Those times are derived in UTC (floating
+// and all-day values as UTC wall clock, a COUNT series' end stepped in UTC),
+// while a calendar-query evaluates the iCalendar itself; a day each way covers
+// every such difference. Over-including is safe: the query filters again.
+const queryPrefilterMargin = 24 * time.Hour
+
+// GetCalendarObjectsOverlapping returns the superset of the calendar's objects
+// a VEVENT time-range calendar-query can match; see the interface. The
+// predicate is ListEvents' (start_time, COALESCE(recurrence_end_time,
+// end_time)), widened and opened up for every row it cannot bound.
+func (r *CalendarRepository) GetCalendarObjectsOverlapping(ctx context.Context, calendarID uint, start, end time.Time) ([]*calendar.CalendarObject, error) {
+	bounded := "(COALESCE(recurrence_end_time, end_time) IS NULL OR COALESCE(recurrence_end_time, end_time) > ?)"
+	args := []interface{}{start.UTC().Add(-queryPrefilterMargin)}
+	if !end.IsZero() {
+		bounded = "start_time < ? AND " + bounded
+		args = append([]interface{}{end.UTC().Add(queryPrefilterMargin)}, args...)
+	}
+	var objects []*calendar.CalendarObject
+	err := r.db.WithContext(ctx).
+		Where("calendar_id = ?", calendarID).
+		Where("component_type <> ? OR has_overrides = ? OR start_time IS NULL OR ("+bounded+")",
+			append([]interface{}{calendar.ComponentEvent, true}, args...)...).
+		Order("start_time ASC, created_at ASC").
+		Find(&objects).Error
+	return objects, err
+}
+
 // GetCalendarObjectByPath retrieves a calendar object by calendar ID and path
 func (r *CalendarRepository) GetCalendarObjectByPath(ctx context.Context, calendarID uint, path string) (*calendar.CalendarObject, error) {
 	var obj calendar.CalendarObject

@@ -157,6 +157,19 @@ type CalendarRepository interface {
 
 	// GetCalendarObjects retrieves all calendar objects (events/todos) for a calendar
 	GetCalendarObjects(ctx context.Context, calendarID uint) ([]*CalendarObject, error)
+	// GetCalendarObjectsMeta returns the calendar's objects in the
+	// GetCalendarObjects order with only ID, Path, ETag, ContentLength,
+	// UpdatedAt and RecurrenceEndTime set (no ICalData): what a DAV listing that
+	// serves no calendar-data needs (#268).
+	GetCalendarObjectsMeta(ctx context.Context, calendarID uint) ([]*CalendarObject, error)
+	// GetCalendarObjectsOverlapping returns the calendar's objects (full rows,
+	// GetCalendarObjects order) that can have a VEVENT occurrence overlapping
+	// [start, end) (a zero end = unbounded): a SUPERSET, for a CalDAV
+	// calendar-query to filter exactly (#268). Every object that is not a
+	// VEVENT, has overrides or lacks the indexed times is included; the others
+	// are compared through start_time and COALESCE(recurrence_end_time,
+	// end_time) with a day of margin on each side.
+	GetCalendarObjectsOverlapping(ctx context.Context, calendarID uint, start, end time.Time) ([]*CalendarObject, error)
 
 	// GetByPath retrieves a calendar by user ID and path
 	GetByPath(ctx context.Context, userID uint, path string) (*Calendar, error)

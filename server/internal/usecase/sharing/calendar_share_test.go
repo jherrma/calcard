@@ -291,3 +291,11 @@ func (m *mockCalendarRepo) GetObjectETags(context.Context, uint, []string) (map[
 func (m *mockShareRepo) FindCalendarShareForUser(context.Context, uint, string) (*sharing.CalendarShare, error) {
 	return nil, nil
 }
+
+func (m *mockCalendarRepo) GetCalendarObjectsMeta(context.Context, uint) ([]*calendar.CalendarObject, error) {
+	return nil, nil
+}
+
+func (m *mockCalendarRepo) GetCalendarObjectsOverlapping(context.Context, uint, time.Time, time.Time) ([]*calendar.CalendarObject, error) {
+	return nil, nil
+}
