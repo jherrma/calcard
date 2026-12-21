@@ -5,6 +5,7 @@ import { nextTick } from 'vue';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import { useRouter } from '#imports';
 import SetupPage from './setup.vue';
+import { clickSubmit, mountForm, typeInto } from '~/test/support/forms';
 
 // SCOPE: the first-run setup page's behaviour that is easy to break silently —
 // it must leave once setup is done (the server answers 409 forever after), it
@@ -188,5 +189,35 @@ describe('setup page', () => {
 
     expect(vm.tokenRequired).toBe(true);
     expect(vm.error).toBe('invalid setup token');
+  });
+});
+
+// Through the rendered template (#277, finding 2): the tests above set the
+// form state and call the handler themselves.
+describe('setup page form (DOM)', () => {
+  it('creates the admin from what is typed when Create is clicked', async () => {
+    apiMock.mockResolvedValue({
+      admin_configured: false, smtp_enabled: false, registration_enabled: true, setup_token_required: true,
+    });
+    const wrapper = mountForm(SetupPage);
+    await flushPromises();
+    await typeInto(wrapper, 'setup_token', 'the-setup-token-123');
+    await typeInto(wrapper, 'username', 'Admin');
+    await typeInto(wrapper, 'email', 'admin@example.test');
+    await typeInto(wrapper, 'display_name', 'The Admin');
+    await typeInto(wrapper, 'password', 'SecurePass123!');
+    await typeInto(wrapper, 'confirmPassword', 'SecurePass123!');
+
+    await clickSubmit(wrapper);
+
+    expect(authStoreMock.setupAdmin).toHaveBeenCalledWith({
+      username: 'admin',
+      email: 'admin@example.test',
+      display_name: 'The Admin',
+      password: 'SecurePass123!',
+      setup_token: 'the-setup-token-123',
+    });
+    expect(routerSpies.push).toHaveBeenCalledWith('/');
+    wrapper.unmount();
   });
 });

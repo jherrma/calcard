@@ -1,0 +1,62 @@
+// DOM-driven form helpers (#277, finding 2). A form spec that sets `vm.form.*`
+// and calls the submit handler itself passes with the template's
+// `@submit.prevent` or `v-model` removed. These helpers drive the rendered
+// template instead: they type into the real inputs (PrimeVue components are
+// rendered, not stubbed) and submit with a click on the form's submit button,
+// so the test fails if either wiring is lost.
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import PrimeVue from 'primevue/config';
+import ToastService from 'primevue/toastservice';
+import ConfirmationService from 'primevue/confirmationservice';
+
+type MountOptions = Parameters<typeof mount>[1] & {};
+
+/**
+ * Mounts a page or form with PrimeVue and its services installed, attached to
+ * the document (PrimeVue overlays and focus need it). NuxtLink renders its
+ * slot. Pass extra plugins (a testing pinia) and stubs as usual.
+ */
+export function mountForm<C>(component: C, options: MountOptions = {}): VueWrapper {
+  const global = options.global ?? {};
+  return mount(component as never, {
+    attachTo: document.body,
+    ...options,
+    global: {
+      ...global,
+      plugins: [PrimeVue, ToastService, ConfirmationService, ...(global.plugins ?? [])],
+      stubs: { NuxtLink: { template: '<a><slot /></a>' }, ...(global.stubs ?? {}) },
+    },
+  }) as VueWrapper;
+}
+
+/**
+ * The editable element for an id: the element itself when it is an input,
+ * else the input inside it (PrimeVue's Password puts the id on its wrapper).
+ */
+export function field(wrapper: VueWrapper, id: string) {
+  const el = wrapper.find(`[id="${id}"]`);
+  if (!el.exists()) throw new Error(`no element with id "${id}"`);
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.element.tagName)) return el;
+  const inner = el.find('input, textarea, select');
+  if (!inner.exists()) throw new Error(`no input inside "#${id}"`);
+  return inner;
+}
+
+/** Types a value into the field with that id (an `input` event, as a user would). */
+export async function typeInto(wrapper: VueWrapper, id: string, value: string) {
+  await field(wrapper, id).setValue(value);
+}
+
+/**
+ * Submits the form the way a user does: a click on its submit button, which
+ * the browser (and happy-dom) turns into a `submit` event on the form. Pass a
+ * selector to pick one form on a page that has several.
+ */
+export async function clickSubmit(wrapper: VueWrapper, formSelector = 'form') {
+  const form = wrapper.find(formSelector);
+  if (!form.exists()) throw new Error(`no form "${formSelector}"`);
+  const button = form.find('button[type="submit"]');
+  if (!button.exists()) throw new Error(`no submit button in "${formSelector}"`);
+  await button.trigger('click');
+  await flushPromises();
+}

@@ -4,6 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import RegisterPage from './register.vue';
+import { clickSubmit, mountForm, typeInto } from '~/test/support/forms';
 
 // SCOPE: the password field applies the server's full policy
 // (utils/passwordPolicy.ts) before anything is sent. It used to check only
@@ -69,5 +70,42 @@ describe('register page password policy', () => {
       password: 'Übermut2024!',
     });
     expect(vm.isRegistered).toBe(true);
+  });
+});
+
+// Through the rendered template (#277, finding 2): the tests above set the
+// form state and call the handler themselves, so they pass without the
+// template's v-model or @submit.prevent.
+describe('register page form (DOM)', () => {
+  it('sends what is typed when the Create Account button is clicked', async () => {
+    const wrapper = mountForm(RegisterPage);
+    await flushPromises();
+    await typeInto(wrapper, 'email', 'typed@example.test');
+    await typeInto(wrapper, 'display_name', 'Typed Name');
+    await typeInto(wrapper, 'password', 'Übermut2024!');
+    await typeInto(wrapper, 'confirmPassword', 'Übermut2024!');
+
+    await clickSubmit(wrapper);
+
+    expect(authStoreMock.register).toHaveBeenCalledWith({
+      email: 'typed@example.test',
+      display_name: 'Typed Name',
+      password: 'Übermut2024!',
+    });
+    expect(wrapper.text()).toContain('Registration Successful!');
+    wrapper.unmount();
+  });
+
+  it('sends nothing when the typed passwords differ', async () => {
+    const wrapper = mountForm(RegisterPage);
+    await flushPromises();
+    await typeInto(wrapper, 'email', 'typed@example.test');
+    await typeInto(wrapper, 'password', 'Übermut2024!');
+    await typeInto(wrapper, 'confirmPassword', 'Übermut2024?');
+
+    await clickSubmit(wrapper);
+
+    expect(authStoreMock.register).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 });
