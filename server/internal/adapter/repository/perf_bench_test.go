@@ -24,22 +24,33 @@ import (
 //
 //	go test ./internal/adapter/repository/ -run XXX -bench Perf268 -benchtime 200x
 
-// perfDB opens a migrated production-style SQLite database in a temp dir.
+// perfDB opens a migrated production-style SQLite database in a temp dir, or,
+// when CALCARD_TEST_POSTGRES_DSN names a throwaway PostgreSQL database, a
+// schema of its own there (dropped afterwards), so the #268 repository tests
+// and benchmarks run on both drivers. User id 1 owns every seeded collection.
 func perfDB(tb testing.TB) *gorm.DB {
 	tb.Helper()
-	db, err := database.New(&config.Config{DataDir: tb.TempDir(), Database: config.DatabaseConfig{Driver: "sqlite"}})
-	if err != nil {
+	var gdb *gorm.DB
+	if dsn := os.Getenv(alarmIndexPostgresEnv); dsn != "" {
+		gdb = openPostgresTestSchema(tb, dsn, "perf268")
+		if err := gdb.AutoMigrate(database.Models()...); err != nil {
+			tb.Fatal(err)
+		}
+	} else {
+		db, err := database.New(&config.Config{DataDir: tb.TempDir(), Database: config.DatabaseConfig{Driver: "sqlite"}})
+		if err != nil {
+			tb.Fatal(err)
+		}
+		tb.Cleanup(func() { _ = db.Close() })
+		if err := db.Migrate(database.Models()...); err != nil {
+			tb.Fatal(err)
+		}
+		gdb = db.DB()
+	}
+	if err := gdb.Create(&user.User{UUID: "perf-owner", Email: "perf@example.com", Username: "perfowner", PasswordHash: "x", IsActive: true}).Error; err != nil {
 		tb.Fatal(err)
 	}
-	tb.Cleanup(func() { _ = db.Close() })
-	if err := db.Migrate(database.Models()...); err != nil {
-		tb.Fatal(err)
-	}
-	// The owner every seeded collection belongs to (user id 1).
-	if err := db.DB().Create(&user.User{UUID: "perf-owner", Email: "perf@example.com", Username: "perfowner", PasswordHash: "x", IsActive: true}).Error; err != nil {
-		tb.Fatal(err)
-	}
-	return db.DB()
+	return gdb
 }
 
 // perfEvent is a small, realistic VEVENT object.
