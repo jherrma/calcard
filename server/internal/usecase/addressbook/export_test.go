@@ -182,3 +182,7 @@ func TestCreateContactUseCase_Execute_AddressBookNotFound(t *testing.T) {
 	assert.Contains(t, err.Error(), "not found")
 	repo.AssertExpectations(t)
 }
+
+func (m *mockRepo) GetObjectETags(context.Context, uint, []string) (map[string]string, error) {
+	return map[string]string{}, nil
+}

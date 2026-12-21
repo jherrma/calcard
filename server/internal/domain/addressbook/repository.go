@@ -73,5 +73,9 @@ type Repository interface {
 
 	// Sync-related methods for WebDAV-Sync (RFC 6578)
 	GetChangesSinceToken(ctx context.Context, addressBookID uint, token string) ([]*SyncChangeLog, error)
+	// GetObjectETags is the address-book twin of
+	// calendar.CalendarRepository.GetObjectETags: path -> ETag of the live
+	// contacts at paths (nil = all), never touching vCard bodies or photos.
+	GetObjectETags(ctx context.Context, addressBookID uint, paths []string) (map[string]string, error)
 	RecordChange(ctx context.Context, addressBookID uint, path, uid, changeType string) error
 }

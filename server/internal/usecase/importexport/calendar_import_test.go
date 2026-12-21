@@ -358,3 +358,7 @@ func TestImport_RecurrenceOverrideDuplicate(t *testing.T) {
 		t.Fatalf("both components must carry the new UID, %d do:\n%s", n, obj.ICalData)
 	}
 }
+
+func (m *mockCalendarRepo) GetObjectETags(context.Context, uint, []string) (map[string]string, error) {
+	return map[string]string{}, nil
+}

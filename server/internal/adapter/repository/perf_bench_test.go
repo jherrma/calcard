@@ -129,3 +129,40 @@ func BenchmarkPerf268PathLookupMiss(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkPerf268InitialSync is the database work of an initial
+// sync-collection REPORT on a 5,000-event calendar (finding 3). "before" is
+// what the handler did: load every object with its body for the member list,
+// then one object load per member for its ETag. "after" is the member list of
+// paths plus one ETag query.
+func BenchmarkPerf268InitialSync(b *testing.B) {
+	db := perfDB(b)
+	ids := seedPerfCalendars(b, db, 1, 5000)
+	repo := repository.NewCalendarRepository(db)
+	ctx := context.Background()
+	b.Run("before", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			var objs []*calendar.CalendarObject
+			if err := db.Where("calendar_id = ?", ids[0]).Find(&objs).Error; err != nil {
+				b.Fatal(err)
+			}
+			for _, o := range objs {
+				if _, err := repo.GetCalendarObjectByPath(ctx, ids[0], o.Path); err != nil {
+					b.Fatal(err)
+				}
+			}
+		}
+	})
+	b.Run("after", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			changes, err := repo.GetChangesSinceToken(ctx, ids[0], "")
+			if err != nil || len(changes) != 5000 {
+				b.Fatal(err, len(changes))
+			}
+			etags, err := repo.GetObjectETags(ctx, ids[0], nil)
+			if err != nil || len(etags) != 5000 {
+				b.Fatal(err, len(etags))
+			}
+		}
+	})
+}

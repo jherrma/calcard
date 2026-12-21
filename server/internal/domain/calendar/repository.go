@@ -200,6 +200,12 @@ type CalendarRepository interface {
 
 	// GetChangesSinceToken retrieves all changes to a calendar since a given sync token
 	GetChangesSinceToken(ctx context.Context, calendarID uint, token string) ([]*SyncChangeLog, error)
+	// GetObjectETags returns the ETag of each live object of the calendar whose
+	// path is in paths, keyed by path, in one query per 500 paths; a nil paths
+	// means every object. Only path and ETag are read (#268): what a
+	// sync-collection REPORT needs for its created/modified rows. A path held by
+	// two live rows answers the lower id's ETag, as GetCalendarObjectByPath does.
+	GetObjectETags(ctx context.Context, calendarID uint, paths []string) (map[string]string, error)
 
 	// RecordChange advances the calendar sync token and writes a matching
 	// change-log row atomically (for mutations outside the object CRUD methods).

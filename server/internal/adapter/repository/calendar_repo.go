@@ -359,8 +359,13 @@ func (r *CalendarRepository) GetChangesSinceToken(ctx context.Context, calendarI
 		// Initial sync (RFC 6578 §3.3): report the current members once each,
 		// synthesized from live objects — NOT a replay of the raw change log
 		// (which would duplicate hrefs and emit 404s for long-gone resources).
-		var objs []*calendar.CalendarObject
-		if err := r.db.WithContext(ctx).Where("calendar_id = ?", calendarID).Find(&objs).Error; err != nil {
+		// Only the two columns the member list needs, never the bodies (#268).
+		var objs []struct {
+			Path string
+			UID  string
+		}
+		if err := r.db.WithContext(ctx).Model(&calendar.CalendarObject{}).Select("path", "uid").
+			Where("calendar_id = ?", calendarID).Order("id").Find(&objs).Error; err != nil {
 			return nil, err
 		}
 		var cal calendar.Calendar
@@ -401,6 +406,12 @@ func (r *CalendarRepository) GetChangesSinceToken(ctx context.Context, calendarI
 
 	err := query.Order("id ASC").Find(&changes).Error
 	return changes, err
+}
+
+// GetObjectETags returns path -> ETag of the calendar's live objects at paths
+// (nil = all) in one query per 500 paths; see the interface.
+func (r *CalendarRepository) GetObjectETags(ctx context.Context, calendarID uint, paths []string) (map[string]string, error) {
+	return objectETags(ctx, r.db, &calendar.CalendarObject{}, "calendar_id", calendarID, paths)
 }
 
 // GetCalendarObjectByUUID retrieves a calendar object by UUID

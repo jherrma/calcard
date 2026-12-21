@@ -283,3 +283,7 @@ func TestCreateCalendarShare(t *testing.T) {
 		assert.NotErrorIs(t, err, calendar.ErrNotFound)
 	})
 }
+
+func (m *mockCalendarRepo) GetObjectETags(context.Context, uint, []string) (map[string]string, error) {
+	return map[string]string{}, nil
+}

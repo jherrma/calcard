@@ -893,8 +893,13 @@ func (r *AddressBookRepository) GetChangesSinceToken(ctx context.Context, addres
 
 	if token == "" {
 		// Initial sync: return all objects as "created"
-		var objs []addressbook.AddressObject
-		if err := r.db.WithContext(ctx).Where("address_book_id = ?", addressBookID).Find(&objs).Error; err != nil {
+		// Only the two columns the member list needs, never the bodies (#268).
+		var objs []struct {
+			Path string
+			UID  string
+		}
+		if err := r.db.WithContext(ctx).Model(&addressbook.AddressObject{}).Select("path", "uid").
+			Where("address_book_id = ?", addressBookID).Order("id").Find(&objs).Error; err != nil {
 			return nil, err
 		}
 
@@ -939,6 +944,12 @@ func (r *AddressBookRepository) GetChangesSinceToken(ctx context.Context, addres
 	}
 
 	return changes, nil
+}
+
+// GetObjectETags returns path -> ETag of the book's live contacts at paths
+// (nil = all) in one query per 500 paths, without vCard bodies or photos.
+func (r *AddressBookRepository) GetObjectETags(ctx context.Context, addressBookID uint, paths []string) (map[string]string, error) {
+	return objectETags(ctx, r.db, &addressbook.AddressObject{}, "address_book_id", addressBookID, paths)
 }
 
 // CountContactsByUserID counts all contacts across all address books for a user.
