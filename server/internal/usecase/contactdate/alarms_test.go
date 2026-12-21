@@ -92,4 +92,31 @@ func TestContactDateAlarms(t *testing.T) {
 	got, err = src.ContactDateAlarms(ctx, u.ID, from.AddDate(0, 1, 0), until.AddDate(0, 1, 0))
 	require.NoError(t, err)
 	assert.Empty(t, got)
+
+	// Two dates with the same label and date on one contact are two alarms
+	// with distinct keys, and the keys survive a regeneration of the rows.
+	twin := add("Twin", "item1.X-ABDATE;X-CALCARD-REMINDER=same_day_0900:2013-06-18\r\nitem1.X-ABLabel:Party\r\n"+
+		"item2.X-ABDATE;X-CALCARD-REMINDER=same_day_0900:2013-06-18\r\nitem2.X-ABLabel:Party\r\n")
+	partyKeys := func() []string {
+		got, err := src.ContactDateAlarms(ctx, u.ID, from, until)
+		require.NoError(t, err)
+		var keys []string
+		for _, a := range got {
+			if a.ContactDate.ContactUUID == twin {
+				keys = append(keys, a.Key)
+			}
+		}
+		return keys
+	}
+	keys := partyKeys()
+	require.Len(t, keys, 2)
+	assert.NotEqual(t, keys[0], keys[1])
+	obj, err := books.GetObjectByUUID(ctx, twin)
+	require.NoError(t, err)
+	obj.VCardData = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:" + twin + "\r\nFN:Twin\r\nNOTE:x\r\n" +
+		"item1.X-ABDATE;X-CALCARD-REMINDER=same_day_0900:2013-06-18\r\nitem1.X-ABLabel:Party\r\n" +
+		"item2.X-ABDATE;X-CALCARD-REMINDER=same_day_0900:2013-06-18\r\nitem2.X-ABLabel:Party\r\n" +
+		"ANNIVERSARY:2000-01-01\r\nEND:VCARD\r\n"
+	require.NoError(t, books.UpdateObject(ctx, obj))
+	assert.Equal(t, keys, partyKeys(), "the keys are stable when the rows are written again")
 }

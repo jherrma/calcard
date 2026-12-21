@@ -74,10 +74,19 @@ func (s *AlarmSource) ContactDateAlarms(ctx context.Context, userID uint, from, 
 	}
 
 	var out []alarmuc.Upcoming
+	// A contact can hold two dates with the same label and date; the uid
+	// carries each one's ordinal among them, or the alarm de-duplication would
+	// drop one. ListDates orders a contact's rows of one day by id, and the
+	// rows are written in the vCard's order, so the ordinal is stable while
+	// the vCard keeps its order; the first one's ordinal is 0.
+	seen := map[string]int{}
 	for _, r := range rows {
 		if r.IsBirthday() {
 			continue
 		}
+		base := fmt.Sprintf("contact-date|%s|%s|%s", r.ContactUUID, r.Label, r.DateString())
+		ordinal := seen[base]
+		seen[base]++
 		option := def
 		if r.Reminder != "" {
 			option = addressbook.ReminderOption(r.Reminder)
@@ -92,7 +101,7 @@ func (s *AlarmSource) ContactDateAlarms(ctx context.Context, userID uint, from, 
 			if trigger.Before(from) || trigger.After(until) {
 				continue
 			}
-			uid := fmt.Sprintf("contact-date|%s|%s|%s", r.ContactUUID, r.Label, r.DateString())
+			uid := fmt.Sprintf("%s|%d", base, ordinal)
 			out = append(out, alarmuc.Upcoming{
 				AlarmInstance: calendar.AlarmInstance{
 					Key:           calendar.AlarmKey(uid, "", trigger),
