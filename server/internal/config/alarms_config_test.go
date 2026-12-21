@@ -1,7 +1,6 @@
 package config
 
 import (
-	"os"
 	"testing"
 	"time"
 
@@ -15,30 +14,29 @@ func TestAlarmWindowConstants(t *testing.T) {
 }
 
 func TestAlarmCleanupConfigDefaultsEnvAndClamps(t *testing.T) {
-	t.Cleanup(os.Clearenv)
-	os.Clearenv()
+	clearConfigEnv(t)
 	cfg, err := Load("")
 	assert.NoError(t, err)
 	assert.Equal(t, 24*time.Hour, cfg.Alarms.CleanupInterval)
 	assert.Equal(t, 720*time.Hour, cfg.Alarms.AckRetention)
 
-	os.Setenv("CALDAV_ALARMS_CLEANUP_INTERVAL", "6h")
-	os.Setenv("CALDAV_ALARMS_ACK_RETENTION", "240h")
+	t.Setenv("CALDAV_ALARMS_CLEANUP_INTERVAL", "6h")
+	t.Setenv("CALDAV_ALARMS_ACK_RETENTION", "240h")
 	cfg, err = Load("")
 	assert.NoError(t, err)
 	assert.Equal(t, 6*time.Hour, cfg.Alarms.CleanupInterval)
 	assert.Equal(t, 240*time.Hour, cfg.Alarms.AckRetention)
 
 	// 0 switches the job off and stays 0; retention has no "off".
-	os.Setenv("CALDAV_ALARMS_CLEANUP_INTERVAL", "0")
-	os.Setenv("CALDAV_ALARMS_ACK_RETENTION", "0")
+	t.Setenv("CALDAV_ALARMS_CLEANUP_INTERVAL", "0")
+	t.Setenv("CALDAV_ALARMS_ACK_RETENTION", "0")
 	cfg, err = Load("")
 	assert.NoError(t, err)
 	assert.Equal(t, time.Duration(0), cfg.Alarms.CleanupInterval)
 	assert.Equal(t, 720*time.Hour, cfg.Alarms.AckRetention)
 
-	os.Setenv("CALDAV_ALARMS_CLEANUP_INTERVAL", "-5m")
-	os.Setenv("CALDAV_ALARMS_ACK_RETENTION", "-1h")
+	t.Setenv("CALDAV_ALARMS_CLEANUP_INTERVAL", "-5m")
+	t.Setenv("CALDAV_ALARMS_ACK_RETENTION", "-1h")
 	cfg, err = Load("")
 	assert.NoError(t, err)
 	assert.Equal(t, 24*time.Hour, cfg.Alarms.CleanupInterval)

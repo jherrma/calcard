@@ -14,11 +14,7 @@ import (
 // fallback, which would collapse both auth limiters to 5/5 and break the
 // per-IP > per-email ordering guarantee.
 func TestLoadClampsNonPositiveAuthRateLimits(t *testing.T) {
-	// Neutralize any DB env leaked by sibling (non-hermetic) tests so Load("")
-	// stays on the sqlite defaults and doesn't hit the postgres validation.
-	// t.Setenv keeps this hermetic — the values are restored on test cleanup.
-	t.Setenv("CALDAV_DB_DRIVER", "sqlite")
-	t.Setenv("CALDAV_DB_HOST", "")
+	clearConfigEnv(t)
 
 	t.Run("zero clamps to defaults", func(t *testing.T) {
 		t.Setenv("CALDAV_RATE_LIMIT_AUTH_IP_REQUESTS", "0")
@@ -58,6 +54,7 @@ func TestLoadClampsNonPositiveAuthRateLimits(t *testing.T) {
 // 100/min, which every client behind one NAT shares; the web UI alone spends
 // several requests per page, so households hit 429 during normal use.
 func TestLoadGlobalRateLimitDefault(t *testing.T) {
+	clearConfigEnv(t)
 	t.Setenv("CALDAV_DB_DRIVER", "sqlite")
 	t.Setenv("CALDAV_DB_HOST", "")
 	t.Setenv("CALDAV_RATE_LIMIT_REQUESTS", "")
@@ -75,6 +72,7 @@ func TestLoadGlobalRateLimitDefault(t *testing.T) {
 // TestLoadClampsNonPositiveGlobalRateLimit: Fiber's limiter treats Max<=0 as
 // 5, so an operator writing 0 would get the tightest limit, not none.
 func TestLoadClampsNonPositiveGlobalRateLimit(t *testing.T) {
+	clearConfigEnv(t)
 	t.Setenv("CALDAV_DB_DRIVER", "sqlite")
 	t.Setenv("CALDAV_DB_HOST", "")
 

@@ -61,6 +61,7 @@ func TestConfig_Validate(t *testing.T) {
 				SMTP: SMTPConfig{Host: "smtp.example.com"},
 			},
 			wantErr: true,
+			errMsg:  "CALDAV_BASE_URL must be set when SMTP is configured",
 		},
 		{
 			name: "Empty BaseURL with an OAuth provider",
@@ -68,6 +69,7 @@ func TestConfig_Validate(t *testing.T) {
 				OAuth: OAuthConfig{Custom: OAuthProviderConfig{ClientID: "id", ClientSecret: "secret"}},
 			},
 			wantErr: true,
+			errMsg:  "CALDAV_BASE_URL must be set when an OAuth provider is configured",
 		},
 		{
 			name: "BaseURL without scheme",
@@ -75,6 +77,7 @@ func TestConfig_Validate(t *testing.T) {
 				BaseURL: "nas.local:8751",
 			},
 			wantErr: true,
+			errMsg:  "CALDAV_BASE_URL must be an absolute http(s) URL such as https://cal.example.com, got \"nas.local:8751\"",
 		},
 		{
 			name: "BaseURL with a non-http scheme",
@@ -82,6 +85,7 @@ func TestConfig_Validate(t *testing.T) {
 				BaseURL: "ftp://nas.local",
 			},
 			wantErr: true,
+			errMsg:  "CALDAV_BASE_URL must be an absolute http(s) URL such as https://cal.example.com, got \"ftp://nas.local\"",
 		},
 		{
 			name: "Insecure JWT Secret (default)",
@@ -92,6 +96,7 @@ func TestConfig_Validate(t *testing.T) {
 				},
 			},
 			wantErr: true,
+			errMsg:  "CALDAV_JWT_SECRET must be set to a secure value (default value is insecure)",
 		},
 		{
 			name: "Insecure JWT Secret (too short)",
@@ -102,6 +107,7 @@ func TestConfig_Validate(t *testing.T) {
 				},
 			},
 			wantErr: true,
+			errMsg:  "CALDAV_JWT_SECRET must be at least 16 characters",
 		},
 	}
 
@@ -109,7 +115,8 @@ func TestConfig_Validate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.config.Validate()
 			if tt.wantErr {
-				assert.Error(t, err)
+				// Each case is refused for its own reason (#277, finding 13).
+				assert.ErrorContains(t, err, tt.errMsg)
 			} else {
 				assert.NoError(t, err)
 			}
