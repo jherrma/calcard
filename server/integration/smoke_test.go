@@ -3,6 +3,7 @@
 package integration_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -121,8 +122,19 @@ func TestAboutOpenSource(t *testing.T) {
 func TestReadinessProbe(t *testing.T) {
 	resp, err := http.Get(baseURL + "/ready")
 	require.NoError(t, err)
-	_ = resp.Body.Close()
+	defer resp.Body.Close()
 	assert.Equal(t, http.StatusOK, resp.StatusCode, "/ready must return 200")
+	// The body says what was checked (#277, finding 21): a 200 from the SPA
+	// fallback or a handler that skipped the ping would not carry it.
+	var body struct {
+		Status string `json:"status"`
+		Data   struct {
+			Checks map[string]string `json:"checks"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	assert.Equal(t, "ok", body.Status)
+	assert.Equal(t, map[string]string{"database": "ok"}, body.Data.Checks)
 }
 
 // TestUpdateProfile verifies PATCH /users/me can change display_name and
