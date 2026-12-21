@@ -76,7 +76,12 @@ func TestLoggersRedactPublicCalendarTokens(t *testing.T) {
 		app := fiber.New()
 		app.Use(mw(slog.New(slog.NewTextHandler(&buf, nil))))
 		app.Get("/public/calendar/:token", func(c fiber.Ctx) error { return c.SendStatus(404) })
-		for _, p := range []string{"/public/calendar/" + token, "/public/calendar/" + token + ".ics?x=1"} {
+		for _, p := range []string{
+			"/public/calendar/" + token,
+			"/public/calendar/" + token + ".ics?x=1",
+			"/Public/Calendar/" + token + ".ics",
+			"/PUBLIC/CALENDAR/" + token,
+		} {
 			req, _ := http.NewRequest("GET", p, nil)
 			_, err := app.Test(req)
 			require.NoError(t, err)
@@ -86,4 +91,6 @@ func TestLoggersRedactPublicCalendarTokens(t *testing.T) {
 		assert.Contains(t, out, "/public/calendar/[REDACTED]", name)
 	}
 	assert.Equal(t, "/api/v1/calendars", redactPath("/api/v1/calendars"))
+	assert.Equal(t, "/public/calendar/[REDACTED]", redactPath("/pUbLiC/cAlEnDaR/"+token))
+	assert.Equal(t, "/public/cal", redactPath("/public/cal"))
 }

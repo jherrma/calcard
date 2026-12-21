@@ -41,7 +41,9 @@ const publicCalendarPrefix = "/public/calendar/"
 // after it, a query string included) with [REDACTED]; every other path is
 // returned unchanged.
 func redactPath(path string) string {
-	if strings.HasPrefix(path, publicCalendarPrefix) {
+	// Fiber routes case-insensitively, so /Public/Calendar/<token> reaches the
+	// feed too: the prefix is compared ignoring case.
+	if len(path) >= len(publicCalendarPrefix) && strings.EqualFold(path[:len(publicCalendarPrefix)], publicCalendarPrefix) {
 		return publicCalendarPrefix + "[REDACTED]"
 	}
 	return path
