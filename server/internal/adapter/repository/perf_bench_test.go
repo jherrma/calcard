@@ -13,6 +13,7 @@ import (
 	"github.com/jherrma/caldav-server/internal/domain/calendar"
 	"github.com/jherrma/caldav-server/internal/domain/user"
 	"github.com/jherrma/caldav-server/internal/infrastructure/database"
+	contactuc "github.com/jherrma/caldav-server/internal/usecase/contact"
 	"github.com/jherrma/caldav-server/internal/usecase/importexport"
 	"gorm.io/gorm"
 )
@@ -263,4 +264,46 @@ func BenchmarkPerf268ContactImport(b *testing.B) {
 			}
 		}
 	})
+}
+
+// BenchmarkPerf268ContactList is the REST contact list (500 contacts per page,
+// a 60 KB photo on every fifth) mapped to contacts (finding 8): "hydrated"
+// injects every PHOTO into its vCard as before, "presence" reads only which
+// contacts have one.
+func BenchmarkPerf268ContactList(b *testing.B) {
+	db := perfDB(b)
+	repo := repository.NewAddressBookRepository(db)
+	ctx := context.Background()
+	ab := &addressbook.AddressBook{UUID: "list-ab", UserID: 1, Path: "list-ab", Name: "ab"}
+	if err := repo.Create(ctx, ab); err != nil {
+		b.Fatal(err)
+	}
+	photo := strings.Repeat("QUJD", 15000) // 60 KB of base64
+	for i := 0; i < 500; i++ {
+		card := strings.TrimSuffix(perfCard(i), "END:VCARD\r\n")
+		if i%5 == 0 {
+			card += "PHOTO;ENCODING=b;TYPE=JPEG:" + photo + "\r\n"
+		}
+		card += "END:VCARD\r\n"
+		o := &addressbook.AddressObject{UUID: fmt.Sprintf("l-%d", i), AddressBookID: ab.ID, Path: fmt.Sprintf("l-%d.vcf", i), UID: fmt.Sprintf("l-%d", i), ETag: "e", VCardData: card, VCardVersion: "3.0"}
+		if err := o.PopulateDenormFieldsFromVCard(); err != nil {
+			b.Fatal(err)
+		}
+		if err := repo.CreateObject(ctx, o); err != nil {
+			b.Fatal(err)
+		}
+	}
+	list := func(b *testing.B, ctx context.Context) {
+		for i := 0; i < b.N; i++ {
+			objs, _, err := repo.ListObjects(ctx, ab.ID, 500, 0, "name", "asc")
+			if err != nil || len(objs) != 500 {
+				b.Fatal(err)
+			}
+			for j := range objs {
+				_ = contactuc.FromAddressObject(&objs[j])
+			}
+		}
+	}
+	b.Run("hydrated", func(b *testing.B) { list(b, ctx) })
+	b.Run("presence", func(b *testing.B) { list(b, addressbook.WithPhotoPresenceOnly(ctx)) })
 }

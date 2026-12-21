@@ -407,3 +407,7 @@ func (m *mockCalendarRepo) ApplyImport(ctx context.Context, _ uint, writes []cal
 	}
 	return nil
 }
+
+func (m *mockCalendarRepo) GetEventCounts(context.Context, []uint) (map[uint]int64, error) {
+	return map[uint]int64{}, nil
+}

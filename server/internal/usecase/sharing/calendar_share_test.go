@@ -307,3 +307,7 @@ func (m *mockCalendarRepo) PruneChangeLog(context.Context, time.Time) (int64, er
 func (m *mockCalendarRepo) ApplyImport(context.Context, uint, []calendar.ImportWrite) error {
 	return nil
 }
+
+func (m *mockCalendarRepo) GetEventCounts(context.Context, []uint) (map[uint]int64, error) {
+	return map[uint]int64{}, nil
+}

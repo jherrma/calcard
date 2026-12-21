@@ -43,6 +43,9 @@ func (uc *ListUseCase) Execute(ctx context.Context, input ListInput) (*ListOutpu
 	}
 
 	// 1. Fetch from repo with pagination
+	// The list shows only whether a contact has a photo: no PHOTO is read
+	// and injected into each vCard for it (#268).
+	ctx = addressbook.WithPhotoPresenceOnly(ctx)
 	objs, total, err := uc.repo.ListObjects(ctx, input.AddressBookID, input.Limit, input.Offset, input.Sort, input.Order)
 	if err != nil {
 		return nil, err

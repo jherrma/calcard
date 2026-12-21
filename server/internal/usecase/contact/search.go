@@ -81,6 +81,9 @@ func (uc *SearchUseCase) Execute(ctx context.Context, input SearchInput) (*Searc
 		return out, nil
 	}
 
+	// The list shows only whether a contact has a photo: no PHOTO is read
+	// and injected into each vCard for it (#268).
+	ctx = addressbook.WithPhotoPresenceOnly(ctx)
 	objs, err := uc.repo.SearchObjectsInBooks(ctx, ids, input.Query, input.Limit, 0)
 	if err != nil {
 		return nil, err

@@ -154,6 +154,10 @@ type CalendarRepository interface {
 	// GetEventCount returns the number of events (ComponentEvent objects) in a
 	// calendar; tasks (VTODO) are not counted.
 	GetEventCount(ctx context.Context, calendarID uint) (int64, error)
+	// GetEventCounts is GetEventCount for several calendars in ONE grouped
+	// query (#268): calendar id -> number of events; a calendar without events
+	// is absent. An empty ids runs no query.
+	GetEventCounts(ctx context.Context, calendarIDs []uint) (map[uint]int64, error)
 
 	// GetCalendarObjects retrieves all calendar objects (events/todos) for a calendar
 	GetCalendarObjects(ctx context.Context, calendarID uint) ([]*CalendarObject, error)

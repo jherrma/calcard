@@ -442,7 +442,16 @@ func (b *CalDAVBackend) PutCalendarObject(ctx context.Context, p string, icalCal
 		obj = newObj
 	}
 
-	return b.mapCalendarObject(ctx, p, obj)
+	// The calendar go-webdav parsed (and the fix-ups above completed) is what
+	// was stored, so it is handed back as is instead of decoding data again
+	// (#268); go-webdav's PUT only reads the ETag and times anyway.
+	return &caldav.CalendarObject{
+		Path:          p,
+		Data:          icalCal,
+		ETag:          obj.ETag,
+		ContentLength: int64(obj.ContentLength),
+		ModTime:       obj.UpdatedAt,
+	}, nil
 }
 
 func (b *CalDAVBackend) DeleteCalendarObject(ctx context.Context, p string) error {

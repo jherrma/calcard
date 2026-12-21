@@ -36,6 +36,10 @@ type AddressObject struct {
 	UpdatedAt     time.Time
 	DeletedAt     gorm.DeletedAt `gorm:"index"`
 	AddressBook   AddressBook    `gorm:"foreignKey:AddressBookID"`
+	// HasPhoto is not stored: a list read with SkipPhotoHydration sets it,
+	// instead of injecting the PHOTO into VCardData, when the contact has a
+	// photo row (#268). The list views only show that a photo exists.
+	HasPhoto bool `gorm:"-"`
 }
 
 // PopulateDenormFieldsFromVCard parses VCardData and mirrors a small set of

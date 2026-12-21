@@ -602,13 +602,49 @@ func (r *AddressBookRepository) ListObjects(ctx context.Context, addressBookID u
 	// An ETag-only PROPFIND poll (flagged via context) doesn't serialize vCard
 	// bodies, so skip re-injecting every contact's PHOTO blob — otherwise a
 	// large book pulls hundreds of MB of blob reads per poll just to serve ETags.
-	if !addressbook.SkipPhotoHydration(ctx) {
-		if err := r.hydrateObjectSlice(ctx, objs); err != nil {
-			return nil, 0, err
-		}
+	if err := r.photosFor(ctx, objs); err != nil {
+		return nil, 0, err
 	}
 
 	return objs, total, nil
+}
+
+// photosFor completes a listing's contacts the way ctx asks: hydrated with
+// their PHOTO (the default), only HasPhoto set (PhotoPresenceOnly, one query
+// on the photo table, no vCard decoded, #268), or neither
+// (SkipPhotoHydration).
+func (r *AddressBookRepository) photosFor(ctx context.Context, objs []addressbook.AddressObject) error {
+	if addressbook.PhotoPresenceOnly(ctx) {
+		return r.markPhotos(ctx, objs)
+	}
+	if addressbook.SkipPhotoHydration(ctx) {
+		return nil
+	}
+	return r.hydrateObjectSlice(ctx, objs)
+}
+
+// markPhotos sets HasPhoto on each contact that has a non-empty photo row,
+// reading only the ids of those rows (one query per 500 contacts).
+func (r *AddressBookRepository) markPhotos(ctx context.Context, objs []addressbook.AddressObject) error {
+	index := make(map[uint]int, len(objs))
+	ids := make([]uint, 0, len(objs))
+	for i := range objs {
+		index[objs[i].ID] = i
+		ids = append(ids, objs[i].ID)
+	}
+	for start := 0; start < len(ids); start += etagLookupChunk {
+		end := min(start+etagLookupChunk, len(ids))
+		var with []uint
+		if err := r.db.WithContext(ctx).Model(&addressbook.ContactPhoto{}).
+			Where("address_object_id IN ? AND photo_data <> ''", ids[start:end]).
+			Pluck("address_object_id", &with).Error; err != nil {
+			return err
+		}
+		for _, id := range with {
+			objs[index[id]].HasPhoto = true
+		}
+	}
+	return nil
 }
 
 // hydrateObjectSlice is the value-slice convenience wrapper around
@@ -773,6 +809,11 @@ func (r *AddressBookRepository) upsertPhoto(ctx context.Context, tx *gorm.DB, ob
 		}
 		return tx.WithContext(ctx).Create(&photo).Error
 	}
+	if photo.PhotoData == photoData && photo.PhotoType == photoType {
+		// Unchanged (a contact edit that did not touch the photo): do not
+		// rewrite the blob (#268).
+		return nil
+	}
 	photo.PhotoData = photoData
 	photo.PhotoType = photoType
 	return tx.WithContext(ctx).Save(&photo).Error
@@ -880,7 +921,7 @@ func (r *AddressBookRepository) SearchObjectsInBooks(ctx context.Context, addres
 	if err != nil {
 		return nil, err
 	}
-	if err := r.hydrateObjectSlice(ctx, objs); err != nil {
+	if err := r.photosFor(ctx, objs); err != nil {
 		return nil, err
 	}
 	return objs, nil

@@ -209,6 +209,32 @@ func (r *CalendarRepository) GetEventCount(ctx context.Context, calendarID uint)
 	return count, err
 }
 
+// GetEventCounts counts the events of several calendars in one grouped query;
+// see the interface.
+func (r *CalendarRepository) GetEventCounts(ctx context.Context, calendarIDs []uint) (map[uint]int64, error) {
+	counts := map[uint]int64{}
+	if len(calendarIDs) == 0 {
+		return counts, nil
+	}
+	var rows []struct {
+		CalendarID uint
+		Count      int64
+	}
+	err := r.db.WithContext(ctx).
+		Model(&calendar.CalendarObject{}).
+		Select("calendar_id, COUNT(*) AS count").
+		Where("calendar_id IN ? AND component_type = ?", calendarIDs, calendar.ComponentEvent).
+		Group("calendar_id").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		counts[row.CalendarID] = row.Count
+	}
+	return counts, nil
+}
+
 // GetByPath retrieves a calendar by user ID and path
 func (r *CalendarRepository) GetByPath(ctx context.Context, userID uint, path string) (*calendar.Calendar, error) {
 	var cal calendar.Calendar
