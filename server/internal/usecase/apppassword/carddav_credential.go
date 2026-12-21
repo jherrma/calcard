@@ -152,8 +152,10 @@ func NewRevokeCardDAVCredentialUseCase(credRepo user.CardDAVCredentialRepository
 
 // Execute revokes a CardDAV credential
 func (uc *RevokeCardDAVCredentialUseCase) Execute(ctx context.Context, userID uint, credUUID, ip, userAgent string) error {
+	// The repository answers (nil, nil) for an unknown id and still returns a
+	// revoked credential: both are "not found", as for CalDAV credentials.
 	cred, err := uc.credRepo.GetByUUID(ctx, credUUID)
-	if err != nil {
+	if err != nil || cred == nil || cred.IsRevoked() {
 		return fmt.Errorf("credential not found")
 	}
 
