@@ -136,4 +136,17 @@ describe('alarmLink', () => {
     // A contact date (#254) is in no calendar.
     expect(alarmLink(alarm(1, '2026-11-04T09:00:00Z', { object_type: 'contact_date', calendar_id: 0, calendar_uuid: '' }))).toBe('/contacts');
   });
+  it('a contact date opens its contact with the numeric address book id (#254)', () => {
+    const a = alarm(1, '2026-11-04T09:00:00Z', {
+      object_type: 'contact_date', object_id: 'contact-1', calendar_id: 0, calendar_uuid: '', address_book_uuid: 'ab-uuid',
+    });
+    const books: Record<string, number> = { 'ab-uuid': 12 };
+    expect(alarmLink(a, (uuid) => books[uuid])).toBe('/contacts/contact-1?ab=12');
+    // The book is not loaded (or unknown): the contacts list.
+    expect(alarmLink(a, () => undefined)).toBe('/contacts');
+    expect(alarmLink(a)).toBe('/contacts');
+    // An older server sends no address_book_uuid.
+    expect(alarmLink({ ...a, address_book_uuid: undefined }, (uuid) => books[uuid])).toBe('/contacts');
+    expect(alarmLink({ ...a, address_book_uuid: null }, (uuid) => books[uuid])).toBe('/contacts');
+  });
 });

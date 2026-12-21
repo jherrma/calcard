@@ -67,7 +67,11 @@ import { REMINDER_TOAST_GROUP, type ReminderToastData, type ReminderToastMessage
 const YIELD_MS = 5000;
 
 const store = useAlarmsStore();
+const contactsStore = useContactsStore();
 const toast = useToast();
+
+/** The numeric id of a loaded address book, for a contact date's deep link (#254). */
+const addressBookIdOf = (uuid: string) => contactsStore.addressBooks.find((ab) => ab.UUID === uuid)?.ID;
 
 const dataOf = (message: ToastMessageOptions) => (message as Partial<ReminderToastMessage>).reminder ?? ({} as Partial<ReminderToastData>);
 
@@ -158,7 +162,7 @@ function flush() {
         reminder: {
           keys: [alarm.key],
           title,
-          link: alarmLink(alarm),
+          link: alarmLink(alarm, addressBookIdOf),
           dismissLabel: `Dismiss reminder for ${title}`,
         },
       };
