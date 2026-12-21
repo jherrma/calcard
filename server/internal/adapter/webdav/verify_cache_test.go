@@ -204,6 +204,108 @@ func TestBasicAuthVerificationCache(t *testing.T) {
 	})
 }
 
+// TestBasicAuthVerificationCacheSkipsOnlyBcrypt (#268, finding 1): the cache
+// answers only "does this password match this hash"; every other check of a
+// Basic login still runs on a cached credential: an app password's scope, a
+// DAV credential's expiry and protocol binding, and the account's existence.
+// Each case first proves the credential is answered from the cache (a burst
+// costs no bcrypt), then that it is refused all the same.
+func TestBasicAuthVerificationCacheSkipsOnlyBcrypt(t *testing.T) {
+	app, db, compares := cachedAuthApp(t, verifyCacheTTL)
+	ctx := context.Background()
+	userRepo := repository.NewUserRepository(db.DB())
+	appPwdRepo := repository.NewAppPasswordRepository(db.DB())
+	calCredRepo := repository.NewCalDAVCredentialRepository(db.DB())
+	cardCredRepo := repository.NewCardDAVCredentialRepository(db.DB())
+
+	u := &user.User{UUID: "skip-uuid", Email: "skip@example.com", Username: "skipuser", PasswordHash: minHash(t, "primary-pass"), IsActive: true}
+	require.NoError(t, userRepo.Create(ctx, u))
+
+	propfind := func(path, identifier, password string) int {
+		body := `<?xml version="1.0" encoding="utf-8" ?><D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/></D:prop></D:propfind>`
+		req, _ := http.NewRequest("PROPFIND", path, bytes.NewReader([]byte(body)))
+		req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(identifier+":"+password)))
+		req.Header.Set("Content-Type", "application/xml")
+		req.Header.Set("Depth", "0")
+		resp, err := app.Test(req, davTestTimeout)
+		require.NoError(t, err)
+		return resp.StatusCode
+	}
+	principal := "/dav/skipuser/"
+	calendars := "/dav/skipuser/calendars/"
+	addressbooks := "/dav/skipuser/addressbooks/"
+	// warm verifies the credential once (bcrypt), then shows that a repeat
+	// is answered from the cache without any bcrypt.
+	warm := func(t *testing.T, path, identifier, password string) {
+		t.Helper()
+		require.Equal(t, fiber.StatusMultiStatus, propfind(path, identifier, password))
+		before := compares.Load()
+		require.Equal(t, fiber.StatusMultiStatus, propfind(path, identifier, password))
+		require.Zero(t, compares.Load()-before, "the credential is cached")
+	}
+
+	t.Run("a cached app password is refused outside its scope", func(t *testing.T) {
+		require.NoError(t, appPwdRepo.Create(ctx, &user.AppPassword{
+			UUID: "ap-cal-only", UserID: u.ID, Name: "cal", PasswordHash: minHash(t, "cal-only"), Scopes: `["caldav"]`, CreatedAt: time.Now(),
+		}))
+		warm(t, calendars, "skipuser", "cal-only")
+		before := compares.Load()
+		assert.Equal(t, fiber.StatusForbidden, propfind(addressbooks, "skipuser", "cal-only"))
+		assert.Zero(t, compares.Load()-before, "matched from the cache, refused by the scope check")
+		assert.Equal(t, fiber.StatusMultiStatus, propfind(calendars, "skipuser", "cal-only"))
+	})
+
+	t.Run("a cached CalDAV credential is refused once it expires", func(t *testing.T) {
+		later := time.Now().Add(time.Hour)
+		cred := &user.CalDAVCredential{UUID: "cal-exp", UserID: u.ID, Name: "exp", Username: "calexpiring", PasswordHash: minHash(t, "cal-pass"), Permission: "read-write", ExpiresAt: &later, CreatedAt: time.Now()}
+		require.NoError(t, calCredRepo.Create(ctx, cred))
+		warm(t, calendars, "calexpiring", "cal-pass")
+		require.NoError(t, db.DB().Model(&user.CalDAVCredential{}).Where("id = ?", cred.ID).Update("expires_at", time.Now().Add(-time.Minute)).Error)
+		assert.Equal(t, fiber.StatusUnauthorized, propfind(calendars, "calexpiring", "cal-pass"))
+	})
+
+	t.Run("a cached CardDAV credential keeps its protocol binding, expiry and revocation", func(t *testing.T) {
+		later := time.Now().Add(time.Hour)
+		card := &user.CardDAVCredential{UUID: "card-cache", UserID: u.ID, Name: "card", Username: "cardcache", PasswordHash: minHash(t, "card-pass"), Permission: "read-write", ExpiresAt: &later, CreatedAt: time.Now()}
+		require.NoError(t, cardCredRepo.Create(ctx, card))
+		warm(t, addressbooks, "cardcache", "card-pass")
+
+		before := compares.Load()
+		assert.Equal(t, fiber.StatusForbidden, propfind(calendars, "cardcache", "card-pass"), "bound to CardDAV paths")
+		assert.Zero(t, compares.Load()-before, "matched from the cache, refused by the protocol binding")
+
+		require.NoError(t, db.DB().Model(&user.CardDAVCredential{}).Where("id = ?", card.ID).Update("expires_at", time.Now().Add(-time.Minute)).Error)
+		assert.Equal(t, fiber.StatusUnauthorized, propfind(addressbooks, "cardcache", "card-pass"), "expired")
+
+		require.NoError(t, db.DB().Model(&user.CardDAVCredential{}).Where("id = ?", card.ID).Update("expires_at", later).Error)
+		require.Equal(t, fiber.StatusMultiStatus, propfind(addressbooks, "cardcache", "card-pass"))
+		require.NoError(t, cardCredRepo.Revoke(ctx, card.ID))
+		assert.Equal(t, fiber.StatusUnauthorized, propfind(addressbooks, "cardcache", "card-pass"), "revoked")
+	})
+
+	t.Run("a cached DAV credential of a deleted account is refused", func(t *testing.T) {
+		gone := &user.User{UUID: "gone-uuid", Email: "gone@example.com", Username: "goneuser", PasswordHash: minHash(t, "gone-pass"), IsActive: true}
+		require.NoError(t, userRepo.Create(ctx, gone))
+		cred := &user.CalDAVCredential{UUID: "gone-cred", UserID: gone.ID, Name: "g", Username: "gonecred", PasswordHash: minHash(t, "gone-cred-pass"), Permission: "read-write", CreatedAt: time.Now()}
+		require.NoError(t, calCredRepo.Create(ctx, cred))
+		require.Equal(t, fiber.StatusMultiStatus, propfind("/dav/goneuser/", "gonecred", "gone-cred-pass"))
+		before := compares.Load()
+		require.Equal(t, fiber.StatusMultiStatus, propfind("/dav/goneuser/", "gonecred", "gone-cred-pass"))
+		require.Zero(t, compares.Load()-before, "the credential is cached")
+		// Only the user row goes, so the credential lookup still succeeds and
+		// the cache still matches: the account lookup must refuse it.
+		require.NoError(t, db.DB().Delete(&user.User{}, gone.ID).Error)
+		assert.Equal(t, fiber.StatusUnauthorized, propfind("/dav/goneuser/", "gonecred", "gone-cred-pass"))
+	})
+
+	t.Run("a cached account password of a deleted account is refused", func(t *testing.T) {
+		warm(t, principal, "skipuser", "primary-pass")
+		require.NoError(t, userRepo.Delete(ctx, u.ID))
+		assert.Equal(t, fiber.StatusUnauthorized, propfind(principal, "skipuser", "primary-pass"))
+		assert.Equal(t, fiber.StatusUnauthorized, propfind(principal, "skip@example.com", "primary-pass"))
+	})
+}
+
 // BenchmarkBasicAuthDAVRequest measures one authenticated PROPFIND with an app
 // password stored at the production cost (12), with and without the cache.
 func BenchmarkBasicAuthDAVRequest(b *testing.B) {
