@@ -41,7 +41,11 @@ type contactView struct {
 	Emails        []string `json:"emails,omitempty"`
 	Phones        []string `json:"phones,omitempty"`
 	Birthday      string   `json:"birthday,omitempty"`
-	Notes         string   `json:"notes,omitempty"`
+	// Dates (#254) is every date of the contact, the birthday included,
+	// exactly as REST shows it (label, date YYYY-MM-DD or --MM-DD without a
+	// year, yearly, reminder or null for the user's default).
+	Dates []domaincontact.ContactDate `json:"dates,omitempty"`
+	Notes string                      `json:"notes,omitempty"`
 }
 
 func contactViewOf(c *domaincontact.Contact, addressBookUUID string) contactView {
@@ -54,6 +58,7 @@ func contactViewOf(c *domaincontact.Contact, addressBookUUID string) contactView
 		Organization:  c.Organization,
 		Title:         c.Title,
 		Birthday:      c.Birthday,
+		Dates:         c.Dates,
 		Notes:         c.Notes,
 	}
 	for _, e := range c.Emails {
@@ -128,8 +133,9 @@ func (s *Server) registerContactTools() {
 	}, s.toolSearchContacts)
 
 	s.register(Tool{
-		Name:        "create_contact",
-		Description: "Create a contact in an address book.",
+		Name: "create_contact",
+		Description: "Create a contact in an address book. dates takes the contact's birthday, " +
+			"anniversaries and other labelled dates.",
 		InputSchema: json.RawMessage(`{
   "type": "object",
   "properties": {
@@ -141,6 +147,22 @@ func (s *Server) registerContactTools() {
     "organization": {"type": "string"},
     "title": {"type": "string", "description": "Job title"},
     "birthday": {"type": "string", "description": "YYYY-MM-DD"},
+    "dates": {
+      "type": "array",
+      "maxItems": 50,
+      "description": "The contact's dates (birthday, anniversaries, other labelled dates). A Birthday entry wins over birthday.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {"type": "string", "description": "Birthday, Anniversary, Other or your own text (1 to 100 characters); at most one Birthday"},
+          "date": {"type": "string", "description": "YYYY-MM-DD, or --MM-DD when the year is unknown"},
+          "yearly": {"type": "boolean", "description": "Whether the date recurs every year; default true, always true without a year"},
+          "reminder": {"type": ["string", "null"], "enum": ["none", "same_day_0900", "same_day_0600", "day_before_0900", null], "description": "This date's own reminder; null or absent for the user's default"}
+        },
+        "required": ["label", "date"],
+        "additionalProperties": false
+      }
+    },
     "notes": {"type": "string"}
   },
   "required": ["address_book_id"],
@@ -152,7 +174,8 @@ func (s *Server) registerContactTools() {
 		Name: "update_contact",
 		Description: "Update a contact. Only the fields you pass are changed. Note that email and " +
 			"phone REPLACE the contact's entire email or phone list — a contact with several " +
-			"addresses is better edited in the web UI.",
+			"addresses is better edited in the web UI. dates, when passed, likewise replaces every date of the " +
+			"contact (the birthday included) with the list given.",
 		InputSchema: json.RawMessage(`{
   "type": "object",
   "properties": {
@@ -164,6 +187,22 @@ func (s *Server) registerContactTools() {
     "organization": {"type": "string"},
     "title": {"type": "string"},
     "birthday": {"type": "string", "description": "YYYY-MM-DD"},
+    "dates": {
+      "type": "array",
+      "maxItems": 50,
+      "description": "Replaces EVERY date of the contact, the birthday included (omit to leave them untouched; [] removes them all). Send the full desired list, e.g. the dates from get_contacts with your change applied. A Birthday entry wins over birthday.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {"type": "string", "description": "Birthday, Anniversary, Other or your own text (1 to 100 characters); at most one Birthday"},
+          "date": {"type": "string", "description": "YYYY-MM-DD, or --MM-DD when the year is unknown"},
+          "yearly": {"type": "boolean", "description": "Whether the date recurs every year; default true, always true without a year"},
+          "reminder": {"type": ["string", "null"], "enum": ["none", "same_day_0900", "same_day_0600", "day_before_0900", null], "description": "This date's own reminder; null or absent for the user's default"}
+        },
+        "required": ["label", "date"],
+        "additionalProperties": false
+      }
+    },
     "notes": {"type": "string"}
   },
   "required": ["contact_id"],
@@ -318,15 +357,16 @@ func (s *Server) toolSearchContacts(cc *callContext, args json.RawMessage) (*too
 
 func (s *Server) toolCreateContact(cc *callContext, args json.RawMessage) (*toolCallResult, *RPCError) {
 	var in struct {
-		AddressBookID string `json:"address_book_id"`
-		FirstName     string `json:"first_name"`
-		LastName      string `json:"last_name"`
-		Email         string `json:"email"`
-		Phone         string `json:"phone"`
-		Organization  string `json:"organization"`
-		Title         string `json:"title"`
-		Birthday      string `json:"birthday"`
-		Notes         string `json:"notes"`
+		AddressBookID string                      `json:"address_book_id"`
+		FirstName     string                      `json:"first_name"`
+		LastName      string                      `json:"last_name"`
+		Email         string                      `json:"email"`
+		Phone         string                      `json:"phone"`
+		Organization  string                      `json:"organization"`
+		Title         string                      `json:"title"`
+		Birthday      string                      `json:"birthday"`
+		Dates         []domaincontact.ContactDate `json:"dates"`
+		Notes         string                      `json:"notes"`
 	}
 	if bad := decodeArgs(args, &in); bad != nil {
 		return bad, nil
@@ -352,6 +392,7 @@ func (s *Server) toolCreateContact(cc *callContext, args json.RawMessage) (*tool
 		Organization: in.Organization,
 		Title:        in.Title,
 		Birthday:     in.Birthday,
+		Dates:        in.Dates,
 		Notes:        in.Notes,
 	}
 	c.FormattedName = displayName(c)
@@ -364,8 +405,12 @@ func (s *Server) toolCreateContact(cc *callContext, args json.RawMessage) (*tool
 
 	// Every check the caller could fail (book readable and writable, a name)
 	// ran above, and the vCard is built here, so whatever the use case still
-	// refuses is the server's fault.
+	// refuses is the server's fault — except invalid dates, which the use case
+	// checks exactly as for REST and answers with its own message.
 	created, err := s.deps.ContactCreate.Execute(cc.ctx, cc.userID, abID, c)
+	if errors.Is(err, contactuc.ErrInvalidInput) {
+		return errorResult(contactuc.InvalidInputMessage(err)), nil
+	}
 	if err != nil {
 		return toolInternalError("create_contact", err), nil
 	}
@@ -378,15 +423,16 @@ func (s *Server) toolCreateContact(cc *callContext, args json.RawMessage) (*tool
 
 func (s *Server) toolUpdateContact(cc *callContext, args json.RawMessage) (*toolCallResult, *RPCError) {
 	var in struct {
-		ContactID    string  `json:"contact_id"`
-		FirstName    *string `json:"first_name"`
-		LastName     *string `json:"last_name"`
-		Email        *string `json:"email"`
-		Phone        *string `json:"phone"`
-		Organization *string `json:"organization"`
-		Title        *string `json:"title"`
-		Birthday     *string `json:"birthday"`
-		Notes        *string `json:"notes"`
+		ContactID    string                       `json:"contact_id"`
+		FirstName    *string                      `json:"first_name"`
+		LastName     *string                      `json:"last_name"`
+		Email        *string                      `json:"email"`
+		Phone        *string                      `json:"phone"`
+		Organization *string                      `json:"organization"`
+		Title        *string                      `json:"title"`
+		Birthday     *string                      `json:"birthday"`
+		Dates        *[]domaincontact.ContactDate `json:"dates"`
+		Notes        *string                      `json:"notes"`
 	}
 	if bad := decodeArgs(args, &in); bad != nil {
 		return bad, nil
@@ -406,6 +452,7 @@ func (s *Server) toolUpdateContact(cc *callContext, args json.RawMessage) (*tool
 		Organization: in.Organization,
 		Title:        in.Title,
 		Birthday:     in.Birthday,
+		Dates:        in.Dates,
 		Notes:        in.Notes,
 	}
 	if in.Email != nil {
@@ -444,6 +491,9 @@ func (s *Server) toolUpdateContact(cc *callContext, args json.RawMessage) (*tool
 	}
 
 	updated, err := s.deps.ContactUpdate.Execute(cc.ctx, abID, in.ContactID, input)
+	if errors.Is(err, contactuc.ErrInvalidInput) {
+		return errorResult(contactuc.InvalidInputMessage(err)), nil
+	}
 	if err != nil {
 		return toolInternalError("update_contact", err), nil
 	}

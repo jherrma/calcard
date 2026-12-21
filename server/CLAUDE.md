@@ -115,7 +115,11 @@ inside the transaction of every object write (`CreateObject`, `UpdateObject`, `M
 `DeleteObjectByUUID`), so REST, CardDAV, import and MCP are all covered; the collection cascade deletes them;
 the one-shot data migration `backfillContactDates` derives them for old rows. REST `dates` are written back by
 `addressbook.WriteContactDates` (vCard 4.0 ANNIVERSARY, 3.0 Apple X-ABDATE); a REST edit without `dates` keeps
-every date line and an unchanged BDAY byte for byte.
+every date line and an unchanged BDAY byte for byte. MCP has the same `dates`: every contact output
+(`get_contacts`, `search_contacts`, `contacts://{id}`, the `create_`/`update_contact` answers) carries them in
+the REST shape, and `create_contact`/`update_contact` take them through the same use cases (absent or null =
+untouched, an array = the whole set, `contactuc.ErrInvalidInput` answered with its bare REST message), after
+the usual read/write checks.
 
 **The birthday calendar.** `Calendar.Generated` marks it; `calendar.EffectivePermission` caps it at read like a
 subscription (REST, CalDAV, MCP), but it is not `Subscribed`, so #169 alarms fire. Delete (REST, MCP, CalDAV
@@ -134,7 +138,9 @@ and the books shared with them whose share has `hide_birthdays = false`. A conta
 
 **Upcoming dates.** `usecase/contactdate` serves `GET /contact-dates/upcoming` (every label, default 30 days) and
 MCP `list_upcoming_birthdays` (birthdays only, `days` 1..366 default 183, a fixed day count rather than six calendar months, `limit` 1..500 default 50,
-`address_book_id` one readable book or the "No address book with id … is readable by you." error). Today is the
+`address_book_id` one readable book or the "No address book with id … is readable by you." error;
+`include_other_dates: true` lists every label instead, answered as `dates` in the widget's item shape rather
+than `birthdays`). Today is the
 date in the user's `timezone`; the reader toggle does not apply (it is about the calendar and its feed).
 `AlarmSource` adds the reminders of the non-birthday dates to `/alarms/upcoming` (`object_type: "contact_date"`;
 uid `contact-date|<contact uuid>|<label>|<date>|<n>`, `n` the ordinal among the contact's dates with that label

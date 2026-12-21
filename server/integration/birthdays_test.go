@@ -608,3 +608,94 @@ func TestMCPSearchContactsInOneBook(t *testing.T) {
 	assert.True(t, isErr)
 	assert.Equal(t, "No address book with id "+foreign+" is readable by you.", out["message"])
 }
+
+// TestMCPContactDates (#254): the MCP contact tools read and write the
+// contact's dates with the REST semantics, against the same rows REST
+// serves, and list_upcoming_birthdays lists the other dates on request.
+func TestMCPContactDates(t *testing.T) {
+	const pw = "BirthdayPass!123"
+	token := registerAndLogin(t, "mcp-dates-owner@example.test", pw, "Dates Owner")
+	readerEmail := "mcp-dates-reader@example.test"
+	reader := registerAndLogin(t, readerEmail, pw, "Dates Reader")
+	_, abUUID := createAddressBook(t, token, "MCP Dates")
+	shareAddressBook(t, token, abUUID, readerEmail, "read")
+	mcp := mcpToken(t, token, "dates-owner")
+	readerMCP := mcpToken(t, reader, "dates-reader")
+
+	soon := time.Now().UTC().AddDate(0, 0, 3)
+	ann := fmt.Sprintf("2010-%02d-%02d", soon.Month(), soon.Day())
+	// A birthday far outside the ten days asked for below.
+	far := time.Now().UTC().AddDate(0, 0, 180)
+	bday := fmt.Sprintf("--%02d-%02d", far.Month(), far.Day())
+
+	created, isErr := mcpTool(t, mcp, "create_contact", map[string]any{
+		"address_book_id": abUUID, "first_name": "Dora", "last_name": "Dates",
+		"dates": []map[string]any{
+			{"label": "Birthday", "date": bday},
+			{"label": "Wedding anniversary", "date": ann, "reminder": "day_before_0900"},
+		},
+	})
+	require.False(t, isErr, "%v", created)
+	id := created["contact"].(map[string]any)["id"].(string)
+
+	// REST reads back exactly what MCP wrote, and MCP shows the REST shape.
+	type restDate struct {
+		Label    string  `json:"label"`
+		Date     string  `json:"date"`
+		Yearly   bool    `json:"yearly"`
+		Reminder *string `json:"reminder"`
+	}
+	var rest struct {
+		Birthday string     `json:"birthday"`
+		Dates    []restDate `json:"dates"`
+	}
+	require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/addressbooks/"+abUUID+"/contacts/"+id, token, nil, &rest))
+	require.Len(t, rest.Dates, 2)
+	assert.Equal(t, "Birthday", rest.Dates[0].Label)
+	assert.Equal(t, bday, rest.Dates[0].Date)
+	assert.Equal(t, "Wedding anniversary", rest.Dates[1].Label)
+	assert.Equal(t, ann, rest.Dates[1].Date)
+	require.NotNil(t, rest.Dates[1].Reminder)
+	assert.Equal(t, "day_before_0900", *rest.Dates[1].Reminder)
+
+	listed, isErr := mcpTool(t, readerMCP, "get_contacts", map[string]any{"address_book_id": abUUID})
+	require.False(t, isErr, "%v", listed)
+	mcpDates := listed["contacts"].([]any)[0].(map[string]any)["dates"].([]any)
+	require.Len(t, mcpDates, 2)
+	assert.Equal(t, map[string]any{"label": "Wedding anniversary", "date": ann, "yearly": true, "reminder": "day_before_0900"}, mcpDates[1])
+
+	// The reader sees the other dates on request; birthdays only by default.
+	out, isErr := mcpTool(t, readerMCP, "list_upcoming_birthdays", map[string]any{"days": 10, "include_other_dates": true})
+	require.False(t, isErr, "%v", out)
+	require.EqualValues(t, 1, out["count"])
+	d := out["dates"].([]any)[0].(map[string]any)
+	assert.Equal(t, "Wedding anniversary", d["label"])
+	assert.Equal(t, false, d["is_birthday"])
+	assert.EqualValues(t, soon.Year()-2010, d["years"])
+	assert.EqualValues(t, 3, d["days_until"])
+	out, isErr = mcpTool(t, readerMCP, "list_upcoming_birthdays", map[string]any{"days": 10})
+	require.False(t, isErr, "%v", out)
+	assert.EqualValues(t, 0, out["count"])
+	assert.Nil(t, out["dates"])
+
+	// The reader cannot change them; the owner replaces the set, and an
+	// invalid list is refused with the REST text.
+	out, isErr = mcpTool(t, readerMCP, "update_contact", map[string]any{"contact_id": id, "dates": []any{}})
+	assert.True(t, isErr)
+	assert.Equal(t, "You have read-only access to the address book holding that contact.", out["message"])
+	out, isErr = mcpTool(t, mcp, "update_contact", map[string]any{"contact_id": id,
+		"dates": []map[string]any{{"label": "X", "date": "2023-02-29"}}})
+	assert.True(t, isErr)
+	assert.Equal(t, "dates[0]: date must be YYYY-MM-DD or --MM-DD", out["message"])
+	out, isErr = mcpTool(t, mcp, "update_contact", map[string]any{"contact_id": id, "notes": "untouched dates"})
+	require.False(t, isErr, "%v", out)
+	assert.Len(t, out["contact"].(map[string]any)["dates"], 2)
+	out, isErr = mcpTool(t, mcp, "update_contact", map[string]any{"contact_id": id,
+		"dates": []map[string]any{{"label": "Anniversary", "date": "2001-01-01", "yearly": false}}})
+	require.False(t, isErr, "%v", out)
+	rest.Birthday, rest.Dates = "", nil
+	require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/addressbooks/"+abUUID+"/contacts/"+id, token, nil, &rest))
+	assert.Empty(t, rest.Birthday, "the list without a Birthday removes it")
+	require.Len(t, rest.Dates, 1)
+	assert.Equal(t, restDate{Label: "Anniversary", Date: "2001-01-01", Yearly: false}, rest.Dates[0])
+}
