@@ -14,7 +14,8 @@ type MountOptions = Parameters<typeof mount>[1] & {};
 /**
  * Mounts a page or form with PrimeVue and its services installed, attached to
  * the document (PrimeVue overlays and focus need it). NuxtLink renders its
- * slot. Pass extra plugins (a testing pinia) and stubs as usual.
+ * slot, and teleports render in place, so a Dialog's form is inside the
+ * wrapper. Pass extra plugins (a testing pinia) and stubs as usual.
  */
 export function mountForm<C>(component: C, options: MountOptions = {}): VueWrapper {
   const global = options.global ?? {};
@@ -24,9 +25,17 @@ export function mountForm<C>(component: C, options: MountOptions = {}): VueWrapp
     global: {
       ...global,
       plugins: [PrimeVue, ToastService, ConfirmationService, ...(global.plugins ?? [])],
-      stubs: { NuxtLink: { template: '<a><slot /></a>' }, ...(global.stubs ?? {}) },
+      stubs: { NuxtLink: { template: '<a><slot /></a>' }, teleport: true, ...(global.stubs ?? {}) },
     },
   }) as VueWrapper;
+}
+
+/** Clicks the button whose visible text is `label` (e.g. the one that opens a dialog). */
+export async function clickButton(wrapper: VueWrapper, label: string) {
+  const button = wrapper.findAll('button').find((b) => b.text().trim() === label);
+  if (!button) throw new Error(`no button "${label}"`);
+  await button.trigger('click');
+  await flushPromises();
 }
 
 /**

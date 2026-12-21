@@ -4,6 +4,8 @@ import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import McpSettingsPage from './mcp.vue';
+import { flushPromises } from '@vue/test-utils';
+import { clickButton, clickSubmit, field, mountForm, typeInto } from '~/test/support/forms';
 import type { MCPToken, MCPTokenCreateResponse } from '~/types/settings';
 
 // SCOPE: the parts of story 104's settings page that are load-bearing and would
@@ -12,7 +14,10 @@ import type { MCPToken, MCPTokenCreateResponse } from '~/types/settings';
 // fail with no clue why), and revocation. Each test names the revert it catches.
 
 const { confirmRequire } = vi.hoisted(() => ({ confirmRequire: vi.fn() }));
-vi.mock('primevue/useconfirm', () => ({
+vi.mock('primevue/useconfirm', async (importOriginal) => ({
+  // The rest of the module (PrimeVueConfirmSymbol) stays real: the DOM test
+  // installs PrimeVue's ConfirmationService, which imports it.
+  ...(await importOriginal<typeof import('primevue/useconfirm')>()),
   useConfirm: () => ({ require: confirmRequire }),
 }));
 
@@ -242,5 +247,32 @@ describe('revocation', () => {
     // Removing it optimistically would tell the user a still-live token is gone.
     expect(vm.tokens).toHaveLength(1);
     expect(toastSpies.error).toHaveBeenCalledWith('Failed to revoke MCP token');
+  });
+});
+
+// Through the rendered template (#277, finding 2): the tests above set
+// createForm and call handleCreate themselves.
+describe('MCP token create form (DOM)', () => {
+  it('creates a token with the typed name and expiry', async () => {
+    apiMock.mockReset();
+    apiMock.mockImplementation((_url: string, opts?: { method?: string }) =>
+      Promise.resolve(opts?.method === 'POST'
+        ? { ...token({ name: 'Laptop' }), token: 'mcp_the-one-time-secret' }
+        : { tokens: [] }));
+    const wrapper = mountForm(McpSettingsPage);
+    await flushPromises();
+    await clickButton(wrapper, 'Create Token');
+    await typeInto(wrapper, 'mcp-name', ' Laptop ');
+    await typeInto(wrapper, 'mcp-expiry', '2030-01-15');
+    await field(wrapper, 'mcp-expiry').trigger('blur');
+
+    await clickSubmit(wrapper);
+
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/mcp-tokens', {
+      method: 'POST',
+      body: { name: 'Laptop', expires_at: new Date(2030, 0, 15).toISOString() },
+    });
+    expect(wrapper.html()).toContain('MCP Token Created');
+    wrapper.unmount();
   });
 });

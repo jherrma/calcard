@@ -4,6 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import CalendarSettingsPage from './calendar.vue';
+import { clickSubmit, field, mountForm } from '~/test/support/forms';
 import {
   usePreferencesStore,
   DEFAULT_PREFERENCES,
@@ -247,5 +248,37 @@ describe('reminder refresh on a time-zone change (#169)', () => {
     vm.form.timezone = 'America/New_York';
     await vm.handleSave();
     expect(refreshMock).not.toHaveBeenCalled();
+  });
+});
+
+// Through the rendered template (#277, finding 2): the tests above set the
+// form state and call handleSave themselves.
+describe('Settings → Calendar form (DOM)', () => {
+  it('saves what is switched and picked on the page', async () => {
+    apiMock.mockImplementation((_url: string, opts?: { method?: string; body?: { preferences: Record<string, string> } }) =>
+      Promise.resolve(opts?.method === 'PATCH' ? serverPrefs(opts.body?.preferences) : serverPrefs()));
+    const wrapper = mountForm(CalendarSettingsPage, { global: { plugins: [createTestingPinia({ stubActions: false })] } });
+    await flushPromises();
+
+    await field(wrapper, 'pref-all-day').setValue(true);
+    const pick = async (label: string) => {
+      const option = wrapper.findAll('button').find((b) => b.text() === label);
+      expect(option, `option ${label}`).toBeDefined();
+      await option!.trigger('click');
+    };
+    await pick('12-hour (1:00 PM)');
+    await pick('Monday');
+
+    await clickSubmit(wrapper);
+
+    const patch = apiMock.mock.calls.find(([, opts]) => opts?.method === 'PATCH');
+    expect(patch, 'Save sends the preferences').toBeDefined();
+    expect(patch![1].body.preferences).toEqual({
+      [PREF_DEFAULT_EVENT_DURATION]: DEFAULT_PREFERENCES[PREF_DEFAULT_EVENT_DURATION],
+      [PREF_DEFAULT_ALL_DAY]: 'true',
+      [PREF_TIME_FORMAT]: '12h',
+      [PREF_FIRST_DAY_OF_WEEK]: '1',
+    });
+    wrapper.unmount();
   });
 });

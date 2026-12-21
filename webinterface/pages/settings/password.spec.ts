@@ -4,6 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import PasswordPage from './password.vue';
+import { clickSubmit, field, mountForm, typeInto } from '~/test/support/forms';
 
 // SCOPE: the NEW password applies the server's full policy
 // (utils/passwordPolicy.ts) before the request; the CURRENT password must not —
@@ -75,5 +76,41 @@ describe('change-password page', () => {
     expect(options.body).toEqual({ current_password: legacy, new_password: 'Übermut2024!' });
     expect(authStoreMock.accessToken).toBe('new-token');
     expect(vm.error).toBe('');
+  });
+});
+
+// Through the rendered template (#277, finding 2): the tests above set the
+// form state and call the handler themselves, so they passed with the
+// template's @submit.prevent or v-model removed.
+describe('change-password form (DOM)', () => {
+  it('sends the typed passwords and keeps the new token', async () => {
+    const wrapper = mountForm(PasswordPage);
+    await flushPromises();
+    await typeInto(wrapper, 'current_password', 'OldPass123!');
+    await typeInto(wrapper, 'new_password', 'Übermut2024!');
+    await typeInto(wrapper, 'confirm_password', 'Übermut2024!');
+
+    await clickSubmit(wrapper);
+
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/users/me/password', {
+      method: 'PUT',
+      body: { current_password: 'OldPass123!', new_password: 'Übermut2024!' },
+    });
+    expect(authStoreMock.accessToken).toBe('new-token');
+    expect((field(wrapper, 'new_password').element as HTMLInputElement).value, 'the form is cleared').toBe('');
+    wrapper.unmount();
+  });
+
+  it('sends nothing when the confirmation differs', async () => {
+    const wrapper = mountForm(PasswordPage);
+    await flushPromises();
+    await typeInto(wrapper, 'current_password', 'OldPass123!');
+    await typeInto(wrapper, 'new_password', 'Übermut2024!');
+    await typeInto(wrapper, 'confirm_password', 'Übermut2024?');
+
+    await clickSubmit(wrapper);
+
+    expect(apiMock).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 });
