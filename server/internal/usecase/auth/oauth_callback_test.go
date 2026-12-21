@@ -160,10 +160,15 @@ func (m *mockTokenProvider) ValidateAccessToken(tokenStr string) (*user.AccessTo
 
 func TestOAuthCallbackUseCase_Execute_LoginExistingUser(t *testing.T) {
 	providerManager := new(mockOAuthProviderManager)
+	verifyMock(t, providerManager)
 	userRepo := new(mockUserRepo)
+	verifyMock(t, userRepo)
 	oauthRepo := new(mockOAuthRepo)
+	verifyMock(t, oauthRepo)
 	refreshTokenRepo := new(mockRefreshTokenRepo)
+	verifyMock(t, refreshTokenRepo)
 	tokenProvider := new(mockTokenProvider)
+	verifyMock(t, tokenProvider)
 	cfg := &config.Config{JWT: config.JWTConfig{RefreshExpiry: time.Hour}}
 
 	uc := NewOAuthCallbackUseCase(providerManager, userRepo, oauthRepo, refreshTokenRepo, tokenProvider, cfg)
@@ -175,6 +180,7 @@ func TestOAuthCallbackUseCase_Execute_LoginExistingUser(t *testing.T) {
 	ip := "127.0.0.1"
 
 	provider := new(mockOAuthProvider)
+	verifyMock(t, provider)
 	token := &oauth2.Token{AccessToken: "access_token"}
 	userInfo := &authadapter.UserInfo{Subject: "sub123", Email: "test@example.com"}
 	existingUser := &user.User{ID: 1, UUID: "uuid1", Email: userInfo.Email, IsActive: true}
@@ -197,10 +203,15 @@ func TestOAuthCallbackUseCase_Execute_LoginExistingUser(t *testing.T) {
 
 func TestOAuthCallbackUseCase_Execute_LinkNewUser(t *testing.T) {
 	providerManager := new(mockOAuthProviderManager)
+	verifyMock(t, providerManager)
 	userRepo := new(mockUserRepo)
+	verifyMock(t, userRepo)
 	oauthRepo := new(mockOAuthRepo)
+	verifyMock(t, oauthRepo)
 	refreshTokenRepo := new(mockRefreshTokenRepo)
+	verifyMock(t, refreshTokenRepo)
 	tokenProvider := new(mockTokenProvider)
+	verifyMock(t, tokenProvider)
 	cfg := &config.Config{JWT: config.JWTConfig{RefreshExpiry: time.Hour}}
 
 	uc := NewOAuthCallbackUseCase(providerManager, userRepo, oauthRepo, refreshTokenRepo, tokenProvider, cfg)
@@ -212,6 +223,7 @@ func TestOAuthCallbackUseCase_Execute_LinkNewUser(t *testing.T) {
 	ip := "127.0.0.1"
 
 	provider := new(mockOAuthProvider)
+	verifyMock(t, provider)
 	token := &oauth2.Token{AccessToken: "access_token"}
 	userInfo := &authadapter.UserInfo{Subject: "sub123", Email: "new@example.com", Name: "New User", EmailVerified: true}
 
@@ -242,10 +254,15 @@ func TestOAuthCallbackUseCase_Execute_LinkNewUser(t *testing.T) {
 
 func TestOAuthCallbackUseCase_Execute_CreateRequiresVerifiedEmail(t *testing.T) {
 	providerManager := new(mockOAuthProviderManager)
+	verifyMock(t, providerManager)
 	userRepo := new(mockUserRepo)
+	verifyMock(t, userRepo)
 	oauthRepo := new(mockOAuthRepo)
+	verifyMock(t, oauthRepo)
 	refreshTokenRepo := new(mockRefreshTokenRepo)
+	verifyMock(t, refreshTokenRepo)
 	tokenProvider := new(mockTokenProvider)
+	verifyMock(t, tokenProvider)
 	cfg := &config.Config{JWT: config.JWTConfig{RefreshExpiry: time.Hour}}
 
 	uc := NewOAuthCallbackUseCase(providerManager, userRepo, oauthRepo, refreshTokenRepo, tokenProvider, cfg)
@@ -255,6 +272,7 @@ func TestOAuthCallbackUseCase_Execute_CreateRequiresVerifiedEmail(t *testing.T) 
 	code := "auth_code"
 
 	provider := new(mockOAuthProvider)
+	verifyMock(t, provider)
 	token := &oauth2.Token{AccessToken: "access_token"}
 	// No existing OAuth link and no matching local account, so this would
 	// auto-provision. The provider asserts an email but does NOT mark it
@@ -278,10 +296,15 @@ func TestOAuthCallbackUseCase_Execute_CreateRequiresVerifiedEmail(t *testing.T) 
 
 func TestOAuthCallbackUseCase_Execute_LinkByEmailRequiresVerified(t *testing.T) {
 	providerManager := new(mockOAuthProviderManager)
+	verifyMock(t, providerManager)
 	userRepo := new(mockUserRepo)
+	verifyMock(t, userRepo)
 	oauthRepo := new(mockOAuthRepo)
+	verifyMock(t, oauthRepo)
 	refreshTokenRepo := new(mockRefreshTokenRepo)
+	verifyMock(t, refreshTokenRepo)
 	tokenProvider := new(mockTokenProvider)
+	verifyMock(t, tokenProvider)
 	cfg := &config.Config{JWT: config.JWTConfig{RefreshExpiry: time.Hour}}
 
 	uc := NewOAuthCallbackUseCase(providerManager, userRepo, oauthRepo, refreshTokenRepo, tokenProvider, cfg)
@@ -291,6 +314,7 @@ func TestOAuthCallbackUseCase_Execute_LinkByEmailRequiresVerified(t *testing.T) 
 	code := "auth_code"
 
 	provider := new(mockOAuthProvider)
+	verifyMock(t, provider)
 	token := &oauth2.Token{AccessToken: "access_token"}
 	// Provider asserts the email but does NOT mark it verified.
 	userInfo := &authadapter.UserInfo{Subject: "attacker-sub", Email: "victim@example.com", EmailVerified: false}
@@ -312,10 +336,15 @@ func TestOAuthCallbackUseCase_Execute_LinkByEmailRequiresVerified(t *testing.T) 
 
 func TestOAuthCallbackUseCase_Execute_LinkByEmailVerifiedSucceeds(t *testing.T) {
 	providerManager := new(mockOAuthProviderManager)
+	verifyMock(t, providerManager)
 	userRepo := new(mockUserRepo)
+	verifyMock(t, userRepo)
 	oauthRepo := new(mockOAuthRepo)
+	verifyMock(t, oauthRepo)
 	refreshTokenRepo := new(mockRefreshTokenRepo)
+	verifyMock(t, refreshTokenRepo)
 	tokenProvider := new(mockTokenProvider)
+	verifyMock(t, tokenProvider)
 	cfg := &config.Config{JWT: config.JWTConfig{RefreshExpiry: time.Hour}}
 
 	uc := NewOAuthCallbackUseCase(providerManager, userRepo, oauthRepo, refreshTokenRepo, tokenProvider, cfg)
@@ -325,6 +354,7 @@ func TestOAuthCallbackUseCase_Execute_LinkByEmailVerifiedSucceeds(t *testing.T) 
 	code := "auth_code"
 
 	provider := new(mockOAuthProvider)
+	verifyMock(t, provider)
 	token := &oauth2.Token{AccessToken: "access_token"}
 	userInfo := &authadapter.UserInfo{Subject: "sub123", Email: "owner@example.com", EmailVerified: true}
 	existingUser := &user.User{ID: 7, UUID: "owner-uuid", Email: userInfo.Email, IsActive: true, EmailVerified: true}
@@ -355,10 +385,15 @@ func TestOAuthCallbackUseCase_Execute_LinkByEmailVerifiedSucceeds(t *testing.T) 
 // minted, and no second account is provisioned for the address either.
 func TestOAuthCallbackUseCase_Execute_LinkByEmailRefusedForUnconfirmedLocalAccount(t *testing.T) {
 	providerManager := new(mockOAuthProviderManager)
+	verifyMock(t, providerManager)
 	userRepo := new(mockUserRepo)
+	verifyMock(t, userRepo)
 	oauthRepo := new(mockOAuthRepo)
+	verifyMock(t, oauthRepo)
 	refreshTokenRepo := new(mockRefreshTokenRepo)
+	verifyMock(t, refreshTokenRepo)
 	tokenProvider := new(mockTokenProvider)
+	verifyMock(t, tokenProvider)
 	cfg := &config.Config{JWT: config.JWTConfig{RefreshExpiry: time.Hour}}
 
 	uc := NewOAuthCallbackUseCase(providerManager, userRepo, oauthRepo, refreshTokenRepo, tokenProvider, cfg)
@@ -368,6 +403,7 @@ func TestOAuthCallbackUseCase_Execute_LinkByEmailRefusedForUnconfirmedLocalAccou
 	code := "auth_code"
 
 	provider := new(mockOAuthProvider)
+	verifyMock(t, provider)
 	token := &oauth2.Token{AccessToken: "access_token"}
 	userInfo := &authadapter.UserInfo{Subject: "owner-sub", Email: "owner@example.com", EmailVerified: true}
 	squatted := &user.User{ID: 7, UUID: "squatter-uuid", Email: userInfo.Email, IsActive: true, EmailVerified: false}
@@ -391,10 +427,15 @@ func TestOAuthCallbackUseCase_Execute_LinkByEmailRefusedForUnconfirmedLocalAccou
 
 func TestOAuthCallbackUseCase_Execute_LinkLoggedInUser(t *testing.T) {
 	providerManager := new(mockOAuthProviderManager)
+	verifyMock(t, providerManager)
 	userRepo := new(mockUserRepo)
+	verifyMock(t, userRepo)
 	oauthRepo := new(mockOAuthRepo)
+	verifyMock(t, oauthRepo)
 	refreshTokenRepo := new(mockRefreshTokenRepo)
+	verifyMock(t, refreshTokenRepo)
 	tokenProvider := new(mockTokenProvider)
+	verifyMock(t, tokenProvider)
 	cfg := &config.Config{JWT: config.JWTConfig{RefreshExpiry: time.Hour}}
 
 	uc := NewOAuthCallbackUseCase(providerManager, userRepo, oauthRepo, refreshTokenRepo, tokenProvider, cfg)
@@ -407,6 +448,7 @@ func TestOAuthCallbackUseCase_Execute_LinkLoggedInUser(t *testing.T) {
 	currentUser := &user.User{ID: 99, UUID: "currUUID", Email: "curr@example.com"}
 
 	provider := new(mockOAuthProvider)
+	verifyMock(t, provider)
 	token := &oauth2.Token{AccessToken: "access_token"}
 	userInfo := &authadapter.UserInfo{Subject: "sub123", Email: "new@example.com"}
 
@@ -430,10 +472,15 @@ func TestOAuthCallbackUseCase_Execute_LinkLoggedInUser(t *testing.T) {
 
 func TestOAuthCallbackUseCase_Execute_LinkAlreadyLinkedError(t *testing.T) {
 	providerManager := new(mockOAuthProviderManager)
+	verifyMock(t, providerManager)
 	userRepo := new(mockUserRepo)
+	verifyMock(t, userRepo)
 	oauthRepo := new(mockOAuthRepo)
+	verifyMock(t, oauthRepo)
 	refreshTokenRepo := new(mockRefreshTokenRepo)
+	verifyMock(t, refreshTokenRepo)
 	tokenProvider := new(mockTokenProvider)
+	verifyMock(t, tokenProvider)
 	cfg := &config.Config{JWT: config.JWTConfig{RefreshExpiry: time.Hour}}
 
 	uc := NewOAuthCallbackUseCase(providerManager, userRepo, oauthRepo, refreshTokenRepo, tokenProvider, cfg)
@@ -444,6 +491,7 @@ func TestOAuthCallbackUseCase_Execute_LinkAlreadyLinkedError(t *testing.T) {
 	currentUser := &user.User{ID: 99}
 
 	provider := new(mockOAuthProvider)
+	verifyMock(t, provider)
 	token := &oauth2.Token{AccessToken: "access_token"}
 	userInfo := &authadapter.UserInfo{Subject: "sub123", Email: "test@example.com"}
 	otherUser := &user.User{ID: 100}
@@ -461,10 +509,15 @@ func TestOAuthCallbackUseCase_Execute_LinkAlreadyLinkedError(t *testing.T) {
 
 func TestOAuthCallbackUseCase_Execute_LinkAlreadyLinkedSuccess(t *testing.T) {
 	providerManager := new(mockOAuthProviderManager)
+	verifyMock(t, providerManager)
 	userRepo := new(mockUserRepo)
+	verifyMock(t, userRepo)
 	oauthRepo := new(mockOAuthRepo)
+	verifyMock(t, oauthRepo)
 	refreshTokenRepo := new(mockRefreshTokenRepo)
+	verifyMock(t, refreshTokenRepo)
 	tokenProvider := new(mockTokenProvider)
+	verifyMock(t, tokenProvider)
 	cfg := &config.Config{JWT: config.JWTConfig{RefreshExpiry: time.Hour}}
 
 	uc := NewOAuthCallbackUseCase(providerManager, userRepo, oauthRepo, refreshTokenRepo, tokenProvider, cfg)
@@ -475,6 +528,7 @@ func TestOAuthCallbackUseCase_Execute_LinkAlreadyLinkedSuccess(t *testing.T) {
 	currentUser := &user.User{ID: 99}
 
 	provider := new(mockOAuthProvider)
+	verifyMock(t, provider)
 	token := &oauth2.Token{AccessToken: "new_access_token", RefreshToken: "new_refresh_token", Expiry: time.Now().Add(time.Hour)}
 	userInfo := &authadapter.UserInfo{Subject: "sub123", Email: "test@example.com"}
 	existingUser := &user.User{ID: 99} // Same ID as currentUser
@@ -501,10 +555,15 @@ func TestOAuthCallbackUseCase_Execute_LinkAlreadyLinkedSuccess(t *testing.T) {
 // a second connection row.
 func TestOAuthCallbackUseCase_Execute_LinkSecondAccountRejected(t *testing.T) {
 	providerManager := new(mockOAuthProviderManager)
+	verifyMock(t, providerManager)
 	userRepo := new(mockUserRepo)
+	verifyMock(t, userRepo)
 	oauthRepo := new(mockOAuthRepo)
+	verifyMock(t, oauthRepo)
 	refreshTokenRepo := new(mockRefreshTokenRepo)
+	verifyMock(t, refreshTokenRepo)
 	tokenProvider := new(mockTokenProvider)
+	verifyMock(t, tokenProvider)
 	cfg := &config.Config{JWT: config.JWTConfig{RefreshExpiry: time.Hour}}
 
 	uc := NewOAuthCallbackUseCase(providerManager, userRepo, oauthRepo, refreshTokenRepo, tokenProvider, cfg)
@@ -515,6 +574,7 @@ func TestOAuthCallbackUseCase_Execute_LinkSecondAccountRejected(t *testing.T) {
 	currentUser := &user.User{ID: 99}
 
 	provider := new(mockOAuthProvider)
+	verifyMock(t, provider)
 	token := &oauth2.Token{AccessToken: "access_token"}
 	// A brand-new provider identity (subject) not linked to anyone yet.
 	userInfo := &authadapter.UserInfo{Subject: "second-sub", Email: "second@example.com"}
@@ -543,10 +603,15 @@ func TestOAuthCallbackUseCase_Execute_LinkSecondAccountRejected(t *testing.T) {
 // never tripped with an opaque DB error.
 func TestOAuthCallbackUseCase_Execute_LoginSecondAccountRejected(t *testing.T) {
 	providerManager := new(mockOAuthProviderManager)
+	verifyMock(t, providerManager)
 	userRepo := new(mockUserRepo)
+	verifyMock(t, userRepo)
 	oauthRepo := new(mockOAuthRepo)
+	verifyMock(t, oauthRepo)
 	refreshTokenRepo := new(mockRefreshTokenRepo)
+	verifyMock(t, refreshTokenRepo)
 	tokenProvider := new(mockTokenProvider)
+	verifyMock(t, tokenProvider)
 	cfg := &config.Config{JWT: config.JWTConfig{RefreshExpiry: time.Hour}}
 
 	uc := NewOAuthCallbackUseCase(providerManager, userRepo, oauthRepo, refreshTokenRepo, tokenProvider, cfg)
@@ -556,6 +621,7 @@ func TestOAuthCallbackUseCase_Execute_LoginSecondAccountRejected(t *testing.T) {
 	code := "auth_code"
 
 	provider := new(mockOAuthProvider)
+	verifyMock(t, provider)
 	token := &oauth2.Token{AccessToken: "access_token"}
 	// A brand-new provider identity (subject) with a verified email matching an
 	// existing local account, so the flow would try to auto-link by email.
@@ -585,10 +651,15 @@ func TestOAuthCallbackUseCase_Execute_LoginSecondAccountRejected(t *testing.T) {
 // and close setup forever.
 func TestOAuthCallbackUseCase_Execute_CreateRefusedUntilSetupWhenTokenConfigured(t *testing.T) {
 	providerManager := new(mockOAuthProviderManager)
+	verifyMock(t, providerManager)
 	userRepo := new(mockUserRepo)
+	verifyMock(t, userRepo)
 	oauthRepo := new(mockOAuthRepo)
+	verifyMock(t, oauthRepo)
 	refreshTokenRepo := new(mockRefreshTokenRepo)
+	verifyMock(t, refreshTokenRepo)
 	tokenProvider := new(mockTokenProvider)
+	verifyMock(t, tokenProvider)
 	cfg := &config.Config{
 		JWT:          config.JWTConfig{RefreshExpiry: time.Hour},
 		Registration: config.RegistrationConfig{SetupToken: "s3cret-setup-token"},
@@ -597,6 +668,7 @@ func TestOAuthCallbackUseCase_Execute_CreateRefusedUntilSetupWhenTokenConfigured
 
 	ctx := context.Background()
 	provider := new(mockOAuthProvider)
+	verifyMock(t, provider)
 	userInfo := &authadapter.UserInfo{Subject: "sub-1", Email: "new@example.com", Name: "New", EmailVerified: true}
 	providerManager.On("GetProvider", "google").Return(provider, nil)
 	provider.On("Exchange", ctx, "code").Return(&oauth2.Token{AccessToken: "t"}, nil)

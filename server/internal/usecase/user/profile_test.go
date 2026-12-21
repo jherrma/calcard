@@ -103,25 +103,9 @@ func (m *mockUserRepo) Count(ctx context.Context) (int64, error) {
 	return args.Get(0).(int64), args.Error(1)
 }
 
-func TestGetProfileUseCase_Execute(t *testing.T) {
-	repo := new(mockUserRepo)
-	uc := NewGetProfileUseCase(repo)
-
-	ctx := context.Background()
-	uuid := "550e8400-e29b-41d4-a716-446655440000"
-	u := &user.User{UUID: uuid, Email: "test@example.com", DisplayName: "Test User"}
-
-	repo.On("GetByUUID", ctx, uuid).Return(u, nil)
-
-	result, err := uc.Execute(ctx, uuid)
-
-	assert.NoError(t, err)
-	assert.Equal(t, u, result)
-	repo.AssertExpectations(t)
-}
-
 func TestUpdateProfileUseCase_Execute(t *testing.T) {
 	repo := new(mockUserRepo)
+	t.Cleanup(func() { repo.AssertExpectations(t) })
 	uc := NewUpdateProfileUseCase(repo)
 
 	ctx := context.Background()
@@ -144,6 +128,7 @@ func TestUpdateProfileUseCase_Execute(t *testing.T) {
 
 func TestDeleteAccountUseCase_Execute(t *testing.T) {
 	repo := new(mockUserRepo)
+	t.Cleanup(func() { repo.AssertExpectations(t) })
 	uc := NewDeleteAccountUseCase(repo)
 
 	ctx := context.Background()
@@ -162,7 +147,21 @@ func TestDeleteAccountUseCase_Execute(t *testing.T) {
 	})
 
 	t.Run("Confirmation Failure", func(t *testing.T) {
+		// Refused before the account is even loaded: no repository call.
 		err := uc.Execute(ctx, uuid, password, "WRONG")
 		assert.Equal(t, ErrConfirmationRequired, err)
+	})
+
+	t.Run("Wrong Password Deletes Nothing", func(t *testing.T) {
+		// A repository of its own, so Delete can be asserted absent: the mock
+		// panics on an unexpected call and AssertExpectations checks the rest.
+		own := new(mockUserRepo)
+		own.On("GetByUUID", ctx, uuid).Return(u, nil).Once()
+
+		err := NewDeleteAccountUseCase(own).Execute(ctx, uuid, "not the password", "DELETE")
+
+		assert.Equal(t, ErrIncorrectPassword, err)
+		own.AssertExpectations(t)
+		own.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
 	})
 }

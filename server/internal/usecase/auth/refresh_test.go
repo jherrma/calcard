@@ -34,7 +34,9 @@ func activeUser() user.User {
 
 func TestRefresh_StorageFailureIsNotInvalidToken(t *testing.T) {
 	repo := new(mockRefreshTokenRepo)
+	verifyMock(t, repo)
 	jwt := new(mockTokenProvider)
+	verifyMock(t, jwt)
 	uc := newTestRefreshUC(repo, jwt)
 	ctx := context.Background()
 	storageErr := errors.New("database unavailable")
@@ -54,7 +56,9 @@ func TestRefresh_StorageFailureIsNotInvalidToken(t *testing.T) {
 // replay lands on the revoked branch.
 func TestRefresh_RotatesAndOldTokenStopsWorking(t *testing.T) {
 	repo := new(mockRefreshTokenRepo)
+	verifyMock(t, repo)
 	jwt := new(mockTokenProvider)
+	verifyMock(t, jwt)
 	uc := newTestRefreshUC(repo, jwt)
 	ctx := context.Background()
 
@@ -114,6 +118,7 @@ func TestRefresh_RotatesAndOldTokenStopsWorking(t *testing.T) {
 		User:           activeUser(),
 	}
 	repo2 := new(mockRefreshTokenRepo)
+	verifyMock(t, repo2)
 	uc2 := newTestRefreshUC(repo2, jwt)
 	repo2.On("GetByHash", ctx, "old-refresh").Return(revoked, nil)
 
@@ -127,7 +132,9 @@ func TestRefresh_RotatesAndOldTokenStopsWorking(t *testing.T) {
 // outside the grace window revokes the entire family.
 func TestRefresh_ReuseDetectionRevokesFamily(t *testing.T) {
 	repo := new(mockRefreshTokenRepo)
+	verifyMock(t, repo)
 	jwt := new(mockTokenProvider)
+	verifyMock(t, jwt)
 	// Capture the security log so we can assert the reuse event is emitted.
 	var buf bytes.Buffer
 	logger := logging.NewSecurityLogger(slog.New(slog.NewTextHandler(&buf, nil)))
@@ -168,6 +175,7 @@ func TestRefresh_ReuseDetectionRevokesFamily(t *testing.T) {
 // afterwards (mirrors the integration/DB behavior without a DB).
 func TestRefresh_ReuseDetection_SiblingRevoked(t *testing.T) {
 	jwt := new(mockTokenProvider)
+	verifyMock(t, jwt)
 	jwt.On("HashToken", "reused").Return("reused")
 	ctx := context.Background()
 
@@ -185,6 +193,7 @@ func TestRefresh_ReuseDetection_SiblingRevoked(t *testing.T) {
 	family := map[string]*user.RefreshToken{"reused": reused, "sibling": sibling}
 
 	repo := new(mockRefreshTokenRepo)
+	verifyMock(t, repo)
 	repo.On("GetByHash", ctx, "reused").Return(reused, nil)
 	repo.On("RevokeFamily", ctx, "fam-42").
 		Run(func(args mock.Arguments) {
@@ -209,7 +218,9 @@ func TestRefresh_ReuseDetection_SiblingRevoked(t *testing.T) {
 // left intact.
 func TestRefresh_BenignRaceDoesNotRevokeFamily(t *testing.T) {
 	repo := new(mockRefreshTokenRepo)
+	verifyMock(t, repo)
 	jwt := new(mockTokenProvider)
+	verifyMock(t, jwt)
 	uc := newTestRefreshUC(repo, jwt)
 	ctx := context.Background()
 
@@ -242,7 +253,9 @@ func TestRefresh_BenignRaceDoesNotRevokeFamily(t *testing.T) {
 // family revocation.
 func TestRefresh_RotateConflictRejectedWithoutFamilyRevocation(t *testing.T) {
 	repo := new(mockRefreshTokenRepo)
+	verifyMock(t, repo)
 	jwt := new(mockTokenProvider)
+	verifyMock(t, jwt)
 	uc := newTestRefreshUC(repo, jwt)
 	ctx := context.Background()
 
@@ -270,7 +283,9 @@ func TestRefresh_RotateConflictRejectedWithoutFamilyRevocation(t *testing.T) {
 // RevokeFamily("") — that would log out unrelated users.
 func TestRefresh_LegacyRevokedTokenNeverNukesEmptyFamily(t *testing.T) {
 	repo := new(mockRefreshTokenRepo)
+	verifyMock(t, repo)
 	jwt := new(mockTokenProvider)
+	verifyMock(t, jwt)
 	uc := newTestRefreshUC(repo, jwt)
 	ctx := context.Background()
 
@@ -303,7 +318,9 @@ func TestRefresh_LegacyRevokedTokenNeverNukesEmptyFamily(t *testing.T) {
 // TestRefresh_UnknownTokenRejected covers the missing-token path.
 func TestRefresh_UnknownTokenRejected(t *testing.T) {
 	repo := new(mockRefreshTokenRepo)
+	verifyMock(t, repo)
 	jwt := new(mockTokenProvider)
+	verifyMock(t, jwt)
 	uc := newTestRefreshUC(repo, jwt)
 	ctx := context.Background()
 
@@ -318,7 +335,9 @@ func TestRefresh_UnknownTokenRejected(t *testing.T) {
 // TestRefresh_ExpiredTokenRejected covers the expiry path.
 func TestRefresh_ExpiredTokenRejected(t *testing.T) {
 	repo := new(mockRefreshTokenRepo)
+	verifyMock(t, repo)
 	jwt := new(mockTokenProvider)
+	verifyMock(t, jwt)
 	uc := newTestRefreshUC(repo, jwt)
 	ctx := context.Background()
 
@@ -340,7 +359,9 @@ func TestRefresh_ExpiredTokenRejected(t *testing.T) {
 // TestRefresh_InactiveAccountRejected preserves the deactivated-account guard.
 func TestRefresh_InactiveAccountRejected(t *testing.T) {
 	repo := new(mockRefreshTokenRepo)
+	verifyMock(t, repo)
 	jwt := new(mockTokenProvider)
+	verifyMock(t, jwt)
 	uc := newTestRefreshUC(repo, jwt)
 	ctx := context.Background()
 
@@ -359,4 +380,12 @@ func TestRefresh_InactiveAccountRejected(t *testing.T) {
 	assert.Nil(t, res)
 	assert.ErrorIs(t, err, ErrInactiveAccount)
 	repo.AssertNotCalled(t, "Rotate", mock.Anything, mock.Anything, mock.Anything)
+}
+
+// verifyMock fails the test at its end if an expectation set on m was never
+// met (#277, finding 5): without it a .Once() or a Create expectation proves
+// nothing, because the code under test may simply not call it.
+func verifyMock(t *testing.T, m interface{ AssertExpectations(mock.TestingT) bool }) {
+	t.Helper()
+	t.Cleanup(func() { m.AssertExpectations(t) })
 }
