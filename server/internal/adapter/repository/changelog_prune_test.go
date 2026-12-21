@@ -42,8 +42,9 @@ func age(t *testing.T, db *gorm.DB, model interface{}, tokens ...string) {
 }
 
 // TestPruneChangeLog (#268, finding 6): rows older than the cutoff go, up to
-// the newest old row of each calendar, but never the calendar's current-token
-// row; a pruned token is the "not found" a REPORT answers 403
+// but not including the newest old row of each calendar (its token was current
+// until a change younger than the cutoff), and never the calendar's
+// current-token row; a pruned token is the "not found" a REPORT answers 403
 // valid-sync-token, and a surviving token still sees every later change.
 func TestPruneChangeLog(t *testing.T) {
 	db := perfDB(t)
@@ -61,11 +62,19 @@ func TestPruneChangeLog(t *testing.T) {
 
 	n, err := repo.PruneChangeLog(ctx, cutoff)
 	require.NoError(t, err)
-	assert.Equal(t, int64(4+2+3), n)
+	assert.Equal(t, int64(3+2+3), n)
 
-	_, err = repo.GetChangesSinceToken(ctx, busy.ID, busyTokens[1])
+	_, err = repo.GetChangesSinceToken(ctx, busy.ID, busyTokens[2])
 	assert.ErrorIs(t, err, gorm.ErrRecordNotFound, "a pruned token is invalid")
-	changes, err := repo.GetChangesSinceToken(ctx, busy.ID, busyTokens[4])
+	// busyTokens[3] is old, but it was current until busyTokens[4], which is
+	// younger than the cutoff: a client that synced just before that change
+	// still holds a valid token and gets both later changes.
+	changes, err := repo.GetChangesSinceToken(ctx, busy.ID, busyTokens[3])
+	require.NoError(t, err, "the newest old row survives")
+	require.Len(t, changes, 2)
+	assert.Equal(t, busyTokens[4], changes[0].SyncToken)
+	assert.Equal(t, busyTokens[5], changes[1].SyncToken)
+	changes, err = repo.GetChangesSinceToken(ctx, busy.ID, busyTokens[4])
 	require.NoError(t, err)
 	require.Len(t, changes, 1)
 	assert.Equal(t, busyTokens[5], changes[0].SyncToken)
@@ -78,6 +87,8 @@ func TestPruneChangeLog(t *testing.T) {
 
 	_, err = repo.GetChangesSinceToken(ctx, skew.ID, skewTokens[1])
 	assert.ErrorIs(t, err, gorm.ErrRecordNotFound, "a newer row before an older one goes too: what survives is a tail")
+	_, err = repo.GetChangesSinceToken(ctx, skew.ID, skewTokens[2])
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound, "superseded by the current row, itself older than the cutoff")
 	_, err = repo.GetChangesSinceToken(ctx, skew.ID, skewTokens[3])
 	assert.NoError(t, err)
 
@@ -103,10 +114,10 @@ func TestPruneChangeLog(t *testing.T) {
 	age(t, db, &addressbook.SyncChangeLog{}, abTokens[:2]...)
 	n, err = abRepo.PruneChangeLog(ctx, cutoff)
 	require.NoError(t, err)
-	assert.Equal(t, int64(2), n)
+	assert.Equal(t, int64(1), n)
 	_, err = abRepo.GetChangesSinceToken(ctx, ab.ID, abTokens[0])
 	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	abChanges, err := abRepo.GetChangesSinceToken(ctx, ab.ID, abTokens[2])
-	require.NoError(t, err)
-	assert.Len(t, abChanges, 1)
+	abChanges, err := abRepo.GetChangesSinceToken(ctx, ab.ID, abTokens[1])
+	require.NoError(t, err, "the newest old row survives")
+	assert.Len(t, abChanges, 2)
 }

@@ -18,7 +18,7 @@ const (
 )
 
 // Pruner deletes the change-log rows written before a cutoff, except each
-// collection's current-token row. calendar.CalendarRepository and
+// collection's newest such row and its current-token row. calendar.CalendarRepository and
 // addressbook.Repository implement it.
 type Pruner interface {
 	PruneChangeLog(ctx context.Context, before time.Time) (int64, error)

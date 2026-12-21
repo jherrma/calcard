@@ -150,9 +150,11 @@ const (
 
 // SyncConfig controls WebDAV-Sync (RFC 6578) bookkeeping.
 type SyncConfig struct {
-	// ChangeLogRetention is how long a change-log row is kept. A daily job
-	// deletes older rows, except the row of each collection's current sync
-	// token, so a client holding a token older than this gets 403
+	// ChangeLogRetention is how long a sync token stays valid after it was
+	// superseded. A daily job deletes the change-log rows older than this,
+	// except each collection's newest such row (its token was current until a
+	// younger change) and the row of its current sync token, so a client
+	// holding a token superseded longer ago than this gets 403
 	// valid-sync-token and syncs the collection again from scratch. 0 keeps
 	// every row (the job does not run); a negative value falls back to 2160h;
 	// a positive value below 24h is rejected by Validate.

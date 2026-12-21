@@ -224,8 +224,9 @@ type CalendarRepository interface {
 	// two live rows answers the lower id's ETag, as GetCalendarObjectByPath does.
 	GetObjectETags(ctx context.Context, calendarID uint, paths []string) (map[string]string, error)
 	// PruneChangeLog deletes the change-log rows written before `before`, per
-	// calendar every row up to the newest such one, except the row carrying
-	// the calendar's current sync token, and answers how many it deleted
+	// calendar every row before the newest such one (that one stays: its token
+	// was current until a younger change), except the row carrying the
+	// calendar's current sync token, and answers how many it deleted
 	// (#268). A token whose row is gone answers 403 valid-sync-token, so its
 	// client syncs again from scratch; the current token always stays valid.
 	PruneChangeLog(ctx context.Context, before time.Time) (int64, error)

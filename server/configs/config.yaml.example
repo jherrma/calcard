@@ -125,7 +125,8 @@ alarms:
 
 # WebDAV-Sync change log (#268)
 sync:
-  # How long change-log rows are kept (a daily job prunes older ones, never a
-  # collection's current token). A client holding an older token syncs the
-  # collection again from scratch. 0 keeps every row; minimum 24h.
+  # How long a sync token stays valid after the collection changed again (a
+  # daily job prunes older change-log rows, never a collection's newest old
+  # row or its current token). A client holding a token superseded longer ago
+  # syncs the collection again from scratch. 0 keeps every row; minimum 24h.
   change_log_retention: 2160h
