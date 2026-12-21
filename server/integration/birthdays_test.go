@@ -512,3 +512,92 @@ func TestContactDateReminders(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, acknowledge(t, token, alarms[0].Key))
 	assert.Empty(t, find(), "acknowledged")
 }
+
+// TestBirthdaysLeaveWithDeletedAccount (#254): deleting an account takes its
+// shared contacts out of the readers' birthday calendars at once, not at the
+// next daily rebuild.
+func TestBirthdaysLeaveWithDeletedAccount(t *testing.T) {
+	const pw = "BirthdayPass!123"
+	owner := registerAndLogin(t, "bday-gone-owner@example.test", pw, "Gone Owner")
+	readerEmail := "bday-gone-reader@example.test"
+	reader := registerAndLogin(t, readerEmail, pw, "Gone Reader")
+
+	soon := time.Now().UTC().AddDate(0, 0, 2)
+	_, abUUID := createAddressBook(t, owner, "Leaving")
+	createContactJSON(t, owner, abUUID, map[string]any{
+		"formatted_name": "Leaving Larry", "birthday": fmt.Sprintf("1980-%02d-%02d", soon.Month(), soon.Day()),
+	})
+	shareAddressBook(t, owner, abUUID, readerEmail, "read")
+	readerCal := birthdayCalendarOf(t, reader)
+	require.True(t, containsPrefix(birthdaySummaries(t, reader, readerCal.UUID), "Leaving Larry"))
+
+	status, body := restCall(t, http.MethodDelete, "/users/me", owner, map[string]string{
+		"password": pw, "confirmation": "DELETE",
+	})
+	require.Equalf(t, http.StatusNoContent, status, "%s", body)
+	assert.False(t, containsPrefix(birthdaySummaries(t, reader, readerCal.UUID), "Leaving Larry"),
+		"the deleted account's birthdays are gone from the reader's calendar")
+}
+
+// TestContactDateTwinReminders (#254): two dates of one contact with the same
+// label and date are two reminders, each acknowledged on its own.
+func TestContactDateTwinReminders(t *testing.T) {
+	token := registerAndLogin(t, "cdate-twin@example.test", "BirthdayPass!123", "Twins")
+	_, abUUID := createAddressBook(t, token, "Twins")
+	day := time.Now().UTC().AddDate(0, 0, 2)
+	date := fmt.Sprintf("2010-%02d-%02d", day.Month(), day.Day())
+	createContactJSON(t, token, abUUID, map[string]any{
+		"formatted_name": "Twin Dates",
+		"dates": []map[string]any{
+			{"label": "Party", "date": date},
+			{"label": "Party", "date": date},
+		},
+	})
+	find := func() []upcomingAlarm {
+		var out []upcomingAlarm
+		for _, a := range upcomingUntil(t, token).Alarms {
+			if a.ObjectType == "contact_date" {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	alarms := find()
+	require.Len(t, alarms, 2, "both twin dates keep their reminder")
+	assert.NotEqual(t, alarms[0].Key, alarms[1].Key)
+	assert.Equal(t, http.StatusNoContent, acknowledge(t, token, alarms[0].Key))
+	left := find()
+	require.Len(t, left, 1)
+	assert.Equal(t, alarms[1].Key, left[0].Key)
+}
+
+// TestMCPSearchContactsInOneBook (#254): search_contacts with address_book_id
+// searches that book only; a book the caller cannot read is an error.
+func TestMCPSearchContactsInOneBook(t *testing.T) {
+	const pw = "BirthdayPass!123"
+	token := registerAndLogin(t, "mcp-search-book@example.test", pw, "Searcher")
+	other := registerAndLogin(t, "mcp-search-other@example.test", pw, "Other")
+	_, work := createAddressBook(t, token, "Work")
+	_, home := createAddressBook(t, token, "Home")
+	_, foreign := createAddressBook(t, other, "Foreign")
+	createContactJSON(t, token, work, map[string]any{"formatted_name": "Quentin Worker"})
+	createContactJSON(t, token, home, map[string]any{"formatted_name": "Quentin Homebody"})
+
+	mcp := mcpToken(t, token, "search-book")
+	names := func(args map[string]any) []string {
+		out, isErr := mcpTool(t, mcp, "search_contacts", args)
+		require.False(t, isErr, "%v", out)
+		var got []string
+		for _, m := range out["matches"].([]any) {
+			got = append(got, m.(map[string]any)["contact"].(map[string]any)["name"].(string))
+		}
+		sort.Strings(got)
+		return got
+	}
+	assert.Equal(t, []string{"Quentin Homebody", "Quentin Worker"}, names(map[string]any{"query": "quentin"}))
+	assert.Equal(t, []string{"Quentin Worker"}, names(map[string]any{"query": "quentin", "address_book_id": work}))
+
+	out, isErr := mcpTool(t, mcp, "search_contacts", map[string]any{"query": "quentin", "address_book_id": foreign})
+	assert.True(t, isErr)
+	assert.Equal(t, "No address book with id "+foreign+" is readable by you.", out["message"])
+}
