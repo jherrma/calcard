@@ -1,7 +1,6 @@
 package database
 
 import (
-	"os"
 	"testing"
 	"time"
 
@@ -12,37 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
-
-func TestMigrations(t *testing.T) {
-	dataDir, err := os.MkdirTemp("", "caldav-migrate-test-*")
-	require.NoError(t, err)
-	defer os.RemoveAll(dataDir)
-
-	cfg := &config.Config{
-		DataDir: dataDir,
-		Database: config.DatabaseConfig{
-			Driver:      "sqlite",
-			AutoMigrate: true,
-		},
-	}
-
-	db, err := New(cfg)
-	require.NoError(t, err)
-	defer db.Close()
-
-	// Run migrations
-	err = db.Migrate(Models()...)
-	require.NoError(t, err)
-
-	// Verify table exists by attempting to perform an operation
-	gormDB := db.DB()
-	hasUserTable := gormDB.Migrator().HasTable(&user.User{})
-	assert.True(t, hasUserTable)
-
-	// Verify columns
-	assert.True(t, gormDB.Migrator().HasColumn(&user.User{}, "uuid"))
-	assert.True(t, gormDB.Migrator().HasColumn(&user.User{}, "email"))
-}
 
 // legacyCalendarObject is calendar_objects as it was before the task columns
 // (issue #170): the schema an existing installation boots the new version on.
@@ -106,8 +74,22 @@ func TestMigrations_CalendarObjectTaskColumns(t *testing.T) {
 	}
 
 	t.Run("fresh database", func(t *testing.T) {
-		gormDB := open(t)
-		require.NoError(t, gormDB.AutoMigrate(Models()...))
+		// Through Database.Migrate, the call the server makes at boot: every
+		// model gets its table (this used to be a test of its own,
+		// TestMigrations, which checked one table; #277, finding 19).
+		db, err := New(&config.Config{
+			DataDir:  t.TempDir(),
+			Database: config.DatabaseConfig{Driver: "sqlite", AutoMigrate: true},
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.Close() })
+		require.NoError(t, db.Migrate(Models()...))
+		gormDB := db.DB()
+		for _, model := range Models() {
+			assert.True(t, gormDB.Migrator().HasTable(model), "table for %T", model)
+		}
+		assert.True(t, gormDB.Migrator().HasColumn(&user.User{}, "uuid"))
+		assert.True(t, gormDB.Migrator().HasColumn(&user.User{}, "email"))
 		assertTaskSchema(t, gormDB)
 		// The composite index replaces the single-column calendar_id one: a new
 		// database never gets it.

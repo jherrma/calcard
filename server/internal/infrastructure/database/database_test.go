@@ -34,21 +34,3 @@ func TestSQLite(t *testing.T) {
 	_, err = os.Stat(dbPath)
 	assert.NoError(t, err)
 }
-
-func TestPostgresFactory(t *testing.T) {
-	// We only test the factory logic since we might not have a running postgres
-	cfg := &config.Config{
-		Database: config.DatabaseConfig{
-			Driver: "postgres",
-			Host:   "localhost",
-			User:   "postgres",
-			Name:   "caldav",
-		},
-	}
-
-	// This might fail if no postgres is running, but it validates the factory routing
-	db, err := New(cfg)
-	if err == nil {
-		db.Close()
-	}
-}
