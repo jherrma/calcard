@@ -104,11 +104,11 @@ def test_isolation(t, u1, u2, st):
     """another user cannot read, change or delete it"""
     t.need(st, "c1_uuid")
     c = st.c1_uuid
-    t.status_class(u2.api("GET", f"/calendars/{c}"), "4xx", msg="U2 reading U1's calendar")
-    t.status_class(u2.api("PATCH", f"/calendars/{c}", json='{"name":"hijacked"}'), "4xx", msg="U2 renaming U1's calendar")
-    t.status_class(u2.api("DELETE", f"/calendars/{c}", json='{"confirmation":"DELETE"}'), "4xx",
+    t.status(u2.api("GET", f"/calendars/{c}"), 404, msg="U2 reading U1's calendar")
+    t.status(u2.api("PATCH", f"/calendars/{c}", json='{"name":"hijacked"}'), 404, msg="U2 renaming U1's calendar")
+    t.status(u2.api("DELETE", f"/calendars/{c}", json='{"confirmation":"DELETE"}'), 404,
                    msg="U2 deleting U1's calendar")
-    t.status_class(u2.api("GET", f"/calendars/{c}/export"), "4xx", msg="U2 exporting U1's calendar")
+    t.status(u2.api("GET", f"/calendars/{c}/export"), 404, msg="U2 exporting U1's calendar")
     t.not_contains(u2.api("GET", "/calendars/"), c, "U1's calendar must not appear in U2's list")
     t.json(u1.api("GET", f"/calendars/{c}"), "name", st.c1_name, "U1's calendar must be untouched")
 
@@ -314,10 +314,10 @@ def test_last_guard(t, e2e):
         return
     uuids = {c.get("name"): c.get("uuid") for c in cals}
     personal, tasks = uuids["Personal"], uuids["Tasks"]
-    t.status_class(ucal.api("DELETE", f"/calendars/{personal}", json='{"confirmation":"DELETE"}'), "4xx",
+    t.status(ucal.api("DELETE", f"/calendars/{personal}", json='{"confirmation":"DELETE"}'), 400,
                    msg="deleting the only event calendar must be refused, also next to a task list")
     t.status(ucal.api("DELETE", f"/calendars/{tasks}", json='{"confirmation":"DELETE"}'), 204,
              msg="a task list is never protected by the guard")
-    t.status_class(ucal.api("DELETE", f"/calendars/{personal}", json='{"confirmation":"DELETE"}'), "4xx",
+    t.status(ucal.api("DELETE", f"/calendars/{personal}", json='{"confirmation":"DELETE"}'), 400,
                    msg="deleting the only calendar must be refused")
     t.status(ucal.api("GET", f"/calendars/{personal}"), 200, msg="the only calendar must survive")

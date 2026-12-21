@@ -18,6 +18,19 @@ With [uv](https://docs.astral.sh/uv/) no venv is needed:
 `uv run --with-requirements requirements.txt ./run dav_caldav`. With the venv
 activated (`. .venv/bin/activate`), `./run …` works directly.
 
+**What this suite is for.** It is the *deployment check*: it proves that a
+running server — a release image, a staging box, a reverse-proxied production
+setup — behaves as documented, from the outside. Behaviour is pinned first by
+the Go suites (`server/`: unit/handler tests, and the in-process HTTP suite in
+`server/integration`, which run on every pull request); many of the F-series
+regressions are tested both there and here on purpose, so that a deployment
+that differs from the developer's machine (proxy, PostgreSQL, configuration)
+is caught too. When a behaviour changes, change the Go tests first; add an e2e
+test when the behaviour is visible over HTTP and could break in deployment.
+CI runs this suite against a server built from the pull request and started
+in the job (SQLite, rate limiting off, subscriptions to private hosts allowed):
+see `.github/workflows/ci.yml`.
+
 Every run registers fresh, uniquely named test users, works only with data it
 created, and deletes it again at the end — also when a test fails or the run is
 interrupted. Exit code: `0` all good, `1` at least one test FAILed or a known bug
@@ -178,6 +191,12 @@ module-scoped `st` fixture; a test whose predecessor failed is SKIPPED with
 | rate-limit headers | when rate limiting is off on the target |
 | login-limiter burst | opt-in (`E2E_RATE_LIMIT_BURST=true`): it sends ~11 failed logins for a throwaway, never-registered address, which also spends part of *this IP's* login allowance (20/min by default) for one window. Runs as the last suite |
 | MCP / subscriptions suites | when the feature is disabled on the target (404 on its routes): every test of the suite is skipped with that reason. The alarms suite never skips: alarms are always on, so a 404 there is a failure |
+| a test after a failed step | `t.need(st, …)` skips a test whose predecessor did not produce what it builds on ("precondition not met"); the predecessor's FAIL already fails the run, so read the first failure, not the skips |
+
+A SKIP never fails a run. Against a server where MCP or subscriptions are off,
+whole suites skip, so a green run there proves less: the CI job runs with both
+on, and its expected SKIPs are only the four listed in its log (SPA, OAuth,
+rate-limit headers, the opt-in burst).
 
 Not covered at all (no test, skipped or otherwise): the password-reset and
 e-mail-verification round trips. They need the mailbox (an external system);
@@ -275,6 +294,10 @@ def test_mkcol_existing(t, u1):
   PROPFIND bodies. A query string with a UTC offset goes through
   `urllib.parse.urlencode` so its `+` is sent as `%2B` (a raw `+` arrives as a
   space).
+- **Pin the exact status** with `t.status` wherever the server's answer is
+  documented (a foreign collection is a 404, a refused request a 400, …).
+  `t.status_class` and `t.status_not` are for probes where several answers are
+  legitimate, such as junk paths outside `/api` and `/dav` (#277).
 - **Checks** (`harness/checks.py`) record a failure and return `False` — they do
   not stop the test, so later steps (and cleanups) still run: `t.status(r, 201, 204)`,
   `t.status_class(r, "4xx")`, `t.status_not`, `t.json(r, "data.items[0].id", value)`,

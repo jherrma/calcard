@@ -104,7 +104,7 @@ def test_cal_invalid(t, u1, imp):
 def test_cal_foreign(t, e2e, u1, u2, imp):
     """calendar import into a foreign calendar is refused"""
     r = _import(u2, imp.cal["uuid"], ics_event(e2e.uniq("intruder"), "Intruder", "20300501T090000Z", "20300501T100000Z"))
-    if not t.status_class(r, "4xx"):
+    if not t.status(r, 404):
         return
     t.not_contains(r, '"imported":1')
     t.eq(_summaries(u1, imp.cal["uuid"]), f"Imported two {e2e.run_id}|Replaced one {e2e.run_id}",
@@ -284,7 +284,7 @@ def test_vcf(t, e2e, u1, u2, imp):
     r = u1.api("POST", f"/addressbooks/{ab}/import", data=_vcf_two(e2e.run_id), ctype="text/vcard")
     t.json(r, "skipped", 2, "re-importing the same UIDs is skipped")
     r = u2.api("POST", f"/addressbooks/{ab}/import", data=_vcf_two("x"), ctype="text/vcard")
-    t.status_class(r, "4xx", msg="U2 importing into U1's address book")
+    t.status(r, 404, msg="U2 importing into U1's address book")
 
 
 def test_vcf_export(t, e2e, u1, u2, imp):
@@ -298,7 +298,7 @@ def test_vcf_export(t, e2e, u1, u2, imp):
     t.contains(r, f"FN:Ada Import{e2e.run_id}")
     t.contains(r, f"UID:{e2e.run_id}-c2")
     r = u2.api("GET", f"/addressbooks/{ab}/export")
-    t.status_class(r, "4xx", msg="U2 exporting U1's address book")
+    t.status(r, 404, msg="U2 exporting U1's address book")
     t.not_contains(r, f"Ada Import{e2e.run_id}")
 
 

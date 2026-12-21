@@ -211,11 +211,11 @@ def test_traversal(t, e2e, u1, az):
     own = u1.home_cal
     r = u1.dav("PROPFIND", f"{own}../../{az.u2}/calendars/{az.cal['path']}/", depth=1, xml=PROPFIND_LIST,
                path_as_is=True)
-    t.status_class(r, "4xx", msg="dot-dot segments")
+    t.status(r, 404, msg="dot-dot segments")
     t.not_contains(r, "secret")
     r = u1.dav("GET", f"{own}%2e%2e/%2e%2e/{az.u2}/calendars/{az.cal['path']}/{e2e.uniq('secret')}.ics",
                path_as_is=True)
-    t.status_class(r, "4xx", msg="encoded dot-dot segments")
+    t.status(r, 404, msg="encoded dot-dot segments")
     t.not_contains(r, "U2 secret meeting")
 
 
