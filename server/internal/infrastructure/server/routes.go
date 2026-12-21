@@ -17,6 +17,7 @@ import (
 	"github.com/jherrma/caldav-server/internal/adapter/repository"
 	"github.com/jherrma/caldav-server/internal/adapter/webdav"
 	"github.com/jherrma/caldav-server/internal/config"
+	"github.com/jherrma/caldav-server/internal/domain/addressbook"
 	"github.com/jherrma/caldav-server/internal/infrastructure/database"
 	"github.com/jherrma/caldav-server/internal/infrastructure/email"
 	"github.com/jherrma/caldav-server/internal/infrastructure/logging"
@@ -90,6 +91,13 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	birthdayService := birthdayusecase.NewService(addressBookRepo, calendarRepo, calendarRepo, contactDateRepo, userPrefRepo, nil)
 	if abRepo, ok := addressBookRepo.(*repository.AddressBookRepository); ok {
 		abRepo.SetBirthdaySync(birthdayService)
+	}
+	// An account deletion takes the account's shared contacts out of its
+	// readers' birthday calendars at once, not at the next daily rebuild.
+	if uRepo, ok := userRepo.(interface {
+		SetBirthdaySync(addressbook.BirthdaySync)
+	}); ok {
+		uRepo.SetBirthdaySync(birthdayService)
 	}
 
 	// Services

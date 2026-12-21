@@ -7,12 +7,23 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jherrma/caldav-server/internal/domain/addressbook"
 	"github.com/jherrma/caldav-server/internal/domain/user"
 	"gorm.io/gorm"
 )
 
 type gormUserRepo struct {
 	db *gorm.DB
+	// birthdays is told after an account deletion which readers lost the
+	// deleted account's shared contacts (#254); nil disables it.
+	birthdays addressbook.BirthdaySync
+}
+
+// SetBirthdaySync registers the listener told, after an account deletion has
+// committed, about the users whose generated birthday calendars showed the
+// deleted account's shared contacts (#254).
+func (r *gormUserRepo) SetBirthdaySync(s addressbook.BirthdaySync) {
+	r.birthdays = s
 }
 
 // NewUserRepository creates a new GORM-based user repository
@@ -124,7 +135,18 @@ func invalidateAccessTokens(db *gorm.DB, userID uint, at time.Time) error {
 }
 
 func (r *gormUserRepo) Delete(ctx context.Context, userID uint) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	// The readers of the account's address books lose its birthdays (#254):
+	// collect them before the shares go, and regenerate their calendars after
+	// the commit, as an address-book delete does. The account's own birthday
+	// calendar is purged with its other calendars.
+	var readers []uint
+	if r.birthdays != nil {
+		var err error
+		if readers, err = addressBookReaders(r.db.WithContext(ctx), userID); err != nil {
+			return err
+		}
+	}
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Revoke outstanding access tokens too. A soft-deleted user already
 		// fails the auth lookup, but the marker keeps those tokens dead even
 		// if the row is ever restored. Refresh tokens and reset links go.
@@ -152,6 +174,33 @@ func (r *gormUserRepo) Delete(ctx context.Context, userID uint) error {
 		// Soft delete user
 		return tx.Delete(&user.User{}, userID).Error
 	})
+	if err != nil {
+		return err
+	}
+	if r.birthdays != nil && len(readers) > 0 {
+		r.birthdays.UsersChanged(ctx, readers...)
+	}
+	return nil
+}
+
+// addressBookReaders returns the users the address books of userID are shared
+// with, without duplicates and without userID itself.
+func addressBookReaders(db *gorm.DB, userID uint) ([]uint, error) {
+	var bookIDs []uint
+	if err := db.Model(&addressbook.AddressBook{}).Unscoped().Where("user_id = ?", userID).Pluck("id", &bookIDs).Error; err != nil {
+		return nil, err
+	}
+	affected, err := affectedUsers(db, bookIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := affected[:0]
+	for _, id := range affected {
+		if id != userID {
+			out = append(out, id)
+		}
+	}
+	return out, nil
 }
 
 // tombstoneIdentity rewrites email and username of the users matched by q to

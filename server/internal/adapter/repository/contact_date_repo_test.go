@@ -223,3 +223,33 @@ func TestListBirthdaysForUser(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []uint{alice, bob, carol}, active)
 }
+
+// Deleting an account takes its shared contacts out of the readers' birthday
+// calendars at once (#254): the readers of its books are told after the
+// commit; the deleted account itself and unrelated users are not.
+func TestAccountDeletionRegeneratesReadersBirthdays(t *testing.T) {
+	f := newContactDateFixture(t)
+	ctx := context.Background()
+	owner, reader1, reader2, other := f.user("owner"), f.user("reader1"), f.user("reader2"), f.user("other")
+	a, b := f.book(owner, "a"), f.book(owner, "b")
+	f.share(a.ID, reader1)
+	f.share(a.ID, reader2)
+	f.share(b.ID, reader2)
+	// A book shared WITH the deleted account: its owner is not affected.
+	f.share(f.book(other, "o").ID, owner)
+	f.contact(a.ID, "John", "BDAY:1994-03-12\r\n")
+
+	users := repository.NewUserRepository(f.db)
+	users.(interface {
+		SetBirthdaySync(addressbook.BirthdaySync)
+	}).SetBirthdaySync(f.sync)
+	f.sync.reset()
+
+	require.NoError(t, users.Delete(ctx, owner))
+	assert.Equal(t, [][]uint{{reader1, reader2}}, f.sync.users)
+
+	// An account without shared books tells nobody.
+	f.sync.reset()
+	require.NoError(t, users.Delete(ctx, reader1))
+	assert.Empty(t, f.sync.users)
+}
