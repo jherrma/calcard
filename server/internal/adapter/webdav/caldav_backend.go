@@ -122,8 +122,13 @@ func (b *CalDAVBackend) ListCalendars(ctx context.Context) ([]caldav.Calendar, e
 		return nil, err
 	}
 
+	// The listing already holds every collection a member href can name;
+	// seed the request's cache so resolving each one afterwards (the Depth 1
+	// rewrite, the members' own lookups) costs no query (#268).
+	cache := collectionCacheFrom(ctx)
 	res := make([]caldav.Calendar, 0, len(owned)+len(shared))
 	for _, c := range owned {
+		cache.putCalendar(c.Path, c, calendar.PermissionOwner, true)
 		res = append(res, *b.mapCalendar(u.Username, c, calendar.PermissionOwner))
 	}
 	for _, s := range shared {
@@ -136,6 +141,7 @@ func (b *CalDAVBackend) ListCalendars(ctx context.Context) ([]caldav.Calendar, e
 		if s.Permission == "read-write" {
 			perm = calendar.PermissionReadWrite
 		}
+		cache.putCalendar(s.Calendar.UUID, &s.Calendar, perm, true)
 		res = append(res, *b.mapCalendar(u.Username, &s.Calendar, perm))
 	}
 
@@ -525,37 +531,34 @@ func (b *CalDAVBackend) resolvePathUncapped(ctx context.Context, p string) (*cal
 
 	calPath := parts[3]
 
-	// 1. Try owned calendar
+	// The request already resolved this segment (a multiget resolves it once
+	// per href, a listing once per member): reuse it (#268).
+	cache := collectionCacheFrom(ctx)
+	if c, perm, ok := cache.calendar(calPath); ok {
+		return c, u, perm, nil
+	}
+
+	// 1. An owned calendar at this path. It shadows a share whose UUID or
+	// legacy path collides with it.
 	c, err := b.calendarRepo.GetByPath(ctx, u.ID, calPath)
 	if err == nil && c != nil {
+		cache.putCalendar(calPath, c, calendar.PermissionOwner, false)
 		return c, u, calendar.PermissionOwner, nil
 	}
 
-	// 2. Try shared calendar
-	// We need to fetch ID to check permission, but GetByPath failed for user.
-	// So we need to look up shared calendars by path.
-	// This is inefficient loop, but acceptable for MVP.
-	shared, err := b.shareRepo.FindCalendarsSharedWithUser(ctx, u.ID)
-	if err != nil {
+	// 2. A calendar shared with the user, matched by its UUID (the path shares
+	// are advertised under) or by the owner's legacy path, so clients still
+	// connected to the old URL don't 404 mid-flight. One join (#268).
+	s, err := b.shareRepo.FindCalendarShareForUser(ctx, u.ID, calPath)
+	if err != nil || s == nil {
 		return nil, nil, calendar.PermissionNone, webdav.NewHTTPError(http.StatusNotFound, nil)
 	}
-
-	for _, s := range shared {
-		// Match by UUID (the path shares are now advertised under) or by the
-		// legacy owner path, so clients still connected to the old URL don't 404
-		// mid-flight. An owned calendar still shadows a colliding legacy path
-		// (step 1 above wins) — exactly today's behavior.
-		if s.Calendar.UUID == calPath || s.Calendar.Path == calPath {
-			perm := calendar.PermissionRead
-			if s.Permission == "read-write" {
-				perm = calendar.PermissionReadWrite
-			}
-			// Preload of Calendar is expected in FindCalendarsSharedWithUser
-			return &s.Calendar, u, perm, nil
-		}
+	perm := calendar.PermissionRead
+	if s.Permission == "read-write" {
+		perm = calendar.PermissionReadWrite
 	}
-
-	return nil, nil, calendar.PermissionNone, webdav.NewHTTPError(http.StatusNotFound, nil)
+	cache.putCalendar(calPath, &s.Calendar, perm, false)
+	return &s.Calendar, u, perm, nil
 }
 
 func (b *CalDAVBackend) GetSyncChanges(ctx context.Context, calendarPath, token string) ([]*calendar.SyncChangeLog, string, error) {

@@ -16,6 +16,7 @@ import (
 	"github.com/jherrma/caldav-server/internal/adapter/repository"
 	"github.com/jherrma/caldav-server/internal/domain/addressbook"
 	"github.com/jherrma/caldav-server/internal/domain/calendar"
+	"github.com/jherrma/caldav-server/internal/domain/sharing"
 	"github.com/jherrma/caldav-server/internal/domain/user"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -156,4 +157,43 @@ func TestSyncCollectionQueryCount(t *testing.T) {
 	assert.Equal(t, d5, d40, "calendar delta sync")
 	assert.Equal(t, ci5, ci40, "address book initial sync")
 	assert.Equal(t, cd5, cd40, "address book delta sync")
+}
+
+func multigetBody(base string, n int) string {
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="utf-8" ?><C:calendar-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:getetag/><C:calendar-data/></D:prop>`)
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "<D:href>%sev-%d.ics</D:href>", base, i)
+	}
+	b.WriteString(`</C:calendar-multiget>`)
+	return b.String()
+}
+
+// TestMultigetResolvesCollectionOnce (#268, finding 4): a calendar-multiget
+// on a calendar shared with the caller resolves the collection once per
+// request, so every further href costs exactly its own object lookup.
+func TestMultigetResolvesCollectionOnce(t *testing.T) {
+	f := newQueryCountFixture(t)
+	ctx := context.Background()
+	owner := &user.User{UUID: "qc-owner", Email: "owner@example.com", Username: "qcowner", PasswordHash: "x", IsActive: true}
+	require.NoError(t, repository.NewUserRepository(f.db).Create(ctx, owner))
+	shared, _ := f.seedCalendar(t, owner, "shared-cal", 40)
+	require.NoError(t, repository.NewCalendarShareRepository(f.db).Create(ctx, &sharing.CalendarShare{UUID: "qc-share", CalendarID: shared.ID, SharedWithID: f.user.ID, Permission: "read"}))
+	f.seedCalendar(t, f.user, "own-cal", 40)
+
+	for _, base := range []string{"/dav/qcuser/calendars/" + shared.UUID + "/", "/dav/qcuser/calendars/own-cal/"} {
+		_, _, q5 := f.do(t, "REPORT", base, "", multigetBody(base, 5))
+		status, body, q40 := f.do(t, "REPORT", base, "", multigetBody(base, 40))
+		require.Equal(t, http.StatusMultiStatus, status, body)
+		assert.Equal(t, 40, strings.Count(body, "BEGIN:VCALENDAR"), "every href is served")
+		t.Logf("%s: %d queries for 5 hrefs, %d for 40", base, q5, q40)
+		assert.Equal(t, int64(35), q40-q5, "35 more hrefs cost 35 object lookups and nothing else")
+	}
+
+	// The share is resolved per request: once revoked, the next request 404s.
+	require.NoError(t, f.db.Exec("DELETE FROM calendar_shares").Error)
+	// (A multiget answers each href in its own response.)
+	_, body, _ := f.do(t, "REPORT", "/dav/qcuser/calendars/"+shared.UUID+"/", "", multigetBody("/dav/qcuser/calendars/"+shared.UUID+"/", 1))
+	assert.Contains(t, body, "404")
+	assert.NotContains(t, body, "BEGIN:VCALENDAR")
 }

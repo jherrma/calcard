@@ -325,7 +325,8 @@ func (h *Handler) Handler() fiber.Handler {
 	// Fiber's 500 (F17).
 	serve := func(c fiber.Ctx) error {
 		u := c.Locals("user").(*user.User)
-		stdCtx := WithUser(c.Context(), u)
+		// One collection cache per request (#268): see collectionCache.
+		stdCtx := withCollectionCache(WithUser(c.Context(), u))
 		reqPath := c.Path()
 
 		// An addressbook PROPFIND that doesn't request address-data only needs

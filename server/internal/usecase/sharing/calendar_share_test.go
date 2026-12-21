@@ -287,3 +287,7 @@ func TestCreateCalendarShare(t *testing.T) {
 func (m *mockCalendarRepo) GetObjectETags(context.Context, uint, []string) (map[string]string, error) {
 	return map[string]string{}, nil
 }
+
+func (m *mockShareRepo) FindCalendarShareForUser(context.Context, uint, string) (*sharing.CalendarShare, error) {
+	return nil, nil
+}

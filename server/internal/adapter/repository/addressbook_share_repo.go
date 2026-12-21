@@ -48,6 +48,21 @@ func (r *gormAddressBookShareRepo) FindAddressBooksSharedWithUser(ctx context.Co
 	return shares, nil
 }
 
+func (r *gormAddressBookShareRepo) FindAddressBookShareForUser(ctx context.Context, userID uint, segment string) (*sharing.AddressBookShare, error) {
+	var shares []sharing.AddressBookShare
+	err := r.db.WithContext(ctx).
+		Joins("JOIN address_books ON address_books.id = addressbook_shares.address_book_id AND address_books.deleted_at IS NULL").
+		Where("addressbook_shares.shared_with_id = ? AND (address_books.uuid = ? OR address_books.path = ?)", userID, segment, segment).
+		Preload("AddressBook.User").
+		Order("addressbook_shares.id").
+		Limit(1).
+		Find(&shares).Error
+	if err != nil || len(shares) == 0 {
+		return nil, err
+	}
+	return &shares[0], nil
+}
+
 func (r *gormAddressBookShareRepo) Update(ctx context.Context, share *sharing.AddressBookShare) error {
 	return r.db.WithContext(ctx).Save(share).Error
 }
