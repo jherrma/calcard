@@ -559,6 +559,24 @@ only `console.warn`: no toast, no retry. The flag re-arms when `isAuthenticated`
 Settings -> Calendar has a filterable "Time zone" Select (`UTC` + `Intl.supportedValuesOf('timeZone')`) saved
 through the preferences PATCH, a 400 shows the server's text.
 
+### Birthdays and contact dates (#254)
+
+- The server's generated "Birthdays" calendar comes with `generated: true` in `GET /calendars`. It is read-only:
+  `writableCalendars` and the calendar page's `isCalendarEditable` leave it out, its sidebar menu offers only
+  Edit and Public link (`ShareDialog` `public-link-only`), and `CalendarSettingsDialog` hides Sharing and Delete.
+- Dashboard: `DashboardUpcomingDatesCard` shows `GET /api/v1/contact-dates/upcoming` (30 days,
+  `dashboardStore.fetchUpcomingDates`, part of `refresh()`); display helpers in `utils/contactDates.ts`.
+- Settings → Calendar: `birthday_reminder` and `contact_date_reminder` (options `CONTACT_REMINDER_OPTIONS` in
+  `stores/preferences.ts`, sent only when changed: writing `birthday_reminder` rebuilds the calendar) and
+  `<LazySettingsBirthdayCalendarBooks>`, the reader-side switch per shared address book
+  (`contactsStore.setBirthdayCalendarVisibility`). It is lazy on purpose: importing the contacts store into the
+  page's module graph made `mockNuxtImport('useApi')` miss the preferences store in `calendar.spec.ts`.
+- The contact page lists the dates other than the birthday, read-only. A contact-date reminder
+  (`object_type: "contact_date"`) opens `/contacts/<object_id>?ab=<numeric book id>` (`alarmLink` with the
+  contacts store's books, as the dashboard's dates card), or `/contacts` when the book is not loaded.
+- `ContactForm` sends `birthday` only when the user changed the field (`ContactFormData.birthday` is optional):
+  the picker cannot show a birthday without a year (`--0501`, `0000-05-01`), and an absent key leaves BDAY as it is.
+
 ### Reminders (#169)
 
 `stores/alarms.ts` is the data layer of the web app's reminders; `components/common/ReminderToast.vue` renders its

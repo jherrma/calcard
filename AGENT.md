@@ -172,6 +172,28 @@ latest Go 1.26 patch release, matching the Dockerfile's `golang:1.26`.
   caller on `GET`/`PATCH`/`DELETE`/`export` — these are owner-only, and a foreign book answers
   byte-for-byte like an unknown one, checked before the body is parsed
 
+### API Response Shapes (Birthdays and contact dates, #254)
+
+- Every calendar answer carries `generated` (bool). The user's generated "Birthdays" calendar (`generated: true`,
+  colour `#ffc107` until changed, `kind: "events"`, never `subscribed`) is created on the first calendar list
+  and at boot and rebuilt by the server from the birthdays of every address book the user can read. Every
+  event write into it is a **403** (REST, CalDAV, MCP); `DELETE` is a 400, sharing with people a 400 (only its
+  public link exists); `PATCH` may rename and recolour it. Its events: one all-day VEVENT per contact and year
+  (one year back, two ahead), title `Name (32 years)`, `(1 year)`, `(0 years)` or just `Name` without a year,
+  Feb 29 on Feb 28 in other years, one VALARM from the `birthday_reminder` preference
+- Contacts carry `dates`: `[{ label, date ("YYYY-MM-DD" | "--MM-DD"), yearly, reminder (null = default) }]`, the
+  birthday included (label `Birthday`). Sending `dates` replaces every date; omit it to leave them alone. A bad
+  entry is a 400 `{ "error": … }`
+- `GET /api/v1/addressbooks` items carry `show_in_birthday_calendar`; `PUT /api/v1/addressbooks/:uuid/birthday-calendar`
+  `{ "show_in_birthday_calendar": bool }` → 200 the same body (raw JSON); only for a book shared with the caller
+  (own book 400, not shared 404)
+- `GET /api/v1/contact-dates/upcoming?days=30&limit=100` → raw `{ "dates": [{ contact_id, name, address_book_id
+  (UUID), address_book_name, label, is_birthday, date, next_occurrence, years (null without a year), days_until }],
+  "count", "today", "until", "truncated" }`; days 1..366, limit 1..500, else 400
+- Preferences `birthday_reminder` and `contact_date_reminder`: `same_day_0900` (default), `same_day_0600`,
+  `day_before_0900`, `none`. `/alarms/upcoming` lists contact-date reminders with `object_type: "contact_date"`,
+  `object_id` = contact id, `calendar_id` 0, `address_book_uuid` set (null on every other alarm)
+
 ### API Response Shapes (Calendars/Tasks, #170)
 
 - `GET /api/v1/calendars` → `{ "calendars": [...] }`. Every calendar answer (list, get, create, update,

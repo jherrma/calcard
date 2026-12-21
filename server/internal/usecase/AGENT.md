@@ -91,7 +91,7 @@ Contact management:
   `ErrAddressBookNotFound` — a 404 — for anything outside it.
 - `move.go` — Move contact between address books.
 - `photo.go` — Contact photo handling.
-- `mapper.go` — Contact-to-DTO mapping utilities.
+- `mapper.go` — Contact-to-DTO mapping utilities. `dates.go` (#254): `ToDomainDates` validates REST `dates` (400 `ErrInvalidInput`), `FromDomainDates` renders them.
   `applyContactToCard` fills a missing FN from N / ORG / NICKNAME / EMAIL / TEL (RFC 6350 §6.2.1,
   `addressbook.EnsureFormattedName`), so a REST contact saved without `formatted_name` is never nameless.
 
@@ -174,6 +174,19 @@ Web-app reminders (#169):
 - `acknowledge.go` — `AcknowledgeUseCase` (injected clock), behind `POST /api/v1/alarms/acknowledge`: validates every key first (1 to `MaxAcknowledgeKeys` = 500, each `^[0-9a-f]{32}$`; the first bad one is `*InvalidKeyError{Index}`, `ErrKeysRequired`, `ErrTooManyKeys`; the handler answers each 400 with the error text), collapses duplicates, then `AlarmAcknowledgementRepository.Acknowledge` for the caller only with `now().UTC()`. No check that a key belongs to the caller's alarms (§7.2).
 - `cleanup.go` — `CleanupJob` (#169, spec §9.2), the background job that deletes acknowledgements older than `alarms.ack_retention`. `Run(ctx)` blocks (interval <= 0 logs "alarm acknowledgement cleanup disabled" and returns; else first sweep after an unexported 1-minute `firstDelay`, then every interval); `RunOnce` computes `cutoff = now().UTC() − retention` from an injectable clock and calls `DeleteAcknowledgedBefore` (one statement, 1-minute timeout; errors are logged and retried next tick). Built in `routes.go` only when the interval is > 0.
 - `errors.go` — `ErrInvalidUntil`, `ErrKeysRequired`, `ErrTooManyKeys`, `InvalidKeyError`.
+
+### [birthday/](birthday/)
+
+The generated birthday calendar (#254). `Service` ensures the calendar (lazily, one per user, a per-user mutex),
+rebuilds it in full (`Regenerate`, `UsersChanged`, `RegenerateAll`) or for one contact (`RegenerateContact`,
+`ContactChanged`), stores the reader toggle (`SetBookShown`) and builds the events (`BuildEvents`, `Title`,
+`Window`: one year back to two years ahead). `Job` runs `RegenerateAll` at boot and every 24 h.
+
+### [contactdate/](contactdate/)
+
+`UpcomingUseCase` (#254): the next occurrence of the dates of the readable address books in the user's zone,
+sorted by days until; behind `GET /contact-dates/upcoming` and MCP `list_upcoming_birthdays`. `AlarmSource`:
+the reminders of the non-birthday dates for `GET /alarms/upcoming`.
 
 ### [ownerzone/](ownerzone/)
 
