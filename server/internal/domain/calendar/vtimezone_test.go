@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/emersion/go-ical"
+	"github.com/stretchr/testify/require"
 	"github.com/teambition/rrule-go"
 )
 
@@ -85,9 +86,7 @@ func offsetAt(onsets []vtzOnset, t time.Time) (int, bool) {
 func checkVTimezone(t *testing.T, name string, from, until time.Time) *ical.Component {
 	t.Helper()
 	loc, err := time.LoadLocation(name)
-	if err != nil {
-		t.Skipf("zone %s not available: %v", name, err)
-	}
+	require.NoError(t, err, "zone %s: the zone database is embedded (zoneinfo_test.go)", name)
 	vtz := GenerateVTimezone(name, loc, from)
 
 	// It must encode (go-ical validates the component structure) and survive a round trip.
@@ -164,9 +163,7 @@ func TestGenerateVTimezoneBefore1970(t *testing.T) {
 
 func TestGenerateVTimezoneBerlinUsesRules(t *testing.T) {
 	loc, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		t.Skip(err)
-	}
+	require.NoError(t, err, "the zone database is embedded (zoneinfo_test.go)")
 	vtz := GenerateVTimezone("Europe/Berlin", loc, time.Date(2030, 6, 1, 0, 0, 0, 0, time.UTC))
 	var cal = ical.NewCalendar()
 	cal.Props.SetText(ical.PropProductID, "-//test//EN")
@@ -203,9 +200,8 @@ func encodeTestCal(t *testing.T, cal *ical.Calendar) string {
 }
 
 func TestSyncVTimezones(t *testing.T) {
-	if _, err := time.LoadLocation("Europe/Berlin"); err != nil {
-		t.Skip(err)
-	}
+	_, err := time.LoadLocation("Europe/Berlin")
+	require.NoError(t, err, "the zone database is embedded (zoneinfo_test.go)")
 	const client = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\n" +
 		"BEGIN:VTIMEZONE\r\nTZID:Custom Zone\r\nBEGIN:STANDARD\r\nDTSTART:16010101T000000\r\n" +
 		"TZOFFSETFROM:+0300\r\nTZOFFSETTO:+0300\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n" +
@@ -257,9 +253,8 @@ func TestSyncVTimezones(t *testing.T) {
 }
 
 func TestSyncVTimezonesRegeneratesTooLateDefinition(t *testing.T) {
-	if _, err := time.LoadLocation("Europe/Berlin"); err != nil {
-		t.Skip(err)
-	}
+	_, err := time.LoadLocation("Europe/Berlin")
+	require.NoError(t, err, "the zone database is embedded (zoneinfo_test.go)")
 	// A Berlin definition that starts in 2030 leaves a 1960 event undefined.
 	const data = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\n" +
 		"BEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:STANDARD\r\nDTSTART:20301027T030000\r\n" +
