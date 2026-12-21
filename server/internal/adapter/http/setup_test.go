@@ -276,7 +276,7 @@ func setupTestApp(t *testing.T) (*fiber.App, database.Database, *config.Config) 
 
 	// Health Routes
 	app.Get("/health", healthHandler.Liveness)
-	app.Get("/health/ready", healthHandler.Readiness)
+	app.Get("/ready", healthHandler.Readiness) // production path, routes.go
 
 	// Cleanup. The data dir is auto-removed by t.TempDir(); close the DB here so
 	// its file handle is released before that removal runs.
