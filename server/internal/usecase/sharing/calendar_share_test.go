@@ -207,6 +207,12 @@ func TestCreateCalendarShare(t *testing.T) {
 	userRepo := new(mockUserRepo)
 
 	uc := NewCreateCalendarShareUseCase(shareRepo, calendarRepo, userRepo)
+	t.Cleanup(func() {
+		// Every expectation set below must have been used (#277, finding 5).
+		shareRepo.AssertExpectations(t)
+		calendarRepo.AssertExpectations(t)
+		userRepo.AssertExpectations(t)
+	})
 
 	ctx := context.Background()
 	ownerID := uint(1)
@@ -226,11 +232,20 @@ func TestCreateCalendarShare(t *testing.T) {
 		calendarRepo.On("GetByID", ctx, calID).Return(cal, nil).Once()
 		userRepo.On("GetByEmail", ctx, "target@example.com").Return(targetUser, nil).Once()
 		shareRepo.On("GetByCalendarAndUser", ctx, calID, targetID).Return(nil, nil).Once()
-		shareRepo.On("Create", ctx, mock.AnythingOfType("*sharing.CalendarShare")).Return(nil).Once()
+		var stored *sharing.CalendarShare
+		shareRepo.On("Create", ctx, mock.MatchedBy(func(s *sharing.CalendarShare) bool {
+			return s.CalendarID == calID && s.SharedWithID == targetID && s.Permission == "read-write" && s.UUID != ""
+		})).Run(func(args mock.Arguments) {
+			stored = args.Get(1).(*sharing.CalendarShare)
+		}).Return(nil).Once()
 
 		output, err := uc.Execute(ctx, ownerID, input)
 
 		assert.NoError(t, err)
+		shareRepo.AssertCalled(t, "Create", ctx, mock.Anything)
+		if assert.NotNil(t, stored) {
+			assert.Equal(t, stored.UUID, output.ID)
+		}
 		assert.Equal(t, "read-write", output.Permission)
 		assert.Equal(t, "target", output.SharedWith.Username)
 	})
