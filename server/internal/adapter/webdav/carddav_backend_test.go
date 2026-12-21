@@ -3,6 +3,7 @@ package webdav
 import (
 	"testing"
 
+	"github.com/jherrma/caldav-server/internal/config"
 	"github.com/jherrma/caldav-server/internal/domain/addressbook"
 	"github.com/stretchr/testify/assert"
 )
@@ -17,6 +18,9 @@ func TestMapAddressBookAdvertisesRealMaxResourceSize(t *testing.T) {
 
 	got := b.mapAddressBook("testuser", ab, false)
 
-	assert.Equal(t, int64(10*1024*1024), got.MaxResourceSize,
-		"advertised max-resource-size must match the server's real 10MB request cap")
+	// The server's fallback body cap is config.DefaultMaxRequestSize
+	// (TestDefaultBodyLimit in infrastructure/server pins that it is enforced).
+	assert.Equal(t, config.DefaultMaxRequestSize, got.MaxResourceSize,
+		"advertised max-resource-size must match the server's real request cap")
+	assert.Equal(t, int64(10*1024*1024), got.MaxResourceSize, "the documented default is 10 MB")
 }

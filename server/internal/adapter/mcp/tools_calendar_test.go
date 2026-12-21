@@ -126,7 +126,24 @@ func TestEventToolsRefuseForeignCalendar(t *testing.T) {
 	} {
 		result := e.callRaw(alice.ID, tc.tool, tc.args)
 		assert.True(t, result.IsError, "%s must refuse another user's calendar", tc.tool)
+		require.NotEmpty(t, result.Content)
+		// The same answer as for a calendar that does not exist (#277, finding 21).
+		unknown := e.callRaw(alice.ID, tc.tool, withCalendarID(tc.args, "00000000-0000-0000-0000-000000000000"))
+		require.NotEmpty(t, unknown.Content)
+		assert.Equal(t, "No calendar with id "+bobsCal.UUID+" is readable by you.", result.Content[0].Text, tc.tool)
+		assert.Equal(t, "No calendar with id 00000000-0000-0000-0000-000000000000 is readable by you.",
+			unknown.Content[0].Text, "%s must not tell a foreign calendar from an unknown one", tc.tool)
 	}
+}
+
+// withCalendarID returns a copy of args naming another calendar.
+func withCalendarID(args map[string]interface{}, id string) map[string]interface{} {
+	out := make(map[string]interface{}, len(args))
+	for k, v := range args {
+		out[k] = v
+	}
+	out["calendar_id"] = id
+	return out
 }
 
 func TestUpdateAndDeleteEvent(t *testing.T) {
