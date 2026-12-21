@@ -9,7 +9,10 @@ import PrimeVue from 'primevue/config';
 import ToastService from 'primevue/toastservice';
 import ConfirmationService from 'primevue/confirmationservice';
 
-type MountOptions = Parameters<typeof mount>[1] & {};
+interface FormMountOptions {
+  props?: Record<string, unknown>;
+  global?: { plugins?: unknown[]; stubs?: Record<string, unknown> };
+}
 
 /**
  * Mounts a page or form with PrimeVue and its services installed, attached to
@@ -17,17 +20,16 @@ type MountOptions = Parameters<typeof mount>[1] & {};
  * slot, and teleports render in place, so a Dialog's form is inside the
  * wrapper. Pass extra plugins (a testing pinia) and stubs as usual.
  */
-export function mountForm<C>(component: C, options: MountOptions = {}): VueWrapper {
+export function mountForm(component: unknown, options: FormMountOptions = {}): VueWrapper {
   const global = options.global ?? {};
   return mount(component as never, {
     attachTo: document.body,
-    ...options,
+    props: options.props,
     global: {
-      ...global,
       plugins: [PrimeVue, ToastService, ConfirmationService, ...(global.plugins ?? [])],
       stubs: { NuxtLink: { template: '<a><slot /></a>' }, teleport: true, ...(global.stubs ?? {}) },
     },
-  }) as VueWrapper;
+  } as never) as VueWrapper;
 }
 
 /** Clicks the button whose visible text is `label` (e.g. the one that opens a dialog). */

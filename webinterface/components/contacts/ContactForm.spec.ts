@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import ContactForm from './ContactForm.vue';
+import { clickButton, clickSubmit, mountForm as mountRendered } from '~/test/support/forms';
 import type { AddressBook } from '~/types/contacts';
 
 // SCOPE: the object-URL leak fixed in #25. ContactForm used to build the photo
@@ -130,5 +131,50 @@ describe('ContactForm photo preview object-URL lifecycle', () => {
     for (const arg of revokedArgs) {
       expect(String(arg).startsWith('blob:')).toBe(true);
     }
+  });
+});
+
+// Through the rendered template (#277, finding 2): what is typed into the
+// fields is what the form emits on Create.
+describe('ContactForm submit (DOM)', () => {
+  const addressBooks = [{ ID: 1, UUID: 'ab-1', Name: 'Personal' } as unknown as AddressBook];
+  const typeByPlaceholder = async (wrapper: ReturnType<typeof mountRendered>, placeholder: string, value: string) => {
+    const input = wrapper.find(`[placeholder="${placeholder}"]`);
+    expect(input.exists(), placeholder).toBe(true);
+    await input.setValue(value);
+  };
+
+  it('emits the typed contact when Create is clicked', async () => {
+    const wrapper = mountRendered(ContactForm, { props: { addressBooks } });
+    await typeByPlaceholder(wrapper, 'First name', ' Ada ');
+    await typeByPlaceholder(wrapper, 'Last name', 'Lovelace');
+    await typeByPlaceholder(wrapper, 'Company or organization', 'Analytical Engines');
+    await clickButton(wrapper, 'Add Email');
+    await typeByPlaceholder(wrapper, 'email@example.com', 'ada@example.test');
+    await typeByPlaceholder(wrapper, 'Add notes...', 'Met at the lecture');
+
+    await clickSubmit(wrapper);
+
+    const emitted = wrapper.emitted('submit');
+    expect(emitted).toHaveLength(1);
+    expect(emitted![0]![0]).toMatchObject({
+      given_name: 'Ada',
+      family_name: 'Lovelace',
+      organization: 'Analytical Engines',
+      emails: [expect.objectContaining({ value: 'ada@example.test' })],
+      notes: 'Met at the lecture',
+    });
+    wrapper.unmount();
+  });
+
+  it('emits nothing without a name or organization', async () => {
+    const wrapper = mountRendered(ContactForm, { props: { addressBooks } });
+    await typeByPlaceholder(wrapper, 'Add notes...', 'Only notes');
+
+    await clickSubmit(wrapper);
+
+    expect(wrapper.emitted('submit')).toBeUndefined();
+    expect(wrapper.text()).toContain('At least one of first name, last name, or organization is required');
+    wrapper.unmount();
   });
 });

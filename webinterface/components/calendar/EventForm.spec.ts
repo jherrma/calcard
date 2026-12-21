@@ -6,6 +6,7 @@ import { createTestingPinia } from '@pinia/testing';
 import type { TestingPinia } from '@pinia/testing';
 import PrimeVue from 'primevue/config';
 import EventForm from './EventForm.vue';
+import { clickSubmit, field, mountForm as mountRendered, typeInto as typeIntoField } from '~/test/support/forms';
 import { useCalendarStore } from '~/stores/calendars';
 import {
   usePreferencesStore,
@@ -840,5 +841,50 @@ describe('EventForm date popups close on a click outside at once', () => {
     await new Promise(resolve => setTimeout(resolve, 50));
 
     expect(popups()).toBe(1);
+  });
+});
+
+// Through the rendered template (#277, finding 2): the tests above set the
+// component's state on wrapper.vm (shallow-mounted) and call handleSubmit.
+describe('EventForm submit through the rendered form (DOM)', () => {
+  it('emits what is typed and switched when Save is clicked', async () => {
+    seedStores();
+    const wrapper = mountRendered(EventForm, { props: { event: baseEvent() }, global: { plugins: [pinia] } });
+    await nextTick();
+    await typeIntoField(wrapper, 'event-title', '  Planning review ');
+    await typeIntoField(wrapper, 'event-location', 'Room 4');
+    await typeIntoField(wrapper, 'event-description', 'Bring the numbers');
+    await field(wrapper, 'event-recurrence').setValue(true);
+    await field(wrapper, 'rec-count').setValue(true);
+
+    await clickSubmit(wrapper);
+
+    const emitted = wrapper.emitted('submit');
+    expect(emitted).toHaveLength(1);
+    const payload = emitted![0]![0] as EventFormData;
+    expect(payload).toMatchObject({
+      summary: 'Planning review',
+      location: 'Room 4',
+      description: 'Bring the numbers',
+      all_day: false,
+      start: new Date(2026, 1, 9, 11, 0),
+      end: new Date(2026, 1, 9, 12, 0),
+    });
+    expect(payload.recurrence).toBeDefined();
+    expect(payload.recurrence!.count).toBeGreaterThan(0);
+    expect(payload.recurrence!.until).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it('emits nothing for a blank title', async () => {
+    seedStores();
+    const wrapper = mountRendered(EventForm, { props: { event: baseEvent() }, global: { plugins: [pinia] } });
+    await nextTick();
+    await typeIntoField(wrapper, 'event-title', '   ');
+
+    await clickSubmit(wrapper);
+
+    expect(wrapper.emitted('submit')).toBeUndefined();
+    wrapper.unmount();
   });
 });
