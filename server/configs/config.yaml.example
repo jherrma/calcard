@@ -122,3 +122,10 @@ alarms:
   # How long acknowledgements are kept. Minimum 192h (7d look-ahead + 24h
   # look-back): a shorter value would let acknowledged reminders reappear.
   ack_retention: 720h
+
+# WebDAV-Sync change log (#268)
+sync:
+  # How long change-log rows are kept (a daily job prunes older ones, never a
+  # collection's current token). A client holding an older token syncs the
+  # collection again from scratch. 0 keeps every row; minimum 24h.
+  change_log_retention: 2160h

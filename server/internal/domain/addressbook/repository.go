@@ -1,6 +1,9 @@
 package addressbook
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // ObjectQueryFilter defines filters for querying address objects at database level
 type ObjectQueryFilter struct {
@@ -77,5 +80,8 @@ type Repository interface {
 	// calendar.CalendarRepository.GetObjectETags: path -> ETag of the live
 	// contacts at paths (nil = all), never touching vCard bodies or photos.
 	GetObjectETags(ctx context.Context, addressBookID uint, paths []string) (map[string]string, error)
+	// PruneChangeLog is calendar.CalendarRepository.PruneChangeLog for the
+	// address-book change log.
+	PruneChangeLog(ctx context.Context, before time.Time) (int64, error)
 	RecordChange(ctx context.Context, addressBookID uint, path, uid, changeType string) error
 }

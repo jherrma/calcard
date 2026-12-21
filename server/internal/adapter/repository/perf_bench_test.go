@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"testing"
 
 	"github.com/jherrma/caldav-server/internal/adapter/repository"
@@ -165,4 +166,51 @@ func BenchmarkPerf268InitialSync(b *testing.B) {
 			}
 		}
 	})
+}
+
+// BenchmarkPerf268DeltaSyncNewestToken is a poll by a client holding the
+// newest token of a calendar with a 20,000-row change log (finding 6).
+// "without-index" drops idx_sync_log_cal_token, the schema before #268.
+func BenchmarkPerf268DeltaSyncNewestToken(b *testing.B) {
+	for _, withIndex := range []bool{false, true} {
+		name := "without-index"
+		if withIndex {
+			name = "with-index"
+		}
+		b.Run(name, func(b *testing.B) {
+			db := perfDB(b)
+			ids := seedPerfCalendars(b, db, 1, 1)
+			rows := make([]calendar.SyncChangeLog, 0, 20000)
+			for i := 0; i < 20000; i++ {
+				rows = append(rows, calendar.SyncChangeLog{CalendarID: ids[0], ResourcePath: fmt.Sprintf("ev-%d.ics", i%500), ChangeType: "modified", SyncToken: fmt.Sprintf("tok-%06d", i)})
+			}
+			if err := db.CreateInBatches(rows, 1000).Error; err != nil {
+				b.Fatal(err)
+			}
+			if !withIndex {
+				if err := db.Migrator().DropIndex(&calendar.SyncChangeLog{}, "idx_sync_log_cal_token"); err != nil {
+					b.Fatal(err)
+				}
+			}
+			if err := optimizeIfAsked(db); err != nil {
+				b.Fatal(err)
+			}
+			repo := repository.NewCalendarRepository(db)
+			ctx := context.Background()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				changes, err := repo.GetChangesSinceToken(ctx, ids[0], "tok-019999")
+				if err != nil || len(changes) != 0 {
+					b.Fatal(err, len(changes))
+				}
+			}
+		})
+	}
+}
+
+func optimizeIfAsked(db *gorm.DB) error {
+	if os.Getenv("PERF268_NO_OPTIMIZE") != "" {
+		return nil
+	}
+	return database.Optimize(db)
 }

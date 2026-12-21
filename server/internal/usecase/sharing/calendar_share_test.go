@@ -299,3 +299,7 @@ func (m *mockCalendarRepo) GetCalendarObjectsMeta(context.Context, uint) ([]*cal
 func (m *mockCalendarRepo) GetCalendarObjectsOverlapping(context.Context, uint, time.Time, time.Time) ([]*calendar.CalendarObject, error) {
 	return nil, nil
 }
+
+func (m *mockCalendarRepo) PruneChangeLog(context.Context, time.Time) (int64, error) {
+	return 0, nil
+}

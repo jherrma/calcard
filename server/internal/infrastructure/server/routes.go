@@ -37,6 +37,7 @@ import (
 	searchusecase "github.com/jherrma/caldav-server/internal/usecase/search"
 	"github.com/jherrma/caldav-server/internal/usecase/sharing"
 	subscriptionusecase "github.com/jherrma/caldav-server/internal/usecase/subscription"
+	"github.com/jherrma/caldav-server/internal/usecase/synclog"
 	taskusecase "github.com/jherrma/caldav-server/internal/usecase/task"
 	userusecase "github.com/jherrma/caldav-server/internal/usecase/user"
 )
@@ -57,6 +58,10 @@ type BackgroundServices struct {
 	// BirthdayCalendars rebuilds every user's generated birthday calendar at
 	// boot and once a day (#254). Always set by SetupRoutes.
 	BirthdayCalendars *birthdayusecase.Job
+
+	// SyncLogPrune deletes WebDAV-Sync change-log rows older than
+	// sync.change_log_retention (#268). Nil when the retention is 0.
+	SyncLogPrune *synclog.PruneJob
 }
 
 // SetupRoutes registers all application routes and returns the background
@@ -667,6 +672,12 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	services := &BackgroundServices{
 		AlarmAckCleanup:   alarmAckCleanup,
 		BirthdayCalendars: birthdayusecase.NewJob(birthdayService, birthdayusecase.DailyInterval),
+	}
+	if cfg.Sync.ChangeLogRetention > 0 {
+		services.SyncLogPrune = synclog.NewPruneJob(map[string]synclog.Pruner{
+			"calendars":     calendarRepo,
+			"address books": addressBookRepo,
+		}, cfg.Sync.ChangeLogRetention, nil)
 	}
 	if cfg.Subscriptions.Enabled {
 		fetcher := subscriptionusecase.NewFetcher(subscriptionusecase.FetchOptions{
