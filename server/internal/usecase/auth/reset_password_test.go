@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -40,9 +39,8 @@ func TestResetPasswordUseCase_Execute_RejectsWeakPassword(t *testing.T) {
 		want              error
 	}{
 		{"too short", "a", user.ErrPasswordTooShort},
-		// Over bcrypt's limit: refused by the policy, not by a failed hash
-		// (which the handler would turn into a 500).
-		{"over 72 bytes", "Aa1!" + strings.Repeat("x", 69), user.ErrPasswordTooLong},
+		// The 72-byte limit is pinned once per layer: domain/user (the rule) and
+		// adapter/http/password_max_length_test.go (every endpoint; #277, finding 20).
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

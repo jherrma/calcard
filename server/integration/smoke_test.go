@@ -101,12 +101,10 @@ func TestAboutOpenSource(t *testing.T) {
 
 		// Fiber is linked into this very binary, so it must be attributed.
 		// Doubles as proof we got the real JSON rather than the SPA fallback.
+		// What a complete entry is, is pinned on the embedded manifest
+		// (usecase/about); here only that the route serves it (#277, finding 20).
 		found := false
 		for _, p := range manifest.Packages {
-			assert.NotEmpty(t, p.Name)
-			assert.NotEmpty(t, p.Version)
-			assert.NotEmpty(t, p.License, "license must be a value (possibly \"unknown\"), never empty")
-			assert.NotEmpty(t, p.URL)
 			if p.Name == "github.com/gofiber/fiber/v3" {
 				found = true
 			}
