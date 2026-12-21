@@ -1,5 +1,5 @@
 // @vitest-environment nuxt
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
@@ -28,8 +28,11 @@ function baseEvent(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
     calendar_id: 1,
     uid: 'uid-1',
     summary: 'Team sync',
-    start: '2026-02-09T11:00:00+01:00',
-    end: '2026-02-09T12:00:00+01:00',
+    // 11:00-12:00 on the machine's own clock: the tests type local wall-clock
+    // text, so a fixed-offset instant made them depend on the zone they ran in
+    // (#277, finding 4; CI runs them in UTC, check with TZ=America/Los_Angeles).
+    start: new Date(2026, 1, 9, 11, 0).toISOString(),
+    end: new Date(2026, 1, 9, 12, 0).toISOString(),
     all_day: false,
     is_recurring: false,
     ...overrides,
@@ -809,10 +812,9 @@ describe('EventForm date popups close on a click outside at once', () => {
 
     // Still inside the enter transition: no animation frame has run yet.
     document.getElementById('event-title')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    await nextTick();
-    await new Promise(resolve => setTimeout(resolve, 50));
-
-    expect(popups()).toBe(0);
+    // Poll instead of one fixed 50 ms wait, which a slow runner can outlast
+    // (#277, finding 22).
+    await vi.waitFor(() => expect(popups()).toBe(0));
   });
 
   it('closes the popup for a click outside once it is open', async () => {
@@ -822,10 +824,9 @@ describe('EventForm date popups close on a click outside at once', () => {
     await new Promise(resolve => setTimeout(resolve, 100));
 
     document.getElementById('event-title')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    await nextTick();
-    await new Promise(resolve => setTimeout(resolve, 50));
-
-    expect(popups()).toBe(0);
+    // Poll instead of one fixed 50 ms wait, which a slow runner can outlast
+    // (#277, finding 22).
+    await vi.waitFor(() => expect(popups()).toBe(0));
   });
 
   it('keeps the popup open for a click inside it', async () => {
