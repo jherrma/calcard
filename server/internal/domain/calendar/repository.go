@@ -170,9 +170,10 @@ type CalendarRepository interface {
 	// GetCalendarObjects order) that can have a VEVENT occurrence overlapping
 	// [start, end) (a zero end = unbounded): a SUPERSET, for a CalDAV
 	// calendar-query to filter exactly (#268). Every object that is not a
-	// VEVENT, has overrides or lacks the indexed times is included; the others
-	// are compared through start_time and COALESCE(recurrence_end_time,
-	// end_time) with a day of margin on each side.
+	// VEVENT, has overrides, lacks the indexed times or ends before it starts
+	// is included; the others are compared through start_time and
+	// COALESCE(recurrence_end_time, end_time) with a day of margin on each
+	// side.
 	GetCalendarObjectsOverlapping(ctx context.Context, calendarID uint, start, end time.Time) ([]*CalendarObject, error)
 
 	// GetByPath retrieves a calendar by user ID and path

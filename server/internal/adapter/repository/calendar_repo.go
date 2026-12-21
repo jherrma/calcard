@@ -277,7 +277,9 @@ const queryPrefilterMargin = 24 * time.Hour
 // GetCalendarObjectsOverlapping returns the superset of the calendar's objects
 // a VEVENT time-range calendar-query can match; see the interface. The
 // predicate is ListEvents' (start_time, COALESCE(recurrence_end_time,
-// end_time)), widened and opened up for every row it cannot bound.
+// end_time)), widened and opened up for every row it cannot bound. A row whose
+// end_time lies before its start_time (a DTEND before DTSTART, which go-webdav
+// matches on its start alone) is one of those.
 func (r *CalendarRepository) GetCalendarObjectsOverlapping(ctx context.Context, calendarID uint, start, end time.Time) ([]*calendar.CalendarObject, error) {
 	bounded := "(COALESCE(recurrence_end_time, end_time) IS NULL OR COALESCE(recurrence_end_time, end_time) > ?)"
 	args := []interface{}{start.UTC().Add(-queryPrefilterMargin)}
@@ -288,7 +290,7 @@ func (r *CalendarRepository) GetCalendarObjectsOverlapping(ctx context.Context, 
 	var objects []*calendar.CalendarObject
 	err := r.db.WithContext(ctx).
 		Where("calendar_id = ?", calendarID).
-		Where("component_type <> ? OR has_overrides = ? OR start_time IS NULL OR ("+bounded+")",
+		Where("component_type <> ? OR has_overrides = ? OR start_time IS NULL OR end_time < start_time OR ("+bounded+")",
 			append([]interface{}{calendar.ComponentEvent, true}, args...)...).
 		Order("start_time ASC, created_at ASC").
 		Find(&objects).Error
