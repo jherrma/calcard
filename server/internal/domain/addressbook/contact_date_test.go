@@ -96,6 +96,20 @@ func TestParseContactDates(t *testing.T) {
 	assert.Nil(t, dates[4].Year)
 }
 
+// An X-ABLabel longer than the label column is cut to MaxLabelRunes
+// characters (not bytes), so the insert cannot fail on PostgreSQL (#254).
+func TestParseContactDatesTruncatesLongLabel(t *testing.T) {
+	long := strings.Repeat("ä", MaxLabelRunes+40)
+	card := decodeCard(t, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:John Doe\r\n"+
+		"item1.X-ABDATE:2015-08-01\r\nitem1.X-ABLabel:"+long+"\r\n"+
+		"item2.X-ABDATE:2016-08-01\r\nitem2.X-ABLabel:"+strings.Repeat("b", MaxLabelRunes)+"\r\n"+
+		"END:VCARD\r\n")
+	dates := ParseContactDates(card)
+	require.Len(t, dates, 2)
+	assert.Equal(t, strings.Repeat("ä", MaxLabelRunes), dates[0].Label)
+	assert.Equal(t, strings.Repeat("b", MaxLabelRunes), dates[1].Label, "a label of exactly the limit is kept")
+}
+
 func TestParseContactDatesInvalidBirthday(t *testing.T) {
 	for _, v := range []string{"foo", "2023-13-40", ""} {
 		card := decodeCard(t, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:X\r\nBDAY:"+v+"\r\nEND:VCARD\r\n")

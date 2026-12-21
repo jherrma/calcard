@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/emersion/go-vcard"
 )
@@ -307,11 +308,24 @@ func ParseContactDates(card vcard.Card) []ContactDate {
 			// "Birthday" is listed as an anniversary-style date of its own.
 			label = LabelBirthday + " (date)"
 		}
-		if row, ok := fieldDate(f, label); ok {
+		if row, ok := fieldDate(f, truncateLabel(label)); ok {
 			out = append(out, row)
 		}
 	}
 	return out
+}
+
+// MaxLabelRunes is the most characters a stored date label has: the column is
+// size:255, and PostgreSQL refuses a longer value (the whole contact save would
+// fail), so a longer X-ABLabel from a DAV client or an import is cut.
+const MaxLabelRunes = 255
+
+// truncateLabel cuts label to MaxLabelRunes characters.
+func truncateLabel(label string) string {
+	if utf8.RuneCountInString(label) <= MaxLabelRunes {
+		return label
+	}
+	return string([]rune(label)[:MaxLabelRunes])
 }
 
 // ParseContactDatesFromVCard decodes vcardData and returns its dates; an
