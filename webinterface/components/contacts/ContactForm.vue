@@ -465,6 +465,12 @@ const formatBirthday = (): string => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
+// The birthday as the form would send it before any edit. The field is sent
+// only when it differs: a birthday without a year (`--0501`, `0000-05-01`)
+// cannot be shown by the picker, and sending the untouched field would remove
+// or corrupt it, while an absent key leaves BDAY as it is.
+const initialBirthdayValue = formatBirthday();
+
 const handleSubmit = () => {
   if (!validate()) return;
 
@@ -483,9 +489,12 @@ const handleSubmit = () => {
       a.street?.trim() || a.city?.trim() || a.state?.trim() || a.postal_code?.trim() || a.country?.trim()
     ),
     urls: form.urls.filter(u => u.value.trim()),
-    birthday: formatBirthday(),
     notes: form.notes.trim(),
   };
+  const birthday = formatBirthday();
+  if (birthday !== initialBirthdayValue) {
+    data.birthday = birthday;
+  }
 
   emit('submit', data, selectedPhoto.value || undefined, photoRemoved.value);
 };
