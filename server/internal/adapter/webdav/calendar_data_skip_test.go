@@ -21,6 +21,12 @@ func TestPropfindServesCalendarData(t *testing.T) {
 		`<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:getetag/></D:prop></D:propfind>`:                                               false,
 		`<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:getetag/><D:getcontenttype/><D:resourcetype/></D:prop></D:propfind>`:           false,
 		`<?xml version="1.0"?><D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><C:calendar-data/></D:prop></D:propfind>`: true,
+		// Malformed: go-webdav answers <prop> next to <allprop>/<propname> as
+		// allprop/propname, whichever comes first, so the data must be read.
+		`<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:getetag/></D:prop><D:allprop/></D:propfind>`:  true,
+		`<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:allprop/><D:prop><D:getetag/></D:prop></D:propfind>`:  true,
+		`<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:getetag/></D:prop><D:propname/></D:propfind>`: true,
+		`<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:propname/></D:propfind>`:                              true,
 	} {
 		assert.Equal(t, want, propfindServesCalendarData([]byte(body)), body)
 	}
@@ -100,4 +106,16 @@ func TestPropfindWithoutCalendarDataReadsNoBodies(t *testing.T) {
 	status, body, _ = f.do(t, "PROPFIND", url, "1", "")
 	require.Equal(t, http.StatusMultiStatus, status, body)
 	assert.Equal(t, 12, strings.Count(body, "BEGIN:VCALENDAR"), "allprop encodes calendar-data")
+
+	// A malformed body with both <prop> and <allprop>, in either order, is
+	// allprop to go-webdav: the data is read and served, never a panic on a
+	// nil Data.
+	for _, pf := range []string{
+		`<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:getetag/></D:prop><D:allprop/></D:propfind>`,
+		`<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:allprop/><D:prop><D:getetag/></D:prop></D:propfind>`,
+	} {
+		status, body, _ = f.do(t, "PROPFIND", url, "1", pf)
+		require.Equal(t, http.StatusMultiStatus, status, body)
+		assert.Equal(t, 12, strings.Count(body, "BEGIN:VCALENDAR"), pf)
+	}
 }

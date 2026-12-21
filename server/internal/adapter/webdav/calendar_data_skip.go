@@ -2,6 +2,7 @@ package webdav
 
 import (
 	"context"
+	"encoding/xml"
 	"time"
 
 	"github.com/emersion/go-ical"
@@ -28,13 +29,21 @@ func calendarDataSkipped(ctx context.Context) bool {
 // encodes every property it knows, calendar-data included, and a named
 // calendar-data prop does. propname only lists names, but is kept on the
 // decoding path, the old behaviour, since it is rare.
+//
+// Only a body with a <prop> and neither <allprop> nor <propname> may skip the
+// data. A malformed body holding <prop> next to <allprop> is answered by
+// go-webdav as allprop (parsePropfindRequest would give <prop> precedence),
+// and go-webdav would then encode calendar-data from a nil Data and panic.
 func propfindServesCalendarData(body []byte) bool {
-	req := parsePropfindRequest(body)
-	if req.all {
+	var req propfindReq
+	if err := xml.Unmarshal(body, &req); err != nil {
+		return true // empty or unreadable: allprop
+	}
+	if req.Prop == nil || req.AllProp != nil || req.PropName != nil {
 		return true
 	}
-	for _, n := range req.names {
-		if n.Local == "calendar-data" {
+	for _, r := range req.Prop.Raw {
+		if r.XMLName.Local == "calendar-data" {
 			return true
 		}
 	}
