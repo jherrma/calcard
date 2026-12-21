@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/jherrma/caldav-server/internal/domain/user"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -53,22 +52,6 @@ func (r *gormAppPasswordRepo) CountByUserID(ctx context.Context, userID uint) (i
 		Where("user_id = ? AND revoked_at IS NULL", userID).
 		Count(&count).Error
 	return count, err
-}
-
-func (r *gormAppPasswordRepo) FindValidForUser(ctx context.Context, userID uint, password string) (*user.AppPassword, error) {
-	var aps []user.AppPassword
-	// We might have multiple app passwords, we need to check each one
-	if err := r.db.WithContext(ctx).Where("user_id = ? AND revoked_at IS NULL", userID).Find(&aps).Error; err != nil {
-		return nil, err
-	}
-
-	for _, ap := range aps {
-		if err := bcrypt.CompareHashAndPassword([]byte(ap.PasswordHash), []byte(password)); err == nil {
-			return &ap, nil
-		}
-	}
-
-	return nil, nil
 }
 
 // UpdateLastUsed updates the last used timestamp and IP

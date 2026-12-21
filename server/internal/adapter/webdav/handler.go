@@ -37,6 +37,9 @@ type Handler struct {
 	carddavCredRepo user.CardDAVCredentialRepository
 	jwtManager      user.TokenProvider
 	basicLimiter    BasicAuthLimiter
+	// verify answers bcrypt comparisons of a hash already verified recently
+	// (#268): see verifyCache for what is and is not cached.
+	verify *verifyCache
 }
 
 // BasicAuthLimiter throttles failed Basic-auth attempts (#193). Admit runs
@@ -81,6 +84,7 @@ func NewHandler(
 		caldavCredRepo:  caldavCredRepo,
 		carddavCredRepo: carddavCredRepo,
 		jwtManager:      jwtManager,
+		verify:          newVerifyCache(verifyCacheTTL, verifyCacheMaxEntries),
 	}
 }
 
@@ -187,9 +191,9 @@ func (h *Handler) authenticate() fiber.Handler {
 				_ = bcrypt.CompareHashAndPassword(dummyBcryptHash, []byte(password))
 			}
 			if u != nil {
-				ap, _ := h.appPwdRepo.FindValidForUser(c.Context(), u.ID, password)
+				ap, accountOK := h.matchAccountPassword(c.Context(), u, password)
 				if ap == nil {
-					if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)); err != nil {
+					if !accountOK {
 						u = nil
 					}
 				} else {
@@ -217,7 +221,7 @@ func (h *Handler) authenticate() fiber.Handler {
 				// Try CalDAV credential
 				cred, _ := h.caldavCredRepo.GetByUsername(c.Context(), emailOrUsername)
 				if cred != nil && cred.IsValid() {
-					if err := bcrypt.CompareHashAndPassword([]byte(cred.PasswordHash), []byte(password)); err == nil {
+					if h.verify.matches(cred.PasswordHash, password) {
 						u, _ = h.userRepo.GetByID(c.Context(), cred.UserID)
 						if u != nil {
 							c.Locals("can_write", cred.CanWrite())
@@ -232,7 +236,7 @@ func (h *Handler) authenticate() fiber.Handler {
 				if u == nil {
 					cardCred, _ := h.carddavCredRepo.GetByUsername(c.Context(), emailOrUsername)
 					if cardCred != nil && cardCred.IsValid() {
-						if err := bcrypt.CompareHashAndPassword([]byte(cardCred.PasswordHash), []byte(password)); err == nil {
+						if h.verify.matches(cardCred.PasswordHash, password) {
 							u, _ = h.userRepo.GetByID(c.Context(), cardCred.UserID)
 							if u != nil {
 								c.Locals("can_write", cardCred.CanWrite())
@@ -287,6 +291,32 @@ func (h *Handler) authenticate() fiber.Handler {
 		c.Locals("user", u)
 		return c.Next()
 	}
+}
+
+// matchAccountPassword checks password against the account's live app
+// passwords and its primary password: the app password it matches (nil for
+// none) and, when none matched, whether the primary password did. App
+// passwords are tried first, as they always were. A comparison verified within
+// the cache TTL is tried before any bcrypt runs, so a client that keeps using
+// one credential costs no bcrypt at all, however many app passwords the
+// account has; only then is every hash compared with bcrypt, in the old order.
+// A lookup error counts as no app password, as before.
+func (h *Handler) matchAccountPassword(ctx context.Context, u *user.User, password string) (*user.AppPassword, bool) {
+	aps, _ := h.appPwdRepo.ListByUserID(ctx, u.ID)
+	for i := range aps {
+		if h.verify.cached(aps[i].PasswordHash, password) {
+			return &aps[i], false
+		}
+	}
+	if h.verify.cached(u.PasswordHash, password) {
+		return nil, true
+	}
+	for i := range aps {
+		if h.verify.matches(aps[i].PasswordHash, password) {
+			return &aps[i], false
+		}
+	}
+	return nil, h.verify.matches(u.PasswordHash, password)
 }
 
 func (h *Handler) Handler() fiber.Handler {
