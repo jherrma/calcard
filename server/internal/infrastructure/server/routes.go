@@ -488,7 +488,8 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	caldavBackend := webdav.NewCalDAVBackend(calendarRepo, userRepo, shareRepo).
 		WithSubscriptions(subscriptionRepo).
 		WithBirthdayCalendars(birthdayService)
-	carddavBackend := webdav.NewCardDAVBackend(addressBookRepo, userRepo, abShareRepo)
+	carddavBackend := webdav.NewCardDAVBackend(addressBookRepo, userRepo, abShareRepo).
+		WithMaxResourceSize(cfg.Security.BodyLimit())
 	davHandler := webdav.NewHandler(caldavBackend, carddavBackend, userRepo, appPwdRepo, caldavCredRepo, carddavCredRepo, jwtManager)
 	// DAV Basic auth accepts the account's primary password on every request,
 	// so it gets the per-account login allowance (#193) — but only FAILED

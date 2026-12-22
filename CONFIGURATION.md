@@ -111,8 +111,11 @@ uses `net/smtp.SendMail`) and has no further TLS options:
 | `enabled`          | `CALDAV_SECURITY_HEADERS_ENABLED` | `true`     | Enable/disable security headers (Helmet) and general protection. |
 | `hsts_enabled`     | `CALDAV_HSTS_ENABLED`             | `false`    | Enable HTTP Strict Transport Security (HSTS).                    |
 | `hsts_max_age`     | `CALDAV_HSTS_MAX_AGE`             | `31536000` | Max age for HSTS (1 year).                                       |
-| `max_request_size` | `CALDAV_MAX_REQUEST_SIZE`         | `10485760` | Max body size in bytes (10MB).                                   |
+| `max_request_size` | `CALDAV_MAX_REQUEST_SIZE`         | `10485760` | Max request body size in bytes (10MB); see below.                |
 | `request_timeout`  | `CALDAV_REQUEST_TIMEOUT`          | `30s`      | Individual request timeout.                                      |
+
+- A body over `max_request_size` is refused with a 413. CardDAV advertises the same value to clients as `max-resource-size`. A value `<= 0` means the default.
+- Imports are also limited to 10 MB of data; raising `max_request_size` does not raise that limit.
 
 ### Rate Limit Section (`rate_limit:`)
 

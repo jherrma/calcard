@@ -287,8 +287,7 @@ type CORSConfig struct {
 }
 
 // DefaultMaxRequestSize is the request body cap (security.max_request_size)
-// when none is configured: 10 MB. The server's fallback and the CardDAV
-// max-resource-size it advertises use this one value.
+// when none is configured: 10 MB. See SecurityConfig.BodyLimit.
 const DefaultMaxRequestSize int64 = 10 * 1024 * 1024
 
 // SecurityConfig contains general security settings
@@ -298,6 +297,16 @@ type SecurityConfig struct {
 	HSTSMaxAge     int           `yaml:"hsts_max_age" env:"CALDAV_HSTS_MAX_AGE"`
 	MaxRequestSize int64         `yaml:"max_request_size" env:"CALDAV_MAX_REQUEST_SIZE"` // Bytes
 	RequestTimeout time.Duration `yaml:"request_timeout" env:"CALDAV_REQUEST_TIMEOUT"`
+}
+
+// BodyLimit is the request body cap in effect: MaxRequestSize, or the default
+// when it is not positive. The server enforces this value and CardDAV
+// advertises it as max-resource-size, so the two cannot differ (#280).
+func (c SecurityConfig) BodyLimit() int64 {
+	if c.MaxRequestSize <= 0 {
+		return DefaultMaxRequestSize
+	}
+	return c.MaxRequestSize
 }
 
 // RegistrationConfig controls self-service account registration. The zero value
