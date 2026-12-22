@@ -87,8 +87,11 @@ const backfillContactDatesMarkerKey = "migration.backfill_contact_dates.v1"
 // backfillContactDates derives the contact_dates rows (#254) of every live
 // contact stored before the table existed. ONE-SHOT: it claims
 // backfillContactDatesMarkerKey in the same transaction as its writes; every
-// write path keeps the rows current afterwards. It is safe to run again
-// (delete the marker row): each contact's rows are deleted and re-derived from
+// write path keeps the rows current afterwards. A binary from before #254 does
+// not: a contact it changes keeps its old rows, one it creates has none and one
+// it deletes leaves its rows behind (the joins hide those). So after a
+// downgrade and an upgrade again delete the marker row to re-run it, and
+// restart. It is safe to run again: each contact's rows are deleted and re-derived from
 // its vCard, the source of truth, so a second run leaves the same rows. A
 // vCard that does not decode, or a date that does not parse, yields no row.
 // It writes nothing but contact_dates: no ETag, sync token or updated_at
