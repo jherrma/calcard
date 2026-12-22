@@ -16,7 +16,7 @@ import (
 )
 
 // TestCalDAVVTODOTimeRangeReport is the end-to-end test of the VTODO
-// time-range calendar-query (#170, story 17): Thunderbird's and DAVx5's
+// time-range calendar-query (#170): Thunderbird's and DAVx5's
 // due-date views send <comp-filter name="VTODO"><time-range/></comp-filter>,
 // which go-webdav answered with no non-recurring task at all. One DAV-written
 // task per row of the RFC 4791 §9.9 VTODO table, three repeating tasks and an

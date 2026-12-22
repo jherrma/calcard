@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// SCOPE: the preference registry itself. Story 046 added a SECOND way for a key
-// to be valid — a pattern, for values that cannot be enumerated — next to the
+// SCOPE: the preference registry itself. There is a SECOND way for a key to
+// be valid — a pattern, for values that cannot be enumerated — next to the
 // original closed sets. These tests pin the invariants that keep the two styles
 // from disagreeing about which keys exist.
 

@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// #169 story 14: how CalCard behaves when alarms come from, or go to, a CalDAV
+// #169: how CalCard behaves when alarms come from, or go to, a CalDAV
 // client. Everything is asserted through DAV, REST and MCP.
 //
 // Design decisions pinned here (spec r6):

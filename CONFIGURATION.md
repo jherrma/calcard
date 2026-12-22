@@ -23,7 +23,7 @@ All configuration options can be set via environment variables. The mapping is d
 | YAML Key    | Env Var            | Default  | Description                                                                                    |
 | :---------- | :----------------- | :------- | :--------------------------------------------------------------------------------------------- |
 | `data_dir`  | `CALDAV_DATA_DIR`  | `./data` | Directory where SQLite database and other data files are stored.                               |
-| `log_level` | `CALDAV_LOG_LEVEL` | `info`   | Logging intensity (`debug`, `info`, `warn`, `error`).                                          |
+| `log_level` | `CALDAV_LOG_LEVEL` | `info`   | Accepted but **currently without effect**: the server always logs at `info`.                    |
 | `log_payloads` | `CALDAV_LOG_PAYLOADS` | `false` | **Debugging only.** Logs every request (method, URL, headers, status) and the full body of requests under `/dav` and `/.well-known` (capped at 64 KiB) to stdout. `Authorization`/`Cookie` headers are redacted and non-DAV bodies (login etc.) are never logged. Writes user data to the log — leave off in production. |
 | `base_url`  | `CALDAV_BASE_URL`  | empty    | The public URL clients reach the server at (e.g. `https://caldav.example.com` or `http://<nas-ip>:8751`), an absolute `http(s)` URL. **Required when SMTP or an OAuth provider is configured** — e-mailed verification/reset links and OAuth redirect URIs are built from it and never from a request (a forged `Host` header would otherwise let an attacker point someone's reset link at their own server). Optional otherwise: when empty, the URLs the API returns to the caller (the DAV server URL shown with a new app password, a calendar's `public_url`) are derived from the request — `https` only if this server terminated TLS, host from the `Host` header. |
 | `trust_forwarded_headers` | `CALDAV_TRUST_FORWARDED_HEADERS` | `false` | Only used while `base_url` is empty: derive the scheme and host from `X-Forwarded-Proto` / `X-Forwarded-Host`. Enable it **only** behind a reverse proxy that overwrites those headers; otherwise any client could set them. It does not change the client IP used for rate limiting. |
@@ -203,7 +203,7 @@ counts as "an account has existed" and first-run setup stays closed.
 
 ### MCP Section (`mcp:`)
 
-Controls the Model Context Protocol endpoint at `/mcp` (story 104), which lets an
+Controls the Model Context Protocol endpoint at `/mcp`, which lets an
 AI assistant read and manage a user's calendars and contacts. Access always
 requires an MCP access token that the user mints themselves under
 **Settings → MCP Access**, so the endpoint exposes nothing on its own — but
@@ -223,7 +223,7 @@ be a whole conversation turn's worth of work.
 
 ### Subscriptions Section (`subscriptions:`)
 
-Controls remote calendar subscriptions (story 100) — the background worker that
+Controls remote calendar subscriptions — the background worker that
 mirrors third-party iCalendar feeds into read-only calendars, and the
 `/api/v1/calendar-subscriptions` endpoints behind **Settings → Subscriptions**.
 
@@ -295,7 +295,7 @@ rows after the sync token it holds.
 | `enabled`           | `CALDAV_CORS_ENABLED`           | `false`               | Enable Cross-Origin Resource Sharing.          |
 | `allowed_origins`   | `CALDAV_CORS_ALLOWED_ORIGINS`   | `*`                   | List of allowed origins (comma-separated env). |
 | `expose_headers`    | `CALDAV_CORS_EXPOSE_HEADERS`    | `ETag,DAV,Allow,Link` | Headers exposed to the browser.                |
-| `allow_credentials` | `CALDAV_CORS_ALLOW_CREDENTIALS` | `true`                | Allow credentials (cookies, auth).             |
+| `allow_credentials` | `CALDAV_CORS_ALLOW_CREDENTIALS` | `false`               | Allow credentials (cookies, auth).             |
 | `max_age`           | `CALDAV_CORS_MAX_AGE`           | `86400`               | Preflight cache lifetime (24h).                |
 
 ### OAuth Section (`oauth:`)

@@ -65,7 +65,7 @@ func blockHas(b []string, line string) bool {
 	return false
 }
 
-// TestAlarmRemindersRoundTrip (#169 story 11, event part): reminders written by
+// TestAlarmRemindersRoundTrip (#169, event part): reminders written by
 // REST create and PATCH land as VALARMs in the DAV object, and an edit keeps
 // every VALARM it does not own byte for byte.
 func TestAlarmRemindersRoundTrip(t *testing.T) {
@@ -288,7 +288,7 @@ func TestAlarmRemindersSharing(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, status)
 }
 
-// TestAlarmRemindersRoundTripTasks (#169 story 12, task part): reminders
+// TestAlarmRemindersRoundTripTasks (#169, task part): reminders
 // written by REST create and PATCH land as VALARMs with RELATED=END in the DAV
 // object, relative to DUE, and an edit keeps every VALARM it does not own byte
 // for byte (also on a recurring task and across complete/uncomplete).
@@ -466,7 +466,7 @@ func seqAfter(t *testing.T, lines []string) string {
 }
 
 // ---------------------------------------------------------------------------
-// #169 story 13: all-day reminders and the REST/MCP date shift (D23).
+// #169: all-day reminders and the REST/MCP date shift (D23).
 // ---------------------------------------------------------------------------
 
 // mcpSession initialises an MCP session for a token minted from jwt and returns

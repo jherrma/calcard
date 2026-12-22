@@ -21,7 +21,7 @@ func taskJSON(t *testing.T, resp TaskResponse) map[string]any {
 	return out
 }
 
-// TestNewTaskResponse pins the TaskResponse rules of #170 story 08: UTC "Z"
+// TestNewTaskResponse pins the TaskResponse rules of #170: UTC "Z"
 // times, an all-day due date as due_date only, start/start_date by DTSTART's
 // own value type, lower-case status, completed, priority/percent null when
 // absent, the recurrence, and both calendar ids.
@@ -186,7 +186,7 @@ func TestUpdateTaskRequestAbsentVsNull(t *testing.T) {
 }
 
 // TestNewTaskSummaryResponse pins the wire shape of GET /api/v1/tasks/summary
-// (#170 story 13): the four totals and by_calendar keyed by calendar UUID
+// (#170): the four totals and by_calendar keyed by calendar UUID
 // with open and overdue only; by_calendar is {} (never null) without lists.
 func TestNewTaskSummaryResponse(t *testing.T) {
 	render := func(resp TaskSummaryResponse) string {

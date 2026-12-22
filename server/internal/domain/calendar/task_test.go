@@ -23,8 +23,8 @@ func vtodo(props ...string) []string {
 
 func timePtr(t time.Time) *time.Time { return &t }
 
-// TestTaskDetails pins the task fields that have no denormalized column (#170
-// story 08): DTSTART with its value type, and the recurrence. They are read
+// TestTaskDetails pins the task fields that have no denormalized column (#170):
+// DTSTART with its value type, and the recurrence. They are read
 // from the master VTODO; a recurring task is never expanded.
 func TestTaskDetails(t *testing.T) {
 	cases := []struct {
@@ -120,7 +120,7 @@ func TestTaskDoneStatuses(t *testing.T) {
 	assert.Equal(t, calendar.TaskStatusCompleted, calendar.TaskDoneStatuses()[0])
 }
 
-// TestTaskDayOf pins "now" and "today" of the task counts (#170 story 13):
+// TestTaskDayOf pins "now" and "today" of the task counts (#170):
 // as_of's own UTC offset decides the date, never UTC's date and never the
 // server's zone; every field is UTC; the day of a fixed offset is 24 hours.
 func TestTaskDayOf(t *testing.T) {

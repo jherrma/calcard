@@ -1,5 +1,5 @@
 /**
- * Sharing types (story 043).
+ * Sharing types.
  *
  * Calendars and address books expose an IDENTICAL /shares sub-resource — same
  * request body, same response fields — which is what lets a single store and a

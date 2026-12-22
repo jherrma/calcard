@@ -87,7 +87,7 @@ type JWTConfig struct {
 	ResetExpiry   time.Duration `yaml:"reset_expiry" env:"CALDAV_PASSWORD_RESET_EXPIRY"`
 }
 
-// MCPConfig controls the Model Context Protocol endpoint (story 104).
+// MCPConfig controls the Model Context Protocol endpoint.
 //
 // Enabled defaults to true: the endpoint is useless without an MCP token, which
 // a user has to mint deliberately, so shipping it off by default would only
@@ -161,7 +161,7 @@ type SyncConfig struct {
 	ChangeLogRetention time.Duration `yaml:"change_log_retention" env:"CALDAV_SYNC_CHANGE_LOG_RETENTION"`
 }
 
-// SubscriptionConfig controls remote calendar subscriptions (story 100) — the
+// SubscriptionConfig controls remote calendar subscriptions — the
 // background worker that mirrors third-party iCalendar feeds into read-only
 // calendars.
 //

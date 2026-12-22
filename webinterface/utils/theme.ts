@@ -1,5 +1,5 @@
 /**
- * Theme primitives for story 046 — the single source of truth for *how* a theme
+ * Theme primitives — the single source of truth for *how* a theme
  * is stored and applied. `useTheme()` owns the reactive state; this module owns
  * the constants and the pure/DOM-poking functions underneath it.
  *
@@ -125,8 +125,8 @@ export function writeStoredThemeMode(mode: ThemeMode): void {
  *
  * `color-scheme` is set alongside the class so the browser's own chrome follows
  * along: scrollbars, native form controls, the canvas behind the page and the
- * default text-selection colours. That is what covers the story's "scrollbars
- * styled for dark mode" criterion — no scrollbar CSS of our own required.
+ * default text-selection colours. No scrollbar CSS of our own is
+ * required for dark mode.
  */
 export function applyResolvedTheme(theme: ResolvedTheme): void {
   if (typeof document === 'undefined') return;

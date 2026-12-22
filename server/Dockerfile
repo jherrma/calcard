@@ -12,7 +12,7 @@ WORKDIR /web
 COPY webinterface/package.json webinterface/pnpm-lock.yaml ./
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
 COPY webinterface/ .
-# Refresh the npm attribution manifest from the installed node_modules (#101).
+# Refresh the npm attribution manifest from the installed node_modules.
 # Tolerant on purpose: public/open-source.json is committed and up to date, so a
 # generator hiccup must not break the image — it only means the manifest stays at
 # its committed state.
@@ -41,7 +41,7 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY server/cmd ./cmd
 COPY server/internal ./internal
 COPY server/tools ./tools
-# Refresh the Go attribution manifest that internal/usecase/about embeds (#101).
+# Refresh the Go attribution manifest that internal/usecase/about embeds.
 # Tolerant on purpose: the manifest is committed, so the endpoint works even if
 # this step is skipped or the module cache lacks a LICENSE file — a failure here
 # only means the embedded list stays at its committed state.

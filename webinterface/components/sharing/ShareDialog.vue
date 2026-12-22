@@ -8,7 +8,7 @@
     @update:visible="$emit('update:visible', $event)"
   >
     <div class="pt-2 space-y-6">
-      <!-- Explicit status line (story 043 AC "shows current share status"). The
+      <!-- Explicit status line of the current sharing. The
            two states are INDEPENDENT — a calendar can be shared with named
            people and publicly linked at the same time — so this renders one tag
            per fact rather than a single tri-state. Suppressed while the list is

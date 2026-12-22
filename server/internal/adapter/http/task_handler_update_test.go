@@ -19,7 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Tests for PATCH …/tasks/:task_id (story 170-11).
+// Tests for PATCH …/tasks/:task_id (#170).
 
 // patch sends PATCH /api/v1/calendars/<path> with a JSON body and optional
 // extra headers.
@@ -390,7 +390,7 @@ func TestTaskHandlerUpdateServerErrors(t *testing.T) {
 	})
 }
 
-// TestTaskHandlerReminders_Write (#169 story 12): `reminders` on create and
+// TestTaskHandlerReminders_Write (#169): `reminders` on create and
 // PATCH (absent / null / [] / array) and the 400s with their texts.
 func TestTaskHandlerReminders_Write(t *testing.T) {
 	f := setupTaskHandlerTest(t)

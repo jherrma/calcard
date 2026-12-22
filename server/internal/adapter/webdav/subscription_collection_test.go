@@ -17,7 +17,7 @@ import (
 )
 
 // TestOwnedSubscriptionCollectionListing is the regression test for F21: the
-// owner of a subscribed calendar (story 100) must be able to list its members
+// owner of a subscribed calendar must be able to list its members
 // with a Depth 1 PROPFIND. GetCalendar used to map the collection with the
 // read-only-capped permission, so it was addressed like a share (by UUID), and
 // emersion's member listing under that unresolvable URL turned the whole

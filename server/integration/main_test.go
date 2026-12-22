@@ -84,7 +84,7 @@ func runTests(m *testing.M) (int, error) {
 		// would default to.
 		Alarms: config.AlarmConfig{AckRetention: 720 * time.Hour},
 		// CleanupInterval stays zero: the cleanup job is off in the suite.
-		// Same literal-config trap for subscriptions (story 100). The worker
+		// Same literal-config trap for subscriptions. The worker
 		// interval is left at zero on purpose: the tests drive refreshes
 		// explicitly, and a ticker firing mid-suite would fetch feeds nothing
 		// asked for.

@@ -39,7 +39,7 @@ func (uc *CalendarImportUseCase) target(ctx context.Context, userID uint, calend
 	if err != nil {
 		return nil, err
 	}
-	// A subscribed calendar (story 100) mirrors a remote feed: anything
+	// A subscribed calendar mirrors a remote feed: anything
 	// imported into it survives only until the next refresh, which replaces
 	// the collection's contents wholesale. Accepting the import and reporting
 	// "42 events imported" would be a lie with a delay on it.

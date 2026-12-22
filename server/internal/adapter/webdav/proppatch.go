@@ -70,7 +70,7 @@ func (h *Handler) handleCollectionProppatch(c fiber.Ctx, ctx context.Context, re
 		}
 		// Ownership, not PermissionOwner: renaming or recolouring a
 		// collection is the owner's prerogative, and ResolvePath caps a
-		// subscribed calendar (story 100) at read-only, which would
+		// subscribed calendar at read-only, which would
 		// otherwise stop its owner renaming their own subscription.
 		if cal.UserID != u.ID {
 			return c.SendStatus(http.StatusForbidden)

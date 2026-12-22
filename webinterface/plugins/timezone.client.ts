@@ -1,6 +1,6 @@
 /**
  * Fills the user's `timezone` preference from the browser the first time they
- * are signed in (#169, story 02), "set-if-empty" on the server.
+ * are signed in (#169), "set-if-empty" on the server.
  *
  * One `PUT /api/v1/users/me/preferences/timezone-default` per tab and per
  * authenticated period: it fires when `isAuthenticated` turns true (password

@@ -41,7 +41,7 @@ type Calendar struct {
 	PublicEnabled       bool       `gorm:"default:false" json:"public_enabled"`
 	PublicEnabledAt     *time.Time `json:"public_enabled_at,omitempty"`
 	// Subscribed marks a calendar as the local mirror of a remote iCalendar
-	// feed (story 100). Its details live in the CalendarSubscription sidecar.
+	// feed. Its details live in the CalendarSubscription sidecar.
 	//
 	// The flag makes the collection read-only to EVERY write path — REST,
 	// CalDAV and MCP alike, and to the owner as much as to a sharee: the next
@@ -125,7 +125,7 @@ func (c *Calendar) UpdateSyncTokens() {
 }
 
 // EffectivePermission caps a resolved permission at read-only for a subscribed
-// calendar (story 100).
+// calendar.
 //
 // It is the single place the "a subscription is read-only" rule is expressed,
 // and every adapter that resolves a permission — REST, CalDAV, MCP — funnels

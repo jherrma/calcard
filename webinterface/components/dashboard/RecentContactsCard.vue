@@ -39,7 +39,7 @@
 
     <template #footer>
       <!-- Honest about what "recent" means here: the API can sort by update time,
-           but nothing records what the user merely VIEWED (story 042). -->
+           but nothing records what the user merely VIEWED. -->
       <span>Most recently updated contacts</span>
     </template>
   </DashboardWidgetCard>

@@ -5,7 +5,7 @@
         surface-500 rather than the 200/800 this used to be: at 1.2:1 light and
         1.3:1 dark the status code was not de-emphasized, it was invisible. The
         heading below still carries the meaning, but the number is the part
-        someone reads out when reporting a problem (story 046 contrast pass).
+        someone reads out when reporting a problem (contrast pass).
       -->
       <h1 class="text-8xl font-bold text-surface-500 dark:text-surface-500 mb-4">
         {{ error?.statusCode || 500 }}

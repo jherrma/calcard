@@ -6,8 +6,8 @@ This is the backend for the CalCard project, a modern, self-hostable CalDAV/Card
 
 1.  Ensure you have Go 1.27+ installed.
 2.  Navigate to this directory: `cd server`
-3.  Install dependencies: `go mod tidy`
-4.  Run the server: `go run ./cmd/server`
+3.  Download dependencies: `go mod download`
+4.  Run the server: `go run ./cmd/server` (SQLite in `./data`, port 8080). A config file is read only when it is named: `go run ./cmd/server --config config.yaml` or `CALDAV_CONFIG_PATH`
 
 ## Configuration
 
@@ -33,7 +33,7 @@ The server supports logging in via OAuth2/OIDC providers (Google, Microsoft, etc
 
 #### 1. Configure Providers in `config.yaml`
 
-Create a `config.yaml` file in the `server` directory if it doesn't exist. Add your provider credentials:
+Create a `config.yaml` file (start the server with `--config config.yaml`), and set `base_url`, which OAuth requires. Add your provider credentials:
 
 ```yaml
 oauth:
@@ -108,7 +108,7 @@ go test ./...
 
 ### Integration tests
 
-A separate, end-to-end suite lives in `server/integration/`. It boots the real Fiber server in-process on a random localhost port via `server.New(cfg, db)` and exercises the live stack over a real TCP socket — REST, CalDAV, and CardDAV — with real GORM queries against a fresh SQLite DB in a temporary directory. Nothing is mocked.
+A separate, end-to-end suite lives in `server/integration/`. It boots the real Fiber server in-process on a random localhost port via `server.New(cfg, db)` and exercises the live stack over a real TCP socket — REST, CalDAV, and CardDAV — with real GORM queries against a fresh SQLite DB in a temporary directory (or PostgreSQL, with `CALCARD_TEST_DB_DRIVER=postgres`; see `integration/CLAUDE.md`). Nothing is mocked.
 
 The suite is gated behind the `integration` build tag so the default `go test ./...` run stays quick.
 
@@ -122,7 +122,7 @@ go test -tags=integration ./integration/... -v
 go test -tags=integration -race ./integration/... -v
 ```
 
-What's covered:
+What's covered, among others:
 
 - First-boot: `GET /system/settings` reports `admin_configured=false` on a pristine DB, then flips to `true` once the first user self-registers.
 - Auth: register (admin + a second self-registered user), login, refresh, change password, logout (and the token invalidation that goes with it).
@@ -141,7 +141,7 @@ See `server/integration/CLAUDE.md` for guidance on adding new integration tests 
 
 - Go 1.27+
 - GCC and SQLite dev libraries (for CGO/SQLite support)
-- Node.js 18+ and npm (for the web interface)
+- Node.js 26+ and pnpm (for the web interface)
 
 ### Backend
 
@@ -164,11 +164,11 @@ See `server/integration/CLAUDE.md` for guidance on adding new integration tests 
 
     ```bash
     cd webinterface
-    npm install
-    npm run build
+    pnpm install --frozen-lockfile
+    pnpm generate
     ```
 
-2.  The build output is in `webinterface/.output/public/`. Serve it with any static file server or reverse proxy (e.g., Nginx, Caddy) and point the `NUXT_PUBLIC_API_BASE_URL` environment variable at the backend.
+2.  The build output is in `webinterface/.output/public/`. The server serves it itself when it is copied to `public/` in its working directory (as the Docker image does). To host it on another origin with a static file server or reverse proxy, set `NUXT_PUBLIC_API_BASE_URL` to the backend **while building** (it is baked into the bundle) and enable CORS on the server.
 
 ### Docker
 
@@ -188,16 +188,16 @@ The Dockerfile produces a minimal Alpine-based image with a statically linked bi
 |----------|---------|-------------|
 | `CALDAV_SERVER_HOST` | `0.0.0.0` | Listen address |
 | `CALDAV_SERVER_PORT` | `8080` | Listen port |
-| `CALDAV_JWT_SECRET` | — | **Required.** Secret for signing JWTs |
+| `CALDAV_JWT_SECRET` | — | Secret for signing JWTs, at least 16 characters. When empty, one is generated and stored in the database |
 | `CALDAV_BASE_URL` | — | Public-facing URL. Required with SMTP/OAuth; when empty, returned URLs follow the request's Host |
 | `CALDAV_DATA_DIR` | `/data` | Data directory (SQLite DB, uploads) |
 | `CALDAV_DB_HOST` | — | PostgreSQL host (omit for SQLite) |
 | `CALDAV_DB_PORT` | `5432` | PostgreSQL port |
 | `CALDAV_DB_USER` | — | PostgreSQL user |
 | `CALDAV_DB_PASSWORD` | — | PostgreSQL password |
-| `CALDAV_DB_NAME` | — | PostgreSQL database name |
+| `CALDAV_DB_NAME` | `caldav` | PostgreSQL database name |
 
-See `configs/config.yaml.example` for the full configuration reference.
+See [`CONFIGURATION.md`](../CONFIGURATION.md) for the full configuration reference.
 
 ## Architecture
 

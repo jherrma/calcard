@@ -9,7 +9,7 @@ import { useContactsStore } from '~/stores/contacts';
 import type { Calendar } from '~/types/calendar';
 import type { AddressBook } from '~/types/contacts';
 
-// SCOPE: the "Shared with me" overview (story 043). Its two list actions swallow
+// SCOPE: the "Shared with me" overview. Its two list actions swallow
 // their failures into their own store's `error` field, so a broken backend and
 // "nothing is shared with you" produce the SAME empty `rows`. This page must
 // distinguish them: an affirmative "nothing has been shared with you" on a

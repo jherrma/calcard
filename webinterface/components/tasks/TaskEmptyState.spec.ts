@@ -5,9 +5,9 @@ import { defineComponent, h } from 'vue';
 import TaskEmptyState from './TaskEmptyState.vue';
 import type { TaskEmptyVariant } from '~/types/tasks';
 
-// SCOPE (#170 story 25, spec §7.5, DECISIONS 4): the four empty states, with
+// SCOPE (#170, spec §7.5, DECISIONS 4): the four empty states, with
 // the spec's exact copy, one action each (none for an empty list: the
-// quick-add takes the focus there, story 26) and decorative marks only.
+// quick-add takes the focus there) and decorative marks only.
 
 const ButtonStub = defineComponent({
   name: 'Button',

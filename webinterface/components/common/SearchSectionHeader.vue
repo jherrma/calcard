@@ -1,5 +1,5 @@
 <template>
-  <!-- Category header for a global-search result group (story 044). Badge is not
+  <!-- Category header for a global-search result group. Badge is not
        in the PrimeVue include list, so the count is a plain pill. -->
   <div class="flex items-center gap-2 px-3 pt-2 pb-1">
     <span class="text-xs font-semibold uppercase tracking-wide text-surface-500 dark:text-surface-400">{{ label }}</span>

@@ -9,7 +9,7 @@ import type { Calendar, CalendarEvent } from '~/types/calendar';
 // the store's `const api = useApi(); await api(url, opts)` usage.
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
 mockNuxtImport('useApi', () => () => apiMock);
-// The reminder refresh hook (#169, story 16) is a lazy import of the alarms store: stand in for it.
+// The reminder refresh hook (#169) is a lazy import of the alarms store: stand in for it.
 const { refreshMock } = vi.hoisted(() => ({ refreshMock: vi.fn() }));
 mockNuxtImport('refreshAlarmsSoon', () => refreshMock);
 
@@ -224,7 +224,7 @@ describe('fetchEvents parallel loading (#22)', () => {
   });
 });
 
-// SCOPE: the sidebar filter must survive a refetch (story 043 review). The share
+// SCOPE: the sidebar filter must survive a refetch. The share
 // dialog calls fetchCalendars() after EVERY share mutation, so the old
 // "select all" reset re-checked calendars the user had hidden and flooded their
 // events back into the view mid-dialog.
@@ -410,7 +410,7 @@ describe('task lists stay out of the event side (#170)', () => {
 
     expect(apiMock).toHaveBeenCalledTimes(1);
     expect(apiMock).toHaveBeenCalledWith('/api/v1/calendars');
-    // The tasks section reads its lists from this same result (story 21).
+    // The tasks section reads its lists from this same result.
     expect(ids(store.calendars)).toEqual(['1', '2', '3']);
     expect(store.calendars[1]!.kind).toBe('tasks');
     expect(ids(store.eventCalendars)).toEqual(['1', '3']);
@@ -454,7 +454,7 @@ describe('reminder refresh hook (#169)', () => {
   });
 });
 
-describe('reminders in the event body (#169 story 17)', () => {
+describe('reminders in the event body (#169)', () => {
   const data = (extra: Record<string, unknown> = {}) => ({
     summary: 'x', description: '', location: '', calendar_id: '1', all_day: false,
     start: new Date(2026, 1, 9, 11), end: new Date(2026, 1, 9, 12), timezone: 'Europe/Berlin', ...extra,

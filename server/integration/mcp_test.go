@@ -88,7 +88,7 @@ func toolResultText(t *testing.T, body map[string]any) (map[string]any, bool) {
 	return payload, false
 }
 
-// TestMCPServer drives the whole story-104 surface over the real socket: mint a
+// TestMCPServer drives the whole MCP surface over the real socket: mint a
 // token through REST, complete the MCP handshake, discover tools and resources,
 // call tools that read and write, and confirm the endpoint refuses everything
 // it should.

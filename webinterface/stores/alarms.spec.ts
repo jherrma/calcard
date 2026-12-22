@@ -9,9 +9,9 @@ import { toRFC3339 } from './calendars';
 import type { UpcomingAlarm, UpcomingAlarmsResponse } from '~/types/alarms';
 import { installMemoryStorage, installThrowingStorage } from '~/test/support/storage';
 
-// SCOPE: the reminder store (#169, story 15): polling and its triggers, one timer
+// SCOPE: the reminder store (#169): polling and its triggers, one timer
 // per key, the display queue, acknowledgement with retries and persistence, and
-// the failure rules (404 = log once and retry, 400 = halt). Rendering is story 16.
+// the failure rules (404 = log once and retry, 400 = halt). Rendering is ReminderToast's job.
 
 const { apiMock, tz } = vi.hoisted(() => ({
   apiMock: vi.fn(),
@@ -697,7 +697,7 @@ describe('stop and reset', () => {
   });
 });
 
-describe('drop (another tab shows the key, story 16)', () => {
+describe('drop (another tab shows the key)', () => {
   it('cancels the timer, leaves the queue, acknowledges nothing and is never queued again', async () => {
     const store = freshStore();
     response = () => ({ alarms: [alarm(1, 10 * MIN), alarm(2, -MIN)] });

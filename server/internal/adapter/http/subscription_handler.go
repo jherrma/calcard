@@ -11,7 +11,7 @@ import (
 	"github.com/jherrma/caldav-server/internal/usecase/subscription"
 )
 
-// SubscriptionHandler exposes remote calendar subscriptions (story 100).
+// SubscriptionHandler exposes remote calendar subscriptions.
 //
 // Like the address-book endpoints these return raw JSON rather than the
 // {status, data} envelope, matching the calendar/event surface the frontend

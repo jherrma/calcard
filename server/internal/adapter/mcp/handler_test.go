@@ -130,7 +130,7 @@ func TestTransportAcceptsJWT(t *testing.T) {
 
 	resp := h.post(accessToken, initializeBody, nil)
 	assert.Equal(t, http.StatusOK, resp.StatusCode,
-		"story 104 specifies JWT auth; it must keep working alongside MCP tokens")
+		"JWT auth must keep working alongside MCP tokens")
 }
 
 // P02: the MCP endpoint accepts JWTs, so it must honour the same revocation

@@ -40,7 +40,7 @@ var AllTypes = []string{TypeEvents, TypeContacts, TypeCalendars, TypeAddressBook
 var ErrAddressBookNotFound = errors.New("address book not found")
 
 const (
-	// MinQueryLength mirrors the web client's minimum (story 044). Below it the
+	// MinQueryLength mirrors the web client's minimum. Below it the
 	// query is rejected rather than answered with the first N rows of every
 	// collection.
 	MinQueryLength = 2

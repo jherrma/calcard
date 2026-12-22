@@ -1,7 +1,7 @@
 import type { Config } from 'tailwindcss';
 
 export default {
-  // Story 046. Without this key Tailwind defaults to `media`, so every `dark:`
+  // Without this key Tailwind defaults to `media`, so every `dark:`
   // utility followed the OS while PrimeVue followed its own `.dark-mode`
   // selector — an OS-dark user got Tailwind's dark surfaces behind light
   // PrimeVue components, and the in-app toggle could not have moved either half.
@@ -20,7 +20,7 @@ export default {
       fontFamily: {
         sans: ['"Open Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
-      // Story 046: primary-* is driven by the user's accent colour at runtime.
+      // primary-* is driven by the user's accent colour at runtime.
       // The variables hold `R G B` CHANNEL TRIPLETS rather than colours so the
       // `<alpha-value>` placeholder keeps opacity modifiers working — the app
       // uses `bg-primary-900/20` and friends, which a plain `var(--x)` would

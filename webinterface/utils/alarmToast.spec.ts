@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { alarmDetail, alarmTitle, isMissed, summaryLines } from './alarmToast';
 import type { UpcomingAlarm } from '~/types/alarms';
 
-// SCOPE (#169 story 16, spec §10.5): the wording of the toasts. Times are local ("09:00"), so the
+// SCOPE (#169, spec §10.5): the wording of the toasts. Times are local ("09:00"), so the
 // specs build every instant from local components and do not depend on the runner's zone.
 
 const at = (h: number, m = 0, day = 5) => new Date(2026, 10, day, h, m, 0).getTime();

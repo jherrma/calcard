@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Generates public/open-source.json — the npm half of the open-source
- * attribution list (story 101).
+ * attribution list.
  *
  * Deliberately dependency-free: it reads the metadata pnpm already installed
  * (node_modules/**\/package.json) instead of pulling in a license-checker

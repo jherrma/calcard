@@ -96,7 +96,7 @@ export const useContactsStore = defineStore('contacts', {
     async fetchAddressBooks() {
       const api = useApi();
       try {
-        // Mirrors calendars.fetchCalendars (story 043 review): a REFETCH — which
+        // Mirrors calendars.fetchCalendars: a REFETCH — which
         // the share dialog triggers after every share mutation — must not reset
         // the sidebar selection and re-broaden a contact list the user had
         // filtered. First load selects everything; afterwards each known book

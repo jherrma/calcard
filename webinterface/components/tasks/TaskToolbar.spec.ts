@@ -6,7 +6,7 @@ import TaskToolbar from './TaskToolbar.vue';
 import type { Calendar } from '~/types/calendar';
 import type { TasksSummary } from '~/types/tasks';
 
-// SCOPE (#170 story 22): the Tasks page header. It is presentational: every
+// SCOPE (#170): the Tasks page header. It is presentational: every
 // choice goes out as an event and the page drives the store, so these specs
 // assert what is shown and what is emitted. PrimeVue controls are shallow
 // stubs; their bound values sit in the stub's $attrs, keyed as written in the

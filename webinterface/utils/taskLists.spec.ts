@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { suggestTaskListColor, TASK_LIST_COLORS, taskListDeleteMessage } from './taskLists';
 
-// SCOPE (#170 story 27): a new task list's default colour, and the question
+// SCOPE (#170): a new task list's default colour, and the question
 // asked before one is deleted (it is permanent on the server).
 
 describe('suggestTaskListColor', () => {

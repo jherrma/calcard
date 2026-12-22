@@ -18,7 +18,7 @@ import {
   toReminderInputs,
 } from './reminders';
 
-// SCOPE (#169 story 17, spec §10.9): presets <-> offsets, the all-day formulas (no browser zone involved),
+// SCOPE (#169, spec §10.9): presets <-> offsets, the all-day formulas (no browser zone involved),
 // absolute chips, the mode switch, the change rule and the wording of read-only reminders.
 
 function rem(over: Partial<Reminder> = {}): Reminder {
@@ -173,7 +173,7 @@ describe('mapReminderMode', () => {
   });
 });
 
-// ---- Tasks (#169 story 18): relative to the due date, RELATED=END -----------------------------------------------
+// ---- Tasks (#169): relative to the due date, RELATED=END -----------------------------------------------
 
 describe('task reminders', () => {
   const end = (over: Partial<Reminder> = {}) => rem({ related: 'end', ...over });

@@ -78,7 +78,7 @@
   />
 
   <!-- Share Dialog — the sidebar "Share" action goes straight here rather than
-       into the settings dialog's sharing tab (story 043). -->
+       into the settings dialog's sharing tab. -->
   <SharingShareDialog
     :visible="showShareDialog"
     resource-type="calendar"
@@ -161,7 +161,7 @@ const currentDateRange = ref<{ start: Date; end: Date } | null>(null);
 onMounted(async () => {
   // Preferences drive the 12h/24h display, the first day of the week and the
   // defaults EventForm snapshots at setup time, so they must be in the store
-  // before any create dialog can open (story 103). ensureLoaded() never rejects,
+  // before any create dialog can open. ensureLoaded() never rejects,
   // so it can't break this mount.
   await Promise.all([calendarStore.fetchCalendars(), preferencesStore.ensureLoaded()]);
   if (currentDateRange.value) {
@@ -176,7 +176,7 @@ onMounted(async () => {
 const DEEP_LINK_PARAMS = ['date', 'event', 'cal', 'recurrence'];
 
 /**
- * Deep link from global search (story 044):
+ * Deep link from global search:
  *   /calendar?date=YYYY-MM-DD&event=<event id>&cal=<numeric calendar id>[&recurrence=<recurrence_id>]
  * Jumps the view to that date and opens the event's detail dialog. The search
  * page's calendar hits send `?cal=` alone (#170); that only lands here.
@@ -268,7 +268,7 @@ const getCalendarColor = (calendarId: number) => findCalendar(calendarId)?.color
 
 // Whether the user may edit events in a calendar: dragging, resizing and the
 // detail dialog's Edit and Delete. Read-only calendars are read-only shares,
-// subscriptions (story 100) and the generated birthday calendar (#254); the
+// subscriptions and the generated birthday calendar (#254); the
 // server refuses every event write in them.
 const isCalendarEditable = (calendarId: number) => {
   const calendar = findCalendar(calendarId);
@@ -328,7 +328,7 @@ const calendarOptions = computed<CalendarOptions>(() => ({
   eventResize: handleEventResize,
   datesSet: handleDatesSet,
 
-  // Time display follows the user's 12h/24h preference (story 103). Both formats
+  // Time display follows the user's 12h/24h preference. Both formats
   // are spelled out because FullCalendar's defaults differ per view.
   slotLabelFormat: {
     hour: 'numeric' as const,

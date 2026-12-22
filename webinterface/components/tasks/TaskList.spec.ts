@@ -10,7 +10,7 @@ import { useTasksStore } from '~/stores/tasks';
 import type { Calendar } from '~/types/calendar';
 import type { Task, TaskStatusFilter, TasksSummary } from '~/types/tasks';
 
-// SCOPE (#170 story 25, spec §7.3/§7.4/§7.5/§8): the grouped task list.
+// SCOPE (#170, spec §7.3/§7.4/§7.5/§8): the grouped task list.
 // Groups by status in a fixed order with empty ones hidden, Completed and
 // Cancelled collapsible (collapsed by default; Completed open under Done),
 // sort within groups, "Show N completed" under Open, "Showing N of total" when
@@ -716,7 +716,7 @@ describe('TaskList — inline completion', () => {
   });
 });
 
-// Story 29 (spec §8): the polite live region. "Task completed" and "Task
+// Spec §8: the polite live region. "Task completed" and "Task
 // deleted" are toasts (PrimeVue: role="alert"), so only the untick is said here.
 describe('TaskList — announcements', () => {
   beforeEach(() => {
@@ -1171,7 +1171,7 @@ describe('TaskList — keyboard', () => {
     expect(row(wrapper, 'Send invoice').attributes('tabindex')).toBe('0');
   });
 
-  // Story 29: found in a real browser. Whether removing the focused element
+  // Found in a real browser. Whether removing the focused element
   // fires blur/focusout (and whether the element is still connected then)
   // differs between browsers, and a browser without focus events fires none.
   // The hand-over reads document.activeElement before the rows change instead.
@@ -1277,12 +1277,12 @@ describe('TaskList — loads it causes', () => {
   });
 });
 
-// Story 26: the editor. A row opens from its title, "Edit task" or Enter; the
+// The editor. A row opens from its title, "Edit task" or Enter; the
 // row takes the focus first so the dialog returns it there. A delete says
 // "Task deleted" (no Undo: it is permanent). The list tells the page which
 // empty state it shows (the page focuses the quick-add for "Nothing to do
 // here") and can put the focus back on a row after the editor closed.
-describe('TaskList — opening, deleting, empty state, focus (story 26)', () => {
+describe('TaskList — opening, deleting, empty state, focus', () => {
   const focusedId = () => (document.activeElement as HTMLElement | null)?.dataset?.taskId ?? document.activeElement?.tagName;
   const menuItems = (wrapper: Wrapper, id: string) =>
     row(wrapper, id).getComponent(MenuStub).props('model') as { label: string; command: () => void }[];

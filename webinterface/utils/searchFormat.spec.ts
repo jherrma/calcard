@@ -13,7 +13,7 @@ import type { CalendarEvent } from '~/types/calendar';
 import type { ContactHit } from '~/types/search';
 
 // SCOPE: the row labels shared by the global-search palette and the full results
-// page (story 044). They are pure, so they are tested here rather than through two
+// page. They are pure, so they are tested here rather than through two
 // component trees.
 
 function event(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
@@ -141,7 +141,7 @@ describe('contactMetaLine', () => {
   });
 });
 
-// #170 (story 28): only a task list leaves the Calendar section.
+// #170: only a task list leaves the Calendar section.
 describe('taskListRoute', () => {
   it('sends a task list to the Tasks section by its UUID', () => {
     expect(taskListRoute({ kind: 'tasks', uuid: 'list-uuid' })).toEqual({ path: '/tasks', query: { list: 'list-uuid' } });

@@ -1,5 +1,5 @@
 // Command genlicenses generates the committed open-source attribution manifest
-// for the Go side of the project (story 101).
+// for the Go side of the project.
 //
 // It deliberately depends on NOTHING but the standard library and the `go`
 // command itself: adding a license scanner as a module dependency would enlarge
@@ -47,7 +47,7 @@ const licenseUnknown = "unknown"
 // are a few KB; the cap only guards against a pathological file in the cache.
 const maxLicenseBytes = 512 * 1024
 
-// pkg is one attributed dependency. The field set is fixed by story 101.
+// pkg is one attributed dependency. The field set is part of the API response.
 type pkg struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
@@ -362,7 +362,7 @@ func repoURL(modPath string) string {
 	parts := strings.Split(trimmed, "/")
 	switch parts[0] {
 	// Sourcehut module paths are `git.sr.ht/~user/repo` — matching on a bare
-	// "sr.ht" would never fire, since parts[0] carries the git. prefix (#101).
+	// "sr.ht" would never fire, since parts[0] carries the git. prefix.
 	case "github.com", "gitlab.com", "bitbucket.org", "codeberg.org", "git.sr.ht":
 		if len(parts) >= 3 {
 			return "https://" + strings.Join(parts[:3], "/")

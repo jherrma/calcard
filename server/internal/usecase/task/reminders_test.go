@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Tests for reminder writes on tasks (#169 story 12, spec §7.4/§7.5).
+// Tests for reminder writes on tasks (#169, spec §7.4/§7.5).
 
 func off(s int64) calendar.ReminderInput { return calendar.ReminderInput{OffsetSeconds: &s} }
 

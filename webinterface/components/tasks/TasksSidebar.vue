@@ -184,7 +184,7 @@ const menuId = useId();
 const SKELETON_WIDTHS = ['w-28', 'w-20', 'w-32', 'w-24'];
 
 // A subscription is owned, so it sits with the user's own lists, behind the
-// lock (story 100: the server refuses every write to it).
+// lock (the server refuses every write to it).
 const ownLists = computed(() => props.lists.filter((l: Calendar) => !l.shared));
 const sharedLists = computed(() => props.lists.filter((l: Calendar) => l.shared));
 

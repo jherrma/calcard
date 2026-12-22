@@ -56,7 +56,7 @@ import type { ComponentPublicInstance } from 'vue';
 import type { ThemeMode } from '~/utils/theme';
 
 /**
- * Light / dark / system switcher for the app shells (story 046).
+ * Light / dark / system switcher for the app shells.
  *
  * Hand-rolled rather than a PrimeVue `Menu` for two reasons: it matches the user
  * menu sitting next to it in AppHeader, and the three options are a radio group

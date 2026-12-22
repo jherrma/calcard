@@ -4,7 +4,7 @@ import (
 	"time"
 )
 
-// MCPToken is a long-lived bearer credential for the MCP endpoint (story 104).
+// MCPToken is a long-lived bearer credential for the MCP endpoint.
 //
 // It is deliberately NOT an app password or a DAV credential. Those authorize
 // the DAV protocol surface and are verified with bcrypt against a username the

@@ -98,7 +98,7 @@ func setupTestApp(t *testing.T) (*fiber.App, database.Database, *config.Config) 
 	updatePreferencesUC := userusecase.NewUpdatePreferencesUseCase(userRepo, userPrefRepo)
 	setDefaultTimezoneUC := userusecase.NewSetDefaultTimezoneUseCase(userRepo, userPrefRepo)
 
-	// MCP Access Token Use Cases (story 104)
+	// MCP Access Token Use Cases
 	mcpTokenRepo := repository.NewMCPTokenRepository(db.DB())
 	createMCPTokenUC := mcptoken.NewCreateUseCase(mcpTokenRepo, securityLogger)
 	listMCPTokenUC := mcptoken.NewListUseCase(mcpTokenRepo)

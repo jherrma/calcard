@@ -506,7 +506,7 @@ func TestSearchCalendarHitsCarryKind(t *testing.T) {
 }
 
 // A search hit carries the occurrence's reminders like the event routes do
-// (#169 story 10).
+// (#169).
 func TestSearchEventHitCarriesReminders(t *testing.T) {
 	f := setupSearchHandlerTest(t)
 	defer f.db.Close()

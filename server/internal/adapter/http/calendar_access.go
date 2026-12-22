@@ -59,7 +59,7 @@ func calendarPermission(c fiber.Ctx, repo calendar.CalendarRepository, calendarI
 	if perm == calendar.PermissionNone {
 		return perm, nil
 	}
-	// A subscribed calendar (story 100) mirrors a remote feed and is read-only
+	// A subscribed calendar mirrors a remote feed and is read-only
 	// to everyone, its owner included: the next refresh replaces its contents
 	// wholesale, so a write accepted here would vanish without a trace. Load
 	// the calendar only once we know the caller can see it at all, so this

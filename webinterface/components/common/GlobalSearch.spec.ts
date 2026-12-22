@@ -397,7 +397,7 @@ describe('rendered states', () => {
   });
 });
 
-// SCOPE: story 044's keyboard criteria — Cmd/Ctrl+K, Up/Down, Enter, Tab. Without
+// SCOPE: the keyboard behaviour — Cmd/Ctrl+K, Up/Down, Enter, Tab. Without
 // these the palette is mouse-only.
 describe('keyboard', () => {
   it('opens on Cmd/Ctrl+K from anywhere in the app', async () => {
@@ -502,7 +502,7 @@ describe('keyboard', () => {
   });
 });
 
-// SCOPE (#170, story 28): a calendars-group hit that is a task list opens in the
+// SCOPE (#170): a calendars-group hit that is a task list opens in the
 // Tasks section, never in the Calendar, where task lists are not shown. Every
 // other calendar hit keeps opening the Calendar section exactly as before.
 describe('task-list hits (#170)', () => {

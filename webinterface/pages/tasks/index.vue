@@ -284,7 +284,7 @@ async function retry() {
   await tasksStore.fetchTasks();
 }
 
-// A link into /tasks while already here (the search page, story 28) changes
+// A link into /tasks while already here (the search page) changes
 // only the query, which does not remount the page.
 watch(
   () => route.query.list,

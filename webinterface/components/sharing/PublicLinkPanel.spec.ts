@@ -7,7 +7,7 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import PublicLinkPanel from './PublicLinkPanel.vue';
 import { useSharingStore } from '~/stores/sharing';
 
-// SCOPE: story 043's public-link criteria that live in this component — the
+// SCOPE: the public-link behaviour that lives in this component — the
 // toggle in both directions, the regenerate confirmation, the fact that a failed
 // status call must not be rendered as a link-less "public" panel, and the copy
 // button on a plain-http deployment (docker-compose's default), where

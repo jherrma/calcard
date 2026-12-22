@@ -120,7 +120,7 @@ const formatDateTime = (dateStr: string, allDay: boolean) => {
     return date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   }
   // hour12 is passed explicitly (not left to the locale) so the user's 12h/24h
-  // preference wins over whatever their locale would default to (story 103).
+  // preference wins over whatever their locale would default to.
   const is12h = preferencesStore.timeFormat === '12h';
   return date.toLocaleString(undefined, {
     weekday: 'long',

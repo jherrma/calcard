@@ -52,7 +52,7 @@ func NewCalDAVBackend(
 }
 
 // WithSubscriptions lets the backend report a subscribed calendar's feed URL as
-// the CalendarServer "source" property (story 100).
+// the CalendarServer "source" property.
 //
 // It is a separate setter rather than a constructor parameter because the
 // subscription surface is optional — an operator can turn it off entirely — and
@@ -501,8 +501,8 @@ func (b *CalDAVBackend) DeleteCalendarObject(ctx context.Context, p string) erro
 }
 
 // deleteObject deletes one calendar object by its kind. A task (VTODO) is
-// deleted for good, exactly like the REST task DELETE (#170, user decision
-// after story 23): no deleted_at tombstone, and the "deleted" change-log row
+// deleted for good, exactly like the REST task DELETE (#170, user
+// decision): no deleted_at tombstone, and the "deleted" change-log row
 // with the calendar's new sync token is written in the same transaction. A
 // row that is already gone when the delete runs (a concurrent DELETE won) is
 // a 404 with nothing recorded, as over REST. Every other object (an event)
@@ -524,7 +524,7 @@ func (b *CalDAVBackend) GetCalendarObjectByPath(ctx context.Context, calendarID 
 
 // ResolvePath resolves a path to a calendar, user, and permission.
 //
-// The permission is capped at read-only for a subscribed calendar (story 100),
+// The permission is capped at read-only for a subscribed calendar,
 // which is what makes PUT and DELETE on its objects return 403 to a DAV client
 // without either of those handlers knowing subscriptions exist. Collection-
 // level operations that are the OWNER's prerogative — deleting the collection,

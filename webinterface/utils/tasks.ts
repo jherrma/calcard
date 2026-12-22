@@ -149,7 +149,7 @@ function dateOptions(withYear: boolean): Intl.DateTimeFormatOptions {
 
 /**
  * Hour options. With the user's preference the cycle is explicit, so it wins
- * over the locale's (story 103), and the hour width follows it: no leading
+ * over the locale's, and the hour width follows it: no leading
  * zero in 12-hour time, always two digits in 24-hour time. Without one, the
  * locale decides (like `formatTimeOfDay`).
  */

@@ -6,7 +6,7 @@
       open its repository.
     </p>
 
-    <!-- Filter (story 101: the list must be filterable by library name). Plain
+    <!-- Filter (the list must be filterable by library name). Plain
          input with an absolutely positioned icon, matching the contacts toolbar —
          PrimeVue's IconField is not in nuxt.config's component include list. -->
     <div class="mb-6 relative max-w-md">

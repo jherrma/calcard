@@ -87,7 +87,7 @@ func (l *SecurityLogger) LogAppPasswordRevoked(ctx context.Context, userID uint,
 	l.logger.Info("security_event", slog.Any("event", event))
 }
 
-// LogMCPTokenCreated logs the creation of an MCP access token (story 104).
+// LogMCPTokenCreated logs the creation of an MCP access token.
 // MCP tokens get their own events rather than reusing the app-password ones so
 // an audit can tell a DAV credential apart from a credential that grants the
 // AI tool surface.

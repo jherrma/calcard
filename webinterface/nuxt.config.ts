@@ -3,7 +3,7 @@ import Material from '@primeuix/themes/material';
 import { DARK_MODE_CLASS, DARK_MEDIA_QUERY, DEFAULT_THEME_MODE, THEME_STORAGE_KEY } from './utils/theme';
 
 /**
- * Flash-prevention script, inlined into <head> (story 046).
+ * Flash-prevention script, inlined into <head>.
  *
  * `ssr: false` means index.html paints the shell before any bundle executes, so
  * a dark-mode user would see a white page for as long as the JS takes to load

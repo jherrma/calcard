@@ -10,7 +10,7 @@ import (
 )
 
 // CalendarSubscriptionRepository implements
-// calendar.CalendarSubscriptionRepository using GORM (story 100).
+// calendar.CalendarSubscriptionRepository using GORM.
 type CalendarSubscriptionRepository struct {
 	db *gorm.DB
 }

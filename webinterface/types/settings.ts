@@ -82,7 +82,7 @@ export interface ChangePasswordResponse {
   access_token: string;
 }
 
-// User preferences (story 103). Values are strings on the wire because the
+// User preferences. Values are strings on the wire because the
 // backend stores them in a generic key/value table; the preferences store parses
 // them into usable types.
 
@@ -98,7 +98,7 @@ export interface PreferencesResponse {
   preferences: Record<string, string>;
 }
 
-// MCP access tokens (story 104). These authenticate MCP clients against the
+// MCP access tokens. These authenticate MCP clients against the
 // `/mcp` endpoint; unlike the JWT the web UI holds, they are long-lived and
 // revoked individually.
 //

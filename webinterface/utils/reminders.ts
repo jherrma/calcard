@@ -1,6 +1,6 @@
 import type { Reminder, ReminderInput } from '~/types/calendar';
 
-// Reminder helpers of the event (and, in story 18, task) form (#169, spec §10.9).
+// Reminder helpers of the event and task forms (#169, spec §10.9).
 //
 // The web app writes RELATIVE reminders only (D23). A timed one is seconds before the start; an all-day
 // one is seconds from the date's midnight, so "1 day before at 09:00" is -86400 + 9 * 3600 = -54000. The server
@@ -44,7 +44,7 @@ export function splitAllDayOffset(offset: number): { daysBefore: number; timeS: 
   return { daysBefore: 0 - floor, timeS: offset - floor * DAY_S };
 }
 
-/** What a reminder is relative to: an event's start or a task's due date (`RELATED=END`, story 18). */
+/** What a reminder is relative to: an event's start or a task's due date (`RELATED=END`). */
 export type ReminderTarget = 'event' | 'task';
 
 /** "1 day before at 09:00", "On the day at 09:00" (a task: "On the due date at 09:00"), "2 days after at 01:00". */
@@ -89,7 +89,7 @@ export const ALL_DAY_REMINDER_PRESETS: ReminderPreset[] = [0, 1, 2, 7].map((days
   offset: allDayOffset(days, ALL_DAY_DEFAULT_TIME_S),
 }));
 
-/** Presets of a timed task, relative to the due time (story 18, spec §10.9). */
+/** Presets of a timed task, relative to the due time (spec §10.9). */
 export const TIMED_TASK_REMINDER_PRESETS: ReminderPreset[] = [
   { label: 'At due time', offset: 0 },
   { label: '5 minutes before due', offset: -5 * MINUTE_S },

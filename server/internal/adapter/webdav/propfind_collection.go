@@ -112,7 +112,7 @@ func (h *Handler) collectionProps(ctx context.Context, href, collectionType stri
 	var name, ctag, syncToken, resourcetypeInner, reportSetInner string
 	// privileges is the DAV:current-user-privilege-set inner XML. It is what
 	// tells a client a collection is read-only, which for a subscribed
-	// calendar (story 100) is the difference between the client greying out
+	// calendar is the difference between the client greying out
 	// "new event" and the user discovering the restriction as a failed save.
 	privileges := readWritePrivileges
 

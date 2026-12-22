@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLAIM_WAIT_MS, createReminderChannel, type ChannelLike } from './reminderChannel';
 
-// SCOPE (#169 story 16, spec §10.7): the cross-tab claim. A stub bus stands in for
+// SCOPE (#169, spec §10.7): the cross-tab claim. A stub bus stands in for
 // BroadcastChannel: a posted message reaches every OTHER channel on it (a microtask later).
 
 class Bus {

@@ -70,7 +70,7 @@ export interface Task {
   /** The repeat rule, read-only (there is no recurrence editing in v1). */
   rrule: string | null;
   etag: string;
-  /** The task's VALARMs (story 18): `[]` for none; the editable ones are `RELATED=END` (relative to the due date). */
+  /** The task's VALARMs: `[]` for none; the editable ones are `RELATED=END` (relative to the due date). */
   reminders?: Reminder[];
   created_at: string;
   updated_at: string;
@@ -202,7 +202,7 @@ export type PriorityLevel = 'high' | 'medium' | 'low' | 'none';
 export type TaskEmptyVariant = 'no-lists' | 'empty' | 'no-match' | 'all-done';
 
 /**
- * What `TaskForm` edits and emits (story 26): the writable fields in form
+ * What `TaskForm` edits and emits: the writable fields in form
  * shape. `utils/taskForm.ts` turns it into the POST body (`buildTaskInput`)
  * or into a PATCH of the changed keys only (`buildTaskPatch`).
  */

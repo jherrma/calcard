@@ -54,7 +54,7 @@ func ValidateRefreshInterval(d time.Duration) error {
 }
 
 // CalendarSubscription is the remote iCalendar feed behind a subscribed
-// calendar (story 100). It is a sidecar to a Calendar row rather than columns
+// calendar. It is a sidecar to a Calendar row rather than columns
 // on it: only a vanishing minority of calendars are subscriptions, and every
 // field here is meaningless — and would have to be nulled and ignored — for a
 // normal one.

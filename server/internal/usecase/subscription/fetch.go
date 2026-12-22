@@ -1,5 +1,4 @@
-// Package subscription mirrors remote iCalendar feeds into read-only calendars
-// (story 100).
+// Package subscription mirrors remote iCalendar feeds into read-only calendars.
 //
 // This is the only part of the server that makes outbound HTTP requests to a
 // URL an ordinary user supplies, which makes it the classic server-side request

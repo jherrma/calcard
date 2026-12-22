@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// UserPreference is one key/value setting owned by a single user (story 103).
+// UserPreference is one key/value setting owned by a single user.
 //
 // Values are stored as strings so adding a preference key needs no schema
 // change. The trade-off is that nothing at the storage layer constrains a
@@ -41,7 +41,7 @@ const (
 	PrefTimeFormat = "time_format"
 	// PrefAccentColor is the UI accent colour as a 6-digit hex string
 	// ("#3b82f6"). Unlike the keys above it is validated by PATTERN, not by a
-	// closed set — see patternPreferences (story 046).
+	// closed set — see patternPreferences.
 	PrefAccentColor = "accent_color"
 	// PrefFirstDayOfWeek is the weekday a week starts on in the web UI's
 	// calendar views. The value is a weekday number as JavaScript's

@@ -4,8 +4,8 @@ import type { OpenSourceManifest, OpenSourcePackage } from '~/types/about';
 const NPM_MANIFEST_URL = '/open-source.json';
 
 /**
- * Case-insensitive substring filter on the package NAME (story 101: "filterable
- * by library name"). Version and license are deliberately not searched, so the
+ * Case-insensitive substring filter on the package NAME.
+ * Version and license are deliberately not searched, so the
  * <mark> highlight in the UI always corresponds to what matched.
  *
  * Exported separately from the composable so it can be unit-tested and reused by

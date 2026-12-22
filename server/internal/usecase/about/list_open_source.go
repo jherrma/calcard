@@ -1,5 +1,5 @@
 // Package about serves project metadata that is not tied to any user, currently
-// the open-source attribution list required by story 101.
+// the open-source attribution list.
 package about
 
 import (

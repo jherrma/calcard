@@ -9,7 +9,7 @@ import { useSearchStore } from '~/stores/search';
 import type { Calendar } from '~/types/calendar';
 import type { EventHit, SearchResults } from '~/types/search';
 
-// SCOPE: the full results page (story 044). The header palette caps every category
+// SCOPE: the full results page. The header palette caps every category
 // at 5 rows and links here with ?q=…; this page must search that query on arrival
 // and render EVERY match. REVERT PROOF: reintroduce a slice(0, 5) and the
 // "renders every match" expectation of 7 rows fails.
@@ -160,7 +160,7 @@ describe('search results page', () => {
   });
 });
 
-// SCOPE (#170, story 28): the calendars group lists every calendar, task lists
+// SCOPE (#170): the calendars group lists every calendar, task lists
 // included (each hit carries `kind`). A task list opens in the Tasks section as
 // /tasks?list=<uuid>; event (`events`) and mixed (`both`) calendars open the
 // Calendar section as /calendar?cal=<numeric id>.

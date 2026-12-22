@@ -687,8 +687,8 @@ func TestTaskCompletion_Failures(t *testing.T) {
 	})
 }
 
-// TestEditTask: the in-place edit helper the complete, uncomplete and (story
-// 11) update use cases share. It edits the master, not an override that comes
+// TestEditTask: the in-place edit helper the complete, uncomplete and
+// update use cases share. It edits the master, not an override that comes
 // first; it keeps everything it is not told to change; an edit error comes
 // back as is and leaves the object untouched; an object without a VTODO is an
 // error.

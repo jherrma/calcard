@@ -39,7 +39,7 @@ func taskDeleteTodo(uid string) string {
 		"\r\nDTSTAMP:20300101T000000Z\r\nSUMMARY:" + uid + "\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
 }
 
-// TestCalDAVDeleteTaskIsHard (#170, user decision after story 23): a DAV
+// TestCalDAVDeleteTaskIsHard (#170, user decision): a DAV
 // client's DELETE of a task (a VTODO object) removes the row for good, exactly
 // like the REST task DELETE — not even an Unscoped read finds it — and records
 // the removal the same way: one "deleted" change-log row carrying the

@@ -47,7 +47,7 @@ import (
 // listener is up and stop them during shutdown, rather than having them leak a
 // goroutine that outlives the app.
 type BackgroundServices struct {
-	// SubscriptionWorker refreshes remote calendar subscriptions (story 100).
+	// SubscriptionWorker refreshes remote calendar subscriptions.
 	// Nil when the feature or the worker interval is turned off.
 	SubscriptionWorker *subscriptionusecase.Worker
 
@@ -152,7 +152,7 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	listCarddavCredUC := apppassword.NewListCardDAVCredentialsUseCase(carddavCredRepo)
 	revokeCarddavCredUC := apppassword.NewRevokeCardDAVCredentialUseCase(carddavCredRepo, securityLogger)
 
-	// MCP Access Token Use Cases (story 104) — the long-lived bearer credential
+	// MCP Access Token Use Cases — the long-lived bearer credential
 	// an MCP client is configured with, minted from the web UI over JWT auth.
 	createMCPTokenUC := mcptoken.NewCreateUseCase(mcpTokenRepo, securityLogger)
 	listMCPTokenUC := mcptoken.NewListUseCase(mcpTokenRepo)
@@ -210,8 +210,8 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	systemGroup := v1.Group("/system")
 	systemGroup.Get("/settings", systemHandler.Settings)
 
-	// About Routes (Protected) — open-source attribution (#101). The story asks
-	// for authenticated access, which also keeps the exact versions of every
+	// About Routes (Protected) — open-source attribution.
+	// Authenticated access keeps the exact versions of every
 	// linked Go library out of anonymous reach. Note this is NOT a secrecy
 	// guarantee for the project's dependencies as a whole: the npm half of the
 	// list is a static SPA asset (public/open-source.json) and is therefore
@@ -298,7 +298,7 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	userGroup.Patch("/me", userHandler.UpdateProfile)
 	userGroup.Delete("/me", userHandler.DeleteAccount)
 	userGroup.Put("/me/password", userHandler.ChangePassword)
-	// Event/display defaults for the web UI (story 103).
+	// Event/display defaults for the web UI.
 	userGroup.Get("/me/preferences", userHandler.GetPreferences)
 	userGroup.Patch("/me/preferences", userHandler.UpdatePreferences)
 	userGroup.Put("/me/preferences/timezone-default", userHandler.SetDefaultTimezone)
@@ -600,7 +600,7 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 			alarmAckRepo, cfg.Alarms.CleanupInterval, cfg.Alarms.AckRetention, nil)
 	}
 
-	// MCP Server (story 104). Registered here, after every use case it delegates
+	// MCP Server. Registered here, after every use case it delegates
 	// to exists, and mounted at /mcp rather than under /api/v1 because the
 	// protocol addresses one endpoint URL that clients are configured with
 	// directly — versioning happens inside the protocol handshake, not the path.
@@ -665,7 +665,7 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 		mcpGroup.Delete("/", mcpHandler.HandleDelete)
 	}
 
-	// Remote calendar subscriptions (story 100). The endpoints and the worker
+	// Remote calendar subscriptions. The endpoints and the worker
 	// share one Fetcher — and therefore one SSRF policy — so a URL that the
 	// create endpoint refuses can never be reached by the background worker
 	// either.

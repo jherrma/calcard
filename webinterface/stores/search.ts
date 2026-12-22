@@ -7,7 +7,7 @@ import type {
   SearchResults,
 } from '~/types/search';
 
-/** Below this length we don't search at all (story 044: minimum 2 characters). */
+/** Below this length we don't search at all (minimum 2 characters). */
 export const MIN_QUERY_LENGTH = 2;
 
 /**

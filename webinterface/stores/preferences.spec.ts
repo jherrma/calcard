@@ -234,7 +234,7 @@ describe('ensureLoaded', () => {
 });
 
 // The SPA never reloads between a logout and the next login, so the cached map
-// and the once-per-session latch must be droppable (story 103 review).
+// and the once-per-session latch must be droppable.
 describe('reset', () => {
   it('clears the cache so the next ensureLoaded refetches for the new session', async () => {
     apiMock

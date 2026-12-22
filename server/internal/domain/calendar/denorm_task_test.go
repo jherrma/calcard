@@ -353,7 +353,7 @@ func TestPopulateTaskFields_UsesMasterNotOverride(t *testing.T) {
 }
 
 func TestPopulateTaskFields_RecurrenceEndTimeStillComputed(t *testing.T) {
-	// Story 17 matches recurring VTODOs in CalDAV time-range queries through
+	// CalDAV time-range queries match recurring VTODOs through
 	// RecurrenceEndTime, so the task path must keep computing it.
 	o := &CalendarObject{ICalData: todo(
 		"DTSTART:20260101T090000Z",

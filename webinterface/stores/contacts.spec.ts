@@ -234,7 +234,7 @@ describe('address book permissions (#53)', () => {
   });
 });
 
-// SCOPE: mirrors the calendar-store guard (story 043 review). Inviting someone to
+// SCOPE: mirrors the calendar-store guard. Inviting someone to
 // one address book refetches the list, which must not re-select every book and
 // re-broaden a contact list the user had filtered down.
 describe('fetchAddressBooks selection preservation', () => {

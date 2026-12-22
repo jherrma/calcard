@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Tests for PATCH …/tasks/:task_id (story 170-11). The clock is the
+// Tests for PATCH …/tasks/:task_id (#170). The clock is the
 // complete tests' completeClock (+01:00), so every server-written timestamp
 // must read completeStamp.
 

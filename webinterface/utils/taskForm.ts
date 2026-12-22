@@ -1,5 +1,5 @@
 /**
- * The task form's conversions (#170 story 26): a task into form values, form
+ * The task form's conversions (#170): a task into form values, form
  * values into the POST body (`buildTaskInput`) or into a PATCH of the changed
  * keys only (`buildTaskPatch`), and the read-only text of a repeat rule.
  *

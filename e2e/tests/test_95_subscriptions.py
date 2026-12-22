@@ -1,4 +1,4 @@
-"""Remote calendar subscriptions (story 100). URL validation always runs; the
+"""Remote calendar subscriptions. URL validation always runs; the
 fetch/refresh part needs a feed the SERVER can reach, served from this
 machine by a local http.server thread (harness/feed.py). When the server
 refuses it (SSRF guard for private hosts, http:// not allowed) or cannot

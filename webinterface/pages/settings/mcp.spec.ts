@@ -8,7 +8,7 @@ import { flushPromises } from '@vue/test-utils';
 import { clickButton, clickSubmit, field, mountForm, typeInto } from '~/test/support/forms';
 import type { MCPToken, MCPTokenCreateResponse } from '~/types/settings';
 
-// SCOPE: the parts of story 104's settings page that are load-bearing and would
+// SCOPE: the parts of the MCP settings page that are load-bearing and would
 // otherwise be covered by code only — the one-time delivery of the secret, the
 // endpoint URL the user is told to configure (a wrong one makes every client
 // fail with no clue why), and revocation. Each test names the revert it catches.

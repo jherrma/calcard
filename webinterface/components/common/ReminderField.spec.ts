@@ -8,7 +8,7 @@ import ReminderField from './ReminderField.vue';
 import type { Reminder } from '~/types/calendar';
 import { offsetReminder } from '~/utils/reminders';
 
-// SCOPE (#169 story 17, spec §10.9, §10.10): the chips, the add menu, custom values, the cap of 5, merged
+// SCOPE (#169, spec §10.9, §10.10): the chips, the add menu, custom values, the cap of 5, merged
 // duplicates, read-only chips and the readOnly prop. The Select is driven through the component's own handler;
 // PrimeVue's overlay is not under test.
 
@@ -160,7 +160,7 @@ describe('ReminderField', () => {
 const addDisabled = (w: ReturnType<typeof mountField>['wrapper']) =>
   ((w.findComponent('[data-test="reminder-add"]') as VueWrapper).vm.$props as { disabled?: boolean }).disabled;
 
-describe('ReminderField — task target (#169 story 18)', () => {
+describe('ReminderField — task target (#169)', () => {
   it('offers the due-based presets plus Custom', () => {
     const { vm } = mountField([], { target: 'task' });
     expect(vm.presetOptions.map((o) => o.label)).toEqual([

@@ -9,7 +9,7 @@ import AppSidebar from './AppSidebar.vue';
 import { useTasksStore } from '~/stores/tasks';
 import type { Task, TasksSummary } from '~/types/tasks';
 
-// SCOPE (#170 story 23): the Tasks entry in the main navigation and its overdue
+// SCOPE (#170): the Tasks entry in the main navigation and its overdue
 // badge. The tasks store runs for real against a mocked useApi, so the specs
 // assert the REQUESTS the sidebar causes (summary on mount, at local midnight)
 // and the badge the store's summary produces.
@@ -247,7 +247,7 @@ describe('AppSidebar — summary on mount', () => {
       await mountSidebar(path);
 
       expect(requests()).toEqual(['GET /api/v1/tasks/summary']);
-      // as_of travels in ofetch's query option (story 21), not in the URL.
+      // as_of travels in ofetch's query option, not in the URL.
       expect(apiMock.mock.calls[0]![1]).toEqual({ query: { as_of: expect.any(String) } });
     },
   );

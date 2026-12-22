@@ -93,7 +93,7 @@ func streamLifetime(writeTimeout time.Duration) time.Duration {
 //
 // Two credentials are accepted on the same Bearer header. An MCP token is the
 // intended one: long-lived, revocable, minted for exactly this endpoint. A JWT
-// access token also works, which is what story 104 specified and what makes the
+// access token also works, which makes the
 // endpoint usable from a browser session or a quick curl — but it expires in
 // minutes, so it is not what a configured client should carry.
 //
@@ -285,7 +285,7 @@ func isBatch(body []byte) bool {
 //
 // It is not part of the MCP spec — the protocol discovers everything through
 // `initialize` — but a human pointing a browser at the endpoint gets something
-// better than 405, and story 104 asks for a manifest at this URL.
+// better than 405.
 type manifest struct {
 	Name                       string       `json:"name"`
 	Version                    string       `json:"version"`
@@ -302,8 +302,8 @@ type manifest struct {
 //
 // With `Accept: text/event-stream` it opens the server-to-client notification
 // stream the transport defines; otherwise it returns the manifest. Overloading
-// the verb this way is what lets one URL satisfy both of the story's GET
-// requirements without inventing a second path.
+// the verb this way is what lets one URL serve both kinds of
+// GET without inventing a second path.
 func (h *Handler) HandleGet(c fiber.Ctx) error {
 	if strings.Contains(c.Get("Accept"), "text/event-stream") {
 		return h.handleSSE(c)

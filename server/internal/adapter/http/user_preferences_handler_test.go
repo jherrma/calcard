@@ -137,7 +137,7 @@ func TestUserHandler_Preferences(t *testing.T) {
 		assert.Equal(t, 1, count, "upsert must not create a duplicate row")
 	})
 
-	t.Run("PATCH normalizes an accent colour end to end (story 046)", func(t *testing.T) {
+	t.Run("PATCH normalizes an accent colour end to end", func(t *testing.T) {
 		_, prefs, _ := patch(t, token, dto.UpdatePreferencesRequest{Preferences: map[string]string{
 			user.PrefAccentColor: "#8B5CF6",
 		}})

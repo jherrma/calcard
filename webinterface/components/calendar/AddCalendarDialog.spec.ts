@@ -7,7 +7,7 @@ import { defineComponent, h } from 'vue';
 import AddCalendarDialog from './AddCalendarDialog.vue';
 import { useCalendarStore } from '~/stores/calendars';
 
-// SCOPE (#170 story 27, spec §1b): the Calendar section's "Create Calendar"
+// SCOPE (#170, spec §1b): the Calendar section's "Create Calendar"
 // is NOT changed by task lists. It still sends no `kind` (the server makes an
 // event calendar), still has the Timezone field, and still says
 // "Calendar created". Task lists are created from the Tasks section.

@@ -7,7 +7,7 @@ import ToastService from 'primevue/toastservice';
 import SettingsLayout from './settings.vue';
 import ReminderToast from '~/components/common/ReminderToast.vue';
 
-// SCOPE (#169 story 16): the settings layout, like the default one, mounts the reminder toast
+// SCOPE (#169): the settings layout, like the default one, mounts the reminder toast
 // host, so a due reminder shows on the settings pages too.
 
 enableAutoUnmount(afterEach);

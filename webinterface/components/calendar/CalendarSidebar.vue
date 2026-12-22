@@ -50,7 +50,7 @@
         </div>
       </div>
 
-      <!-- Subscribed calendars (story 100). Their own section, without the
+      <!-- Subscribed calendars. Their own section, without the
            per-calendar menu: they are read-only mirrors of a remote feed, and
            everything you can do with one lives on the settings page. -->
       <div v-if="subscribedCalendars.length > 0" class="mt-6">

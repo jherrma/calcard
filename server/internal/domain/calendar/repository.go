@@ -306,7 +306,7 @@ type CalendarRepository interface {
 	// which is what keeps a feed that republishes unchanged content from
 	// bumping the CTag and waking every connected DAV client.
 	//
-	// It is used only by the subscription sync path (story 100), which is also
+	// It is used only by the subscription sync path, which is also
 	// the only writer permitted on a Subscribed calendar.
 	ReplaceFeedObjects(ctx context.Context, calendarID uint, objects []*CalendarObject) (FeedSyncStats, error)
 }
@@ -352,7 +352,7 @@ type AlarmAcknowledgementRepository interface {
 }
 
 // CalendarSubscriptionRepository defines persistence for remote calendar
-// subscriptions (story 100).
+// subscriptions.
 type CalendarSubscriptionRepository interface {
 	// Create stores a new subscription.
 	Create(ctx context.Context, sub *CalendarSubscription) error

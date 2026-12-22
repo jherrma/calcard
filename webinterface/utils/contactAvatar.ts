@@ -1,5 +1,5 @@
 /**
- * Initials + a stable placeholder colour for a contact avatar (story 042).
+ * Initials + a stable placeholder colour for a contact avatar.
  *
  * Extracted so the dashboard's recent-contacts rows render avatars identically
  * to `components/contacts/ContactListItem.vue`, which still carries its own

@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// #169 story 11: the reminders field of the event create and update use cases.
+// #169: the reminders field of the event create and update use cases.
 
 func rOff(n int64) calendar.ReminderInput { return calendar.ReminderInput{OffsetSeconds: &n} }
 

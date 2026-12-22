@@ -4,7 +4,7 @@ import { nextTick } from 'vue';
 import { DARK_MODE_CLASS, THEME_STORAGE_KEY, THEME_TRANSITION_CLASS } from '~/utils/theme';
 import { installMemoryStorage, installThrowingStorage } from '~/test/support/storage';
 
-// SCOPE: the reactive half of story 046 — what useTheme() does to the document
+// SCOPE: the reactive half of theming — what useTheme() does to the document
 // and to localStorage. The pure helpers it stands on are covered in
 // utils/theme.spec.ts.
 //

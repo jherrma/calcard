@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
 import TaskGroupHeader from './TaskGroupHeader.vue';
 
-// SCOPE (#170 story 25, spec §7.4/§7.5/§8): a status group's heading. A real
+// SCOPE (#170, spec §7.4/§7.5/§8): a status group's heading. A real
 // h2 whose accessible name carries the count ("Needs action, 9 tasks") while
 // the eye sees "Needs action 9"; 13px/600; sticky in the scroll area; the
 // collapsible ones (Completed, Cancelled) are a <button aria-expanded

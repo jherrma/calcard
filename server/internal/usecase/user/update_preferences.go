@@ -61,7 +61,7 @@ func (uc *UpdatePreferencesUseCase) Execute(ctx context.Context, userUUID string
 	sort.Strings(keys)
 
 	// Canonical form is what gets validated AND what gets stored, so the table
-	// never ends up holding two spellings of one value (story 046: "#3B82F6"
+	// never ends up holding two spellings of one value ("#3B82F6"
 	// and "#3b82f6" are the same accent colour).
 	normalized := make(map[string]string, len(updates))
 	for _, k := range keys {

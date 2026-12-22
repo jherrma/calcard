@@ -28,7 +28,7 @@
           </div>
         </TabPanel>
 
-        <!-- Sharing Tab — same panel the standalone share dialog uses (story 043) -->
+        <!-- Sharing Tab — same panel the standalone share dialog uses -->
         <TabPanel value="sharing">
           <div class="pt-4">
             <SharingSharePanel

@@ -13,13 +13,13 @@ import { useContactsStore } from '~/stores/contacts';
  */
 let upcomingRequest = 0;
 
-/** Upcoming events shown at once — story asks for "next 5-7". */
+/** Upcoming events shown at once. */
 export const UPCOMING_EVENTS_LIMIT = 7;
 
 /** Days ahead the upcoming contact dates widget looks (#254). */
 export const UPCOMING_DATES_DAYS = 30;
 
-/** Recent contacts shown at once — story asks for "5-6". */
+/** Recent contacts shown at once. */
 export const RECENT_CONTACTS_LIMIT = 6;
 
 /** Months of events pulled on first load: the current one plus the next. */

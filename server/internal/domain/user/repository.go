@@ -157,8 +157,7 @@ type CalDAVCredentialRepository interface {
 	UpdateLastUsed(ctx context.Context, id uint, ip string) error
 }
 
-// MCPTokenRepository defines the interface for MCP access-token persistence
-// (story 104).
+// MCPTokenRepository defines the interface for MCP access-token persistence.
 //
 // GetByHash is the authentication path: an MCP client presents only the opaque
 // bearer string, so the token is looked up by the SHA-256 of what it sent. It

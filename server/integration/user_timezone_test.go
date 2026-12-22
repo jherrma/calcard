@@ -15,7 +15,7 @@ import (
 )
 
 // TestUserTimezonePreference covers the `timezone` preference and the
-// set-if-empty PUT /users/me/preferences/timezone-default (#169, story 01).
+// set-if-empty PUT /users/me/preferences/timezone-default (#169).
 func TestUserTimezonePreference(t *testing.T) {
 	email := "tz-pref@example.test"
 	token := registerAndLogin(t, email, "tzSecret!12345", "Tz Pref")

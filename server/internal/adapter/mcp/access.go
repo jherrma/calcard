@@ -50,7 +50,7 @@ func (s *Server) calendarAccess(cc *callContext, calendarID uint) (*calendar.Cal
 	if err != nil || perm == calendar.PermissionNone {
 		return nil, calendar.PermissionNone
 	}
-	// Same cap the REST handler applies: a subscribed calendar (story 100) is
+	// Same cap the REST handler applies: a subscribed calendar is
 	// a read-only mirror of a remote feed, so an assistant may read it and may
 	// not write to it, whoever it is acting for.
 	cal, err := s.deps.CalendarRepo.GetByID(cc.ctx, calendarID)

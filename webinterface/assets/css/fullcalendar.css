@@ -2,7 +2,7 @@
  * FullCalendar custom styles.
  *
  * The dark rules below hang off `.dark-mode` on <html> — the one class PrimeVue,
- * Tailwind and `utils/theme.ts` all agree on (story 046). They used to target a
+ * Tailwind and `utils/theme.ts` all agree on. They used to target a
  * bare `.dark`, which nothing in the app ever set, so none of them had rendered.
  */
 .fc {

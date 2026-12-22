@@ -25,7 +25,7 @@ func NewListEventsUseCase(calendarRepo calendar.CalendarRepository) *ListEventsU
 // Execute lists every event of the window [Start, End). A zero Start means from
 // the beginning. A window without an End is empty: an open-ended series has no
 // last occurrence, so there is no complete list to return. REST
-// GET /calendars/:id/events answers that way when `end` is missing (story 016
+// GET /calendars/:id/events answers that way when `end` is missing (it
 // requires both bounds); ExecuteFirst serves a window without an end.
 func (uc *ListEventsUseCase) Execute(ctx context.Context, input ListEventsInput) ([]calendar.EventInstance, error) {
 	if input.End.IsZero() {

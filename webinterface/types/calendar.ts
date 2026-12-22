@@ -27,7 +27,7 @@ export interface Calendar {
   /** The stored component set, e.g. `VEVENT`, `VTODO`, `VEVENT,VTODO`. Informational; `kind` is what the UI reads. */
   supported_components?: string;
   /**
-   * True when this calendar mirrors a remote iCalendar feed (story 100). The
+   * True when this calendar mirrors a remote iCalendar feed. The
    * server refuses every write to it — from its owner as much as from a
    * sharee — so the UI must not offer one.
    */
@@ -139,7 +139,7 @@ export interface EventsQuery {
 }
 
 /**
- * A subscription to a remote iCalendar feed (story 100). The server flattens
+ * A subscription to a remote iCalendar feed. The server flattens
  * the subscription and the calendar mirroring it into one object, because they
  * are one thing to the user: "a calendar I subscribed to".
  */

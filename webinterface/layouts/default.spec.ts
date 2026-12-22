@@ -9,7 +9,7 @@ import ActionToast from '~/components/common/ActionToast.vue';
 import ReminderToast from '~/components/common/ReminderToast.vue';
 import { useAppToast } from '~/composables/useAppToast';
 
-// SCOPE (#170 story 32, gap W3): the default layout is the one place that
+// SCOPE (#170, gap W3): the default layout is the one place that
 // mounts <ActionToast />, the host of `useAppToast().action()` toasts. Without
 // it a page can call action('Task completed', 'Undo', …) and nothing appears,
 // so ticking a task would have no Undo (spec §9 Phase 3 "complete (undo
