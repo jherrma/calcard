@@ -517,3 +517,39 @@ describe('CalendarSettingsDialog — kind "tasks" (a task list)', () => {
     expect(wrapper.emitted('deleted')).toEqual([[other]]);
   });
 });
+
+// SCOPE (#254): the generated Birthdays calendar can be renamed, recoloured and
+// published, but the server refuses sharing it with people and deleting it.
+describe('CalendarSettingsDialog: the generated Birthdays calendar (#254)', () => {
+  const BIRTHDAYS = calendar('bdays', { name: 'Birthdays', kind: 'events', color: '#ffc107', generated: true });
+
+  it('has no Sharing tab and no Delete, but keeps Public Access', () => {
+    const { wrapper } = mountDialog({ calendar: BIRTHDAYS });
+
+    expect(tabs(wrapper)).toEqual(['General', 'Public Access', 'Integration']);
+    expect(panels(wrapper)).toEqual(['general', 'public', 'integration']);
+    expect(wrapper.findComponent(SharePanel).exists()).toBe(false);
+    expect(wrapper.findComponent(PublicLinkPanel).exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('Delete');
+  });
+
+  it('opens on General when asked for the Sharing tab', async () => {
+    const { wrapper } = mountDialog({ calendar: BIRTHDAYS, visible: false, initialTab: 'sharing' });
+    await wrapper.setProps({ visible: true });
+    expect(wrapper.get('[data-stub="Tabs"]').attributes('data-value')).toBe('general');
+  });
+
+  it('renames and recolours', async () => {
+    serve({ 'PATCH /api/v1/calendars/bdays': (o) => ({ ...BIRTHDAYS, ...o.body }) });
+    const { wrapper } = mountDialog({ calendar: BIRTHDAYS });
+    await nameInput(wrapper).setValue('Geburtstage');
+    await colorInput(wrapper).setValue('#00aa00');
+    await button(wrapper, 'Save').trigger('click');
+    await flushPromises();
+
+    expect(requests()).toHaveLength(1);
+    expect(requests()[0]).toMatchObject({
+      key: 'PATCH /api/v1/calendars/bdays', body: { name: 'Geburtstage', color: '#00aa00' },
+    });
+  });
+});

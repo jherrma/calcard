@@ -8,6 +8,7 @@ import CalendarPage from './index.vue';
 import { useCalendarStore } from '~/stores/calendars';
 import { usePreferencesStore, PREF_FIRST_DAY_OF_WEEK, PREF_TIME_FORMAT } from '~/stores/preferences';
 import CalendarSidebar from '~/components/calendar/CalendarSidebar.vue';
+import ShareDialog from '~/components/sharing/ShareDialog.vue';
 import type { Calendar, CalendarEvent } from '~/types/calendar';
 
 // SCOPE: the changeView() guard on the calendar page (#26). The view SelectButton
@@ -390,5 +391,45 @@ describe('calendar sidebar never lists a task list (#170)', () => {
     // REVERT PROOF: with calendarOptions built on `calendars`, "Tasks" and
     // "Team tasks" show up in the sidebar.
     expect(listed.map((c) => c.name)).toEqual(['Personal', 'Old mixed', 'Team', 'Holidays']);
+  });
+});
+
+// SCOPE (#254): the generated Birthdays calendar is listed under "My Calendars"
+// but the server refuses every event write and every share with people.
+describe('the generated Birthdays calendar (#254)', () => {
+  function cal(id: string, extra: Partial<Calendar> = {}): Calendar {
+    return {
+      id, uuid: `cal-uuid-${id}`, path: `${id}.ics`, name: `Cal ${id}`, color: '#123456', kind: 'events',
+      created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', ...extra,
+    };
+  }
+  const event = (id: string, calendarId: number) => ({
+    id, calendar_id: calendarId, summary: id, start: '2026-07-31T00:00:00Z', end: '2026-08-01T00:00:00Z', all_day: true,
+  }) as unknown as CalendarEvent;
+
+  it('does not let its events be dragged, unlike those of an own calendar', async () => {
+    const { vm, store } = await mountPage();
+    store.calendars = [cal('1'), cal('2', { generated: true })];
+    store.visibleCalendarIds = new Set(['1', '2']);
+    store.events = [event('mine', 1), event('birthday', 2)];
+    await nextTick();
+
+    const editable = (vm.calendarOptions.events as { title: string; editable: boolean }[])
+      .map((e) => [e.title, e.editable]);
+    expect(editable).toEqual([['mine', true], ['birthday', false]]);
+  });
+
+  it('opens the share dialog with the public link only', async () => {
+    const { wrapper, store } = await mountPage();
+    store.calendars = [cal('1'), cal('2', { generated: true })];
+    const dialog = () => wrapper.getComponent(ShareDialog).props();
+
+    wrapper.getComponent(CalendarSidebar).vm.$emit('share-calendar', { ...store.calendars[1]!, visible: true });
+    await nextTick();
+    expect(dialog()).toMatchObject({ visible: true, resourceUuid: 'cal-uuid-2', publicLinkOnly: true });
+
+    wrapper.getComponent(CalendarSidebar).vm.$emit('share-calendar', { ...store.calendars[0]!, visible: true });
+    await nextTick();
+    expect(dialog()).toMatchObject({ resourceUuid: 'cal-uuid-1', publicLinkOnly: false });
   });
 });

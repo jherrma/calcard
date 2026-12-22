@@ -284,7 +284,10 @@ describe('Settings → Calendar form (DOM)', () => {
 });
 
 describe('Settings → Calendar: birthday reminders (#254)', () => {
-  it('defaults both reminders to the same day at 09:00 and saves only the one picked', async () => {
+  it.each([
+    ['pref-birthday-reminder', 'birthday_reminder', 'contact_date_reminder', 'The day before at 09:00', 'day_before_0900'],
+    ['pref-contact-date-reminder', 'contact_date_reminder', 'birthday_reminder', 'No reminder', 'none'],
+  ])('defaults to the same day at 09:00 and saves only the one picked (%s)', async (select, key, other, label, value) => {
     apiMock.mockImplementation((_url: string, opts?: { method?: string; body?: { preferences: Record<string, string> } }) =>
       Promise.resolve(opts?.method === 'PATCH' ? serverPrefs(opts.body?.preferences) : serverPrefs()));
     const wrapper = mountForm(CalendarSettingsPage, { global: { plugins: [createTestingPinia({ stubActions: false })] } });
@@ -292,13 +295,13 @@ describe('Settings → Calendar: birthday reminders (#254)', () => {
     expect(wrapper.find('#pref-birthday-reminder').text()).toBe('Same day at 09:00');
     expect(wrapper.find('#pref-contact-date-reminder').text()).toBe('Same day at 09:00');
 
-    await chooseOption(wrapper, 'pref-birthday-reminder', 'The day before at 09:00');
+    await chooseOption(wrapper, select, label);
     await clickSubmit(wrapper);
 
     const patch = apiMock.mock.calls.find(([, opts]) => opts?.method === 'PATCH');
     expect(patch, 'Save sends the preferences').toBeDefined();
-    expect(patch![1].body.preferences.birthday_reminder).toBe('day_before_0900');
-    expect(patch![1].body.preferences).not.toHaveProperty('contact_date_reminder');
+    expect(patch![1].body.preferences[key]).toBe(value);
+    expect(patch![1].body.preferences).not.toHaveProperty(other);
     wrapper.unmount();
   });
 });
