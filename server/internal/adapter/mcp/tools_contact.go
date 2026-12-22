@@ -146,7 +146,7 @@ func (s *Server) registerContactTools() {
     "phone": {"type": "string"},
     "organization": {"type": "string"},
     "title": {"type": "string", "description": "Job title"},
-    "birthday": {"type": "string", "description": "YYYY-MM-DD"},
+    "birthday": {"type": "string", "description": "YYYY-MM-DD, or --MM-DD when the year is unknown"},
     "dates": {
       "type": "array",
       "maxItems": 50,
@@ -187,7 +187,7 @@ func (s *Server) registerContactTools() {
     "phone": {"type": "string", "description": "Replaces all stored phone numbers"},
     "organization": {"type": "string"},
     "title": {"type": "string"},
-    "birthday": {"type": "string", "description": "YYYY-MM-DD"},
+    "birthday": {"type": "string", "description": "YYYY-MM-DD, or --MM-DD when the year is unknown"},
     "dates": {
       "type": "array",
       "description": "Replaces EVERY date of the contact, the birthday included (omit to leave them untouched; [] removes them all). Send the full desired list, e.g. the dates from get_contacts with your change applied. A Birthday entry wins over birthday.",

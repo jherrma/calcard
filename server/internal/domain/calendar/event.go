@@ -182,6 +182,7 @@ func WalkUpcoming(obj *CalendarObject, from time.Time, count int, visit func(Eve
 	if err != nil {
 		return false, fmt.Errorf("failed to parse iCalendar data: %w", err)
 	}
+	widenOneDayEvents(cal)
 	incomplete := walkOccurrences(cal, from, time.Time{}, count, func(o Occurrence) bool {
 		return visit(ToEventInstance(obj, o.Start, o.End, o.RecurrenceID, o.Master, o.Override))
 	})
@@ -443,6 +444,7 @@ func ExpandRecurringEvent(obj *CalendarObject, start, end time.Time) ([]EventIns
 		return nil, fmt.Errorf("failed to parse iCalendar data: %w", err)
 	}
 
+	widenOneDayEvents(cal)
 	var instances []EventInstance
 	forEachOccurrence(cal, start, end, func(o Occurrence) bool {
 		instances = append(instances, ToEventInstance(obj, o.Start, o.End, o.RecurrenceID, o.Master, o.Override))

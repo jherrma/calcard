@@ -1,7 +1,9 @@
 package mcp
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/jherrma/caldav-server/internal/domain/calendar"
 	"github.com/stretchr/testify/assert"
@@ -349,4 +351,46 @@ func TestGetEventsWithoutAWindow(t *testing.T) {
 	assert.Equal(t, []string{"Endless", "Second", "Endless"}, titles[:3], "the cap must keep the earliest events of every object")
 	assert.Equal(t, true, got["truncated"])
 	assert.Contains(t, got["note"], "later start")
+}
+
+// An all-day event whose end is its start date is one day: get_events lists it
+// and find_free_slots counts the day as busy (#315). A row stored before the fix
+// (DTEND = DTSTART, end_time = start_time) is found too.
+func TestAllDayEventEndingOnItsStartDate(t *testing.T) {
+	e := newTestEnv(t)
+	alice := e.newUser("alice@example.com")
+	cal := e.newCalendar(alice.ID, "Private")
+	create := func(title, day, timezone string) string {
+		created, isErr := e.call(alice.ID, "create_event", map[string]interface{}{
+			"calendar_id": cal.UUID, "title": title, "start": day, "end": day, "all_day": true, "timezone": timezone})
+		require.False(t, isErr, "%v", created)
+		return created["event"].(map[string]interface{})["id"].(string)
+	}
+	create("New", "2027-04-01", "")
+	create("West of UTC", "2027-04-03", "America/New_York")
+	old := create("Old", "2027-04-05", "")
+	var row calendar.CalendarObject
+	require.NoError(t, e.db.Where("uuid = ?", old).First(&row).Error)
+	row.EndTime = row.StartTime
+	row.ICalData = strings.Replace(row.ICalData, "DTEND;VALUE=DATE:20270406", "DTEND;VALUE=DATE:20270405", 1)
+	require.NoError(t, e.db.Save(&row).Error)
+
+	for day, title := range map[string]string{"2027-04-01": "New", "2027-04-03": "West of UTC", "2027-04-05": "Old"} {
+		date, err := time.Parse(time.DateOnly, day)
+		require.NoError(t, err)
+		next := date.AddDate(0, 0, 1).Format(time.DateOnly)
+		listed, isErr := e.call(alice.ID, "get_events", map[string]interface{}{
+			"calendar_id": cal.UUID, "start": day + "T08:00:00Z", "end": next})
+		require.False(t, isErr, "%v", listed)
+		events := listed["events"].([]interface{})
+		require.Len(t, events, 1, day)
+		event := events[0].(map[string]interface{})
+		assert.Equal(t, []interface{}{title, day + "T00:00:00Z", next + "T00:00:00Z"},
+			[]interface{}{event["title"], event["start"], event["end"]})
+
+		free, isErr := e.call(alice.ID, "find_free_slots", map[string]interface{}{
+			"start": day, "end": next, "duration_minutes": 60, "include_all_day": true})
+		require.False(t, isErr, "%v", free)
+		assert.Empty(t, free["free_slots"], day)
+	}
 }

@@ -223,7 +223,7 @@ export const useDashboardStore = defineStore('dashboard', {
           `/api/v1/events/upcoming?limit=${UPCOMING_EVENTS_LIMIT}`
         );
         if (request !== upcomingRequest) return;
-        this.upcoming = result.events;
+        this.upcoming = result.events.map(withLocalAllDay);
         this.upcomingFailed = false;
       } catch {
         if (request === upcomingRequest) this.upcomingFailed = true;
@@ -420,7 +420,7 @@ export const useDashboardStore = defineStore('dashboard', {
         results.forEach((r, i) => {
           if (r.status === 'fulfilled') {
             answered++;
-            if (r.value.events) events.push(...r.value.events);
+            if (r.value.events) events.push(...r.value.events.map(withLocalAllDay));
           } else {
             this.eventsIncomplete = true;
             console.warn(`Dashboard: failed to load events for calendar ${calendars[i]?.name}`, r.reason);

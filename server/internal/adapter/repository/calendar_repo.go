@@ -506,6 +506,17 @@ func (r *CalendarRepository) GetCalendarObjectByUID(ctx context.Context, calenda
 	return &obj, nil
 }
 
+// endsAfter matches the event objects whose last occurrence ends after a bound
+// (endsAfterArgs, UTC). The second half is for all-day events stored before
+// #315 with DTEND = DTSTART, whose end_time (and recurrence_end_time) lacks the
+// one day the expansion gives them; every write since derives the right end.
+const endsAfter = "(COALESCE(recurrence_end_time, end_time) > ? OR " +
+	"(is_all_day = ? AND end_time = start_time AND COALESCE(recurrence_end_time, end_time) > ?))"
+
+func endsAfterArgs(bound time.Time) []interface{} {
+	return []interface{}{bound, true, bound.AddDate(0, 0, -1)}
+}
+
 // ListEvents retrieves the events (VEVENT objects) of a calendar within a time
 // range. Tasks (VTODO) stored in the same collection are excluded (#170): this
 // feeds the REST event list and the MCP event tools, which would otherwise show
@@ -532,7 +543,7 @@ func (r *CalendarRepository) ListEvents(ctx context.Context, calendarID uint, st
 		query = query.Where("start_time < ?", end.UTC())
 	}
 	if !start.IsZero() {
-		query = query.Where("COALESCE(recurrence_end_time, end_time) > ?", start.UTC())
+		query = query.Where(endsAfter, endsAfterArgs(start.UTC())...)
 	}
 	err := query.Order("start_time ASC, created_at ASC").Find(&objects).Error
 	return objects, err
@@ -601,7 +612,7 @@ func (r *CalendarRepository) SearchEvents(ctx context.Context, q calendar.EventS
 			db = db.Where("start_time < ?", *end)
 		}
 		if start != nil {
-			db = db.Where("COALESCE(recurrence_end_time, end_time) > ?", *start)
+			db = db.Where(endsAfter, endsAfterArgs(*start)...)
 		}
 		return db
 	}

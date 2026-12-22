@@ -240,7 +240,12 @@ func latestRDate(c *ical.Component, dur time.Duration) (time.Time, bool) {
 // that carries only DUE (no DTEND/DTSTART/DURATION) it falls back to DUE. The
 // bool is false when no end can be derived, so callers keep EndTime nil rather
 // than fabricating one.
+//
+// An all-day VEVENT whose DTEND is its DTSTART counts as one day (oneDayEnd).
 func componentEnd(c *ical.Component) (time.Time, bool) {
+	if t, ok := oneDayEnd(c); ok {
+		return t, true
+	}
 	ev := &ical.Event{Component: c}
 	if t, err := ev.DateTimeEnd(time.UTC); err == nil && !t.IsZero() {
 		return t, true
@@ -253,6 +258,41 @@ func componentEnd(c *ical.Component) (time.Time, bool) {
 		}
 	}
 	return time.Time{}, false
+}
+
+// oneDayEnd is the day after the DTSTART of an all-day VEVENT whose DTEND names
+// the same date, and false for any other component. RFC 5545 §3.6.1 wants a
+// later DTEND (it is exclusive); some clients, and the REST API and MCP before
+// #315, write the last day instead. Taken literally the event has no length and
+// no range query finds it, so it is read as the one day it means. The stored
+// iCalendar is not touched.
+func oneDayEnd(c *ical.Component) (time.Time, bool) {
+	if c.Name != ical.CompEvent {
+		return time.Time{}, false
+	}
+	startProp, endProp := c.Props.Get(ical.PropDateTimeStart), c.Props.Get(ical.PropDateTimeEnd)
+	first, ok := DatePropDay(startProp)
+	last, okEnd := DatePropDay(endProp)
+	if !ok || !okEnd || first != last {
+		return time.Time{}, false
+	}
+	start, err := startProp.DateTime(time.UTC)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return start.AddDate(0, 0, 1), true
+}
+
+// widenOneDayEvents gives every all-day event of cal that oneDayEnd recognises
+// the exclusive DTEND it should have. For a decoded copy about to be listed,
+// never for data that is stored; the alarm expansion does not use it, so a
+// trigger relative to the end keeps its time.
+func widenOneDayEvents(cal *ical.Calendar) {
+	for _, c := range cal.Children {
+		if end, ok := oneDayEnd(c); ok {
+			c.Props.SetDate(ical.PropDateTimeEnd, end)
+		}
+	}
 }
 
 func propValue(c *ical.Component, name string) string {

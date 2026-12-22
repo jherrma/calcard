@@ -17,7 +17,8 @@ const (
 )
 
 // SetBirthday makes value the card's only BDAY, or removes the birthday when
-// value is empty. Every stored BDAY goes, grouped ones included, with its
+// value is empty. A date without a year is written in the form of the card's
+// version (formatDateValue), any other value as it is. Every stored BDAY goes, grouped ones included, with its
 // parameters (an X-APPLE-OMIT-YEAR describes the old value only) and with the
 // X-ABLabel of a group that held nothing else. reminder, when not empty, is the
 // new date's own reminder: a caller that moves the birthday passes the one the
@@ -28,6 +29,9 @@ func SetBirthday(card vcard.Card, value, reminder string) {
 		return
 	}
 	params := make(vcard.Params)
+	if m, d, year, ok := ParseDateValue(value, ""); ok && year == nil {
+		value = formatDateValue(ContactDate{Month: m, Day: d}, card.Value(vcard.FieldVersion), params)
+	}
 	if reminder != "" {
 		params.Set(ParamReminder, reminder)
 	}

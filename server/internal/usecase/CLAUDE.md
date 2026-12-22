@@ -56,7 +56,9 @@ Event management:
 - `datetime.go` — `icalDateTime`: a timed start/end written without a `timezone` (an RFC 3339
   offset such as `+05:00`, or a `time.Local` value) is stored in UTC (`DTSTART:…Z`), never with an
   empty `TZID=` or `TZID=Local` (F22). A `timezone` (IANA) or the event's stored TZID is kept;
-  all-day values keep their wall-clock date.
+  all-day values keep their wall-clock date. `allDayEnd` (#315): create and update write an all-day DTEND
+  through it; it compares calendar dates, turns an end on the start's date into the next day (DTEND is
+  exclusive) and refuses an earlier one. Update does not convert a stored DATE to the request's `timezone`.
 
 ### [task/](task/)
 
@@ -93,7 +95,7 @@ Contact management:
 - `list.go`, `search.go` (and the contacts group of `usecase/search`) read with `addressbook.WithPhotoPresenceOnly` (#268): no PHOTO is loaded into the vCards, `HasPhoto` tells `FromAddressObject` to set `photo_url`.
 - `move.go` — Move contact between address books.
 - `photo.go` — Contact photo handling.
-- `mapper.go` — Contact-to-DTO mapping utilities. `dates.go` (#254): `ToDomainDates` validates REST `dates` (400 `ErrInvalidInput`), `FromDomainDates` renders them.
+- `mapper.go` — Contact-to-DTO mapping utilities. `dates.go` (#254): `ToDomainDates` validates REST `dates` (400 `ErrInvalidInput`), `FromDomainDates` renders them. The `birthday` field is `birthdayValue` (the date `dates` shows, no placeholder year, #315); `sameBirthday` decides whether a sent one is the stored one, which leaves the BDAY line alone.
   `applyContactToCard` fills a missing FN from N / ORG / NICKNAME / EMAIL / TEL (RFC 6350 §6.2.1,
   `addressbook.EnsureFormattedName`), so a REST contact saved without `formatted_name` is never nameless.
 - `properties.go` — writes a contact onto its stored vCard (#286, REST, MCP and web alike): only what differs from

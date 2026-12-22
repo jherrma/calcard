@@ -144,7 +144,7 @@ export const useCalendarStore = defineStore('calendars', {
         const allEvents: CalendarEvent[] = [];
         results.forEach((r, i) => {
           if (r.status === 'fulfilled') {
-            if (r.value.events) allEvents.push(...r.value.events);
+            if (r.value.events) allEvents.push(...r.value.events.map(withLocalAllDay));
           } else {
             console.warn(`Failed to load events for calendar ${calendars[i]?.id}`, r.reason);
           }
@@ -196,10 +196,10 @@ export const useCalendarStore = defineStore('calendars', {
         body.reminders = data.reminders;
       }
 
-      const response = await api<CalendarEvent>(`/api/v1/calendars/${this.calendarUuid(calendarId)}/events`, {
+      const response = withLocalAllDay(await api<CalendarEvent>(`/api/v1/calendars/${this.calendarUuid(calendarId)}/events`, {
         method: 'POST',
         body,
-      });
+      }));
 
       this.events.push(response);
       refreshAlarmsSoon();
@@ -208,7 +208,7 @@ export const useCalendarStore = defineStore('calendars', {
 
     async getEvent(calendarId: string, eventId: string) {
       const api = useApi();
-      return await api<CalendarEvent>(`/api/v1/calendars/${this.calendarUuid(calendarId)}/events/${eventId}`);
+      return withLocalAllDay(await api<CalendarEvent>(`/api/v1/calendars/${this.calendarUuid(calendarId)}/events/${eventId}`));
     },
 
     /**
@@ -239,7 +239,7 @@ export const useCalendarStore = defineStore('calendars', {
         `/api/v1/calendars/${this.calendarUuid(calendarId)}/events?start=${start.toISOString()}&end=${end.toISOString()}`
       );
       return (
-        (response.events || []).find(
+        (response.events || []).map(withLocalAllDay).find(
           (e: CalendarEvent) => e.id === eventId && (e.recurrence_id || '') === recurrenceId
         ) ?? null
       );
@@ -269,10 +269,10 @@ export const useCalendarStore = defineStore('calendars', {
       if (recurrenceId) params.set('recurrence_id', recurrenceId);
       if (params.toString()) url += `?${params.toString()}`;
 
-      const response = await api<CalendarEvent>(url, {
+      const response = withLocalAllDay(await api<CalendarEvent>(url, {
         method: 'PATCH',
         body,
-      });
+      }));
 
       // For recurring mutations, the caller should refetch events
       if (!scope || scope === 'all') {
@@ -312,7 +312,8 @@ export const useCalendarStore = defineStore('calendars', {
       refreshAlarmsSoon();
     },
 
-    async updateEventTime(eventId: string, calendarId: string, start: Date, end: Date, scope?: string, recurrenceId?: string) {
+    /** Drag and resize. `allDay` is where the event was dropped: moving it into or out of the all-day row changes its kind. */
+    async updateEventTime(eventId: string, calendarId: string, start: Date, end: Date, allDay: boolean, scope?: string, recurrenceId?: string) {
       const api = useApi();
 
       // Mirror updateEvent: without scope the backend defaults to scope=all and
@@ -330,6 +331,7 @@ export const useCalendarStore = defineStore('calendars', {
         body: {
           start: toRFC3339(start),
           end: toRFC3339(end),
+          all_day: allDay,
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         },
       });
@@ -342,6 +344,7 @@ export const useCalendarStore = defineStore('calendars', {
         if (event) {
           event.start = toRFC3339(start);
           event.end = toRFC3339(end);
+          event.all_day = allDay;
         }
       }
       refreshAlarmsSoon();

@@ -90,6 +90,7 @@ func TestContactToolsDates(t *testing.T) {
 	assert.Equal(t, []map[string]interface{}{
 		{"label": "Birthday", "date": "--03-04", "kind": "birthday", "yearly": true, "reminder": nil},
 	}, contactDatesOf(t, updated["contact"]))
+	assert.Equal(t, "--03-04", updated["contact"].(map[string]interface{})["birthday"], "no placeholder year (#315)")
 
 	// [] removes every date.
 	updated, isErr = e.call(alice.ID, "update_contact", map[string]interface{}{"contact_id": id, "dates": []interface{}{}})

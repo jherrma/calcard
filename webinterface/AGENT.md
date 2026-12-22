@@ -192,6 +192,7 @@ webinterface/
 │   ├── rateLimit.ts         # Retry-After parsing + friendly 429 text for useApi
 │   ├── sanitizeUrl.ts       # Allowlists URL schemes before binding to an href (#27)
 │   ├── searchFormat.ts      # Shared row labels for the search palette + results page; taskListRoute (#170)
+│   ├── allDayEvent.ts       # #315: withLocalAllDay (API dates -> local midnight), lastAllDay (exclusive end -> last day), localDay
 │   ├── alarmRefresh.ts      # #169: refreshAlarmsSoon() (lazy import of the alarms store's refreshSoon), called after event/task mutations and a time-zone change
 │   ├── alarmToast.ts        # #169: toast wording (alarmDetail, summaryLines, MAX_SINGLE_TOASTS)
 │   ├── reminders.ts         # #169: presets, all-day offset formulas, describeReminder, remindersChanged, toReminderInputs, mapReminderMode; task presets/wording via ReminderTarget
@@ -314,7 +315,8 @@ The calendar page (`pages/calendar/index.vue`) integrates FullCalendar:
 - **App sidebar**: docked from lg up, as on every other page, so the navigation does not change from page to page (#270). The calendar column is what narrows; the toolbar wraps instead of cutting off the view switcher.
 - **Typed dates**: Start and End parse typed text themselves (`utils/dateFieldInput.ts`), because PrimeVue 4.5.5's DatePicker never commits a typed value in 24-hour format: its parser reads a missing AM/PM and throws. Enter, blur and Save refuse text that is not a date (such as `2026-12-0`) with the same format error, so the form never saves the previous value instead of the typed one: on blur the picker puts the old value back into the field, so the form remembers that the typed text was incomplete until a date is typed or picked (#270). The all-day fields (date only, `YYYY-MM-DD`) are guarded the same way, with the error `Use the format YYYY-MM-DD`; there the picker's own parser commits a complete date, and only a full-width one (`commitCompleteDatesOnly`: it would otherwise take `2026-12-2` as the 2nd and rewrite the field mid-typing). While a field is focused its popup must not take the focus (`keepFocusInTheField` in the same file): the picker otherwise pulls it into the popup when two of its re-renders share one turn of the event loop. Every popup of the event form closes on a click outside it from the moment it opens (`closeOnOutsideClickAtOnce`): PrimeVue listens for that click only after the popup's enter transition, so an early click on another field left it open, where it could cover Title and take the next click there as a day.
 - **Event dialogs**: Create, edit, and detail dialogs are separate components. For recurring events, a `RecurrenceScopeDialog` asks the user whether to modify "this event", "this and future", or "all events".
-- **Drag-and-drop**: FullCalendar's `@eventDrop` and `@eventResize` call `calendarStore.updateEventTime()` for direct time changes.
+- **All-day events (#315)**: the API's `end` is the day after the last day and its dates are UTC midnights. The calendar, dashboard and search stores pass every loaded event through `withLocalAllDay`, so `new Date(event.start)` is the right day in every zone; a new place that loads events must do the same. The form and the detail dialog show the LAST day (`lastAllDay`); the form adds the day back on submit and sends the browser's zone.
+- **Drag-and-drop**: FullCalendar's `@eventDrop` and `@eventResize` call `calendarStore.updateEventTime()` for direct time changes. They pass the event's `allDay`: a drop into or out of the all-day row changes the event's kind (one day, or the default duration, since FullCalendar drops the end), and is refused for one occurrence of a series.
 - **Date formatting**: `toRFC3339()` utility in `stores/calendars.ts` preserves local timezone offset (not UTC) so the backend can attach the correct IANA timezone.
 - **First day of the week**: one server preference, `first_day_of_week` (`"0"` Sunday — the
   default — `"1"` Monday, `"6"` Saturday; `Date.getDay()` numbering), read through
@@ -599,12 +601,11 @@ through the preferences PATCH, a 400 shows the server's text.
   field, which also has a remove button (#309), the others in `ContactsContactDatesField` (#274; plus label, every year,
   reminder). `changedContactDates` returns the `dates` to send, or undefined when none changed (an absent key leaves
   every date line as stored). The list replaces all dates, so it carries the untouched ones as read and a changed
-  birthday with the reminder it had. The form never sends the API's `birthday` field: the server writes that value as it
-  is, and `--MM-DD` is no valid vCard 3.0 date, while a birthday in `dates` gets the form its vCard version needs.
+  birthday with the reminder it had. The form never sends the API's `birthday` field: the birthday is one of the `dates` it sends.
   `kind` is not shown: a new or changed date sends `anniversary` for that label (any case), else `other`, never nothing:
   without it a date labelled "Birthday" would become the birthday.
-- Show a birthday through `contactBirthday` (the server's reading, `--MM-DD` without a year), never the raw
-  `contact.birthday`, which may hold a placeholder year (`0000`, `1604`) (#284).
+- Show a birthday through `contactBirthday` (the server's reading, `--MM-DD` without a year), not
+  `contact.birthday`: a server before #315 returns the raw BDAY there, which may hold a placeholder year (`0000`, `1604`) (#284).
 
 ### Reminders (#169)
 

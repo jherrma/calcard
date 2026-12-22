@@ -75,7 +75,7 @@ function emptyResults(): SearchResults {
 export function toSearchResults(response: SearchApiResponse): SearchResults {
   const events: EventHit[] = (response.events?.items || []).map((item: SearchApiEventItem) => ({
     key: `${item.event.id}::${item.event.recurrence_id || ''}`,
-    event: item.event,
+    event: withLocalAllDay(item.event),
     // Numeric id as a string — the deep link into the calendar view uses it.
     calendarId: String(item.event.calendar_id),
     calendarName: item.calendar_name,

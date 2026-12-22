@@ -162,10 +162,16 @@ func TestPatchWithAChangedBirthdayKeepsItsReminder(t *testing.T) {
 				t.Run(name+", "+how+", to "+value, func(t *testing.T) {
 					want := ""
 					if value != "" {
-						want = "BDAY:" + value + "\r\n"
-						if c.reminder != "" {
-							want = "BDAY;X-CALCARD-REMINDER=" + c.reminder + ":" + value + "\r\n"
+						want = "BDAY"
+						// vCard 3.0 has no date without a year: Apple's form (#315).
+						written, noYear := strings.CutPrefix(value, "--")
+						if noYear {
+							want, written = want+";X-APPLE-OMIT-YEAR=1604", "1604-"+written
 						}
+						if c.reminder != "" {
+							want += ";X-CALCARD-REMINDER=" + c.reminder
+						}
+						want += ":" + written + "\r\n"
 					}
 					stored := vcardWith(c.stored + other)
 					read, err := ToContact(stored)
@@ -406,4 +412,33 @@ func (r *updateRepo) GetObjectByUUID(context.Context, string) (*addressbook.Addr
 func (r *updateRepo) UpdateObject(_ context.Context, obj *addressbook.AddressObject) error {
 	r.obj = obj
 	return nil
+}
+
+// The birthday field shows no placeholder year (#315). Sent back as it is
+// shown, or as the raw BDAY it was before, it leaves the vCard line alone.
+func TestBirthdayFieldWithoutAYear(t *testing.T) {
+	for line, c := range map[string]struct {
+		shown string
+		same  []string // other spellings of the stored birthday
+	}{
+		"BDAY;X-APPLE-OMIT-YEAR=1604:1604-12-24": {"--12-24", []string{"1604-12-24", "--1224"}},
+		"BDAY:0000-12-24":                        {"--12-24", []string{"0000-12-24"}},
+		"BDAY:--1224":                            {"--12-24", []string{"--1224"}},
+		"BDAY:19901224":                          {"1990-12-24", []string{"19901224"}},
+		"BDAY;VALUE=text:circa 1990":             {"circa 1990", nil},
+	} {
+		stored := vcardWith(line + "\r\n")
+		read, err := ToContact(stored)
+		require.NoError(t, err)
+		assert.Equal(t, c.shown, read.Birthday, line)
+		for _, value := range append(c.same, c.shown) {
+			patched, err := PatchVCard(stored, &contact.Contact{UID: "u", FormattedName: "A", Birthday: value})
+			require.NoError(t, err)
+			assert.Equal(t, []string{line}, dateLines(patched), "%s sent back as %s", line, value)
+		}
+		// The same day with a year is a change.
+		patched, err := PatchVCard(stored, &contact.Contact{UID: "u", FormattedName: "A", Birthday: "1985-12-24"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"BDAY:1985-12-24"}, dateLines(patched), line)
+	}
 }

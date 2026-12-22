@@ -40,9 +40,9 @@ export function contactDatesBesideBirthday(contact: Pick<Contact, 'dates'>): Con
 
 /**
  * The birthday as the server reads it: `YYYY-MM-DD`, or `--MM-DD` without a
- * year. `contact.birthday` is the raw BDAY, whose placeholder years (`0000`,
- * Apple's and Google's `1604`) are not real years (#284); it is used only when
- * the server could not read a date from it. The contact page shows it.
+ * year. `contact.birthday` says the same since #315 (before, it was the raw BDAY
+ * with its placeholder year `0000` or `1604`, #284); it is used only when the
+ * server could not read a date from the BDAY. The contact page shows it.
  */
 export function contactBirthday(contact: Pick<Contact, 'birthday' | 'dates'>): string | undefined {
   return contact.dates?.find(d => d.kind === 'birthday')?.date ?? contact.birthday;

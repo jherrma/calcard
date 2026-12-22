@@ -183,6 +183,10 @@ def test_allday(t, e2e, u1, cal):
     t.jq(r, lambda j: j["start"].startswith("2030-02-01"), "the date must survive")
     r = u1.api("GET", f"/calendars/{cal.ev['uuid']}/export")
     t.match(r, "DTSTART;VALUE=DATE:20300201", "all-day events are stored as DATE values")
+    # The end is exclusive; the start date itself means one day (#315).
+    r = u1.api("PATCH", f"/calendars/{cal.ev['uuid']}/events/{ev['id']}", json={"end": "2030-02-01T00:00:00Z"})
+    if t.status(r, 200):
+        t.json(r, "end", "2030-02-02T00:00:00Z", "an end on the start date is a one-day event")
 
 
 def _dt_lines(text, summary):

@@ -39,7 +39,10 @@ type Contact struct {
 	Dates []ContactDate `json:"dates,omitempty"`
 
 	// Other
-	Birthday  string `json:"birthday,omitempty"` // YYYY-MM-DD
+	// Birthday is YYYY-MM-DD, or --MM-DD without a year, as in Dates; a stored
+	// BDAY that is no date is given as it is. Input also takes the other forms of
+	// addressbook.ParseDateValue.
+	Birthday  string `json:"birthday,omitempty"`
 	Notes     string `json:"notes,omitempty"`
 	Photo     string `json:"-"`                   // Internal storage for base64 photo data. Not exported in JSON list/get usually (served via URL)
 	PhotoType string `json:"-"`                   // e.g. "JPEG", "PNG"

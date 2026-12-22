@@ -24,12 +24,13 @@ func ToContact(vcardData string) (*contact.Contact, error) {
 		FormattedName: card.PreferredValue(vcard.FieldFormattedName),
 		Organization:  card.PreferredValue(vcard.FieldOrganization),
 		Title:         card.PreferredValue(vcard.FieldTitle),
-		Birthday:      card.PreferredValue(vcard.FieldBirthday),
 		Notes:         card.PreferredValue(vcard.FieldNote),
 	}
 
 	// Dates (#254): the birthday, anniversaries and labelled dates.
-	c.Dates = FromDomainDates(addressbook.ParseContactDates(card))
+	dates := addressbook.ParseContactDates(card)
+	c.Dates = FromDomainDates(dates)
+	c.Birthday = birthdayValue(card, dates)
 
 	// Name
 	if n := card.Name(); n != nil {
@@ -101,6 +102,36 @@ func readLists(card vcard.Card, c *contact.Contact) {
 	}
 }
 
+// birthdayValue is the birthday field of a contact: the date of the birthday
+// among its dates, so YYYY-MM-DD, or --MM-DD without a year and never the
+// placeholder year a vCard may hold (1604, 0000) (#315). A BDAY that is no date
+// is shown as it is stored.
+func birthdayValue(card vcard.Card, dates []addressbook.ContactDate) string {
+	if b, ok := addressbook.BirthdayOf(dates); ok {
+		return b.DateString()
+	}
+	return card.PreferredValue(vcard.FieldBirthday)
+}
+
+// sameBirthday reports whether value, a birthday field sent by a client, is the
+// birthday card has: the one birthdayValue shows or the same date written
+// another way. That includes the vCard's own spelling (1604-12-24), which this
+// field returned before #315, so a client may still send it back.
+func sameBirthday(card vcard.Card, value string) bool {
+	dates := addressbook.ParseContactDates(card)
+	if value == birthdayValue(card, dates) {
+		return true
+	}
+	stored, ok := addressbook.BirthdayOf(dates)
+	if !ok {
+		return false
+	}
+	m, d, y, ok := addressbook.ParseDateValue(value, "")
+	sent := stored
+	sent.Month, sent.Day, sent.Year = m, d, y
+	return ok && stored.SameDate(sent)
+}
+
 // applyContactToCard writes the contact's fields onto card. Only what differs
 // from what ToContact reads from the card is written: an unchanged field keeps
 // its lines, grouped (Apple's item1.EMAIL + item1.X-ABLabel) or not, with every
@@ -111,7 +142,7 @@ func applyContactToCard(card vcard.Card, c *contact.Contact) {
 	// A dates list is the contact's whole set of dates (#254), written against
 	// the stored ones so an unchanged date keeps its line. The Birthday field
 	// still applies when the list has no birthday. Validated by the use cases.
-	// Without a list, a birthday that is still the one ToContact read leaves
+	// Without a list, a birthday that is still the stored one (sameBirthday) leaves
 	// every BDAY line alone (group, parameters, further BDAYs); a changed one
 	// keeps the reminder of the birthday it replaces.
 	stored := addressbook.ParseContactDates(card)
@@ -119,10 +150,10 @@ func applyContactToCard(card vcard.Card, c *contact.Contact) {
 	if c.Dates != nil {
 		rows, _ := ToDomainDates(c.Dates, stored)
 		addressbook.WriteContactDates(card, rows)
-		if _, ok := addressbook.BirthdayOf(rows); !ok && c.Birthday != card.PreferredValue(vcard.FieldBirthday) {
+		if _, ok := addressbook.BirthdayOf(rows); !ok && !sameBirthday(card, c.Birthday) {
 			addressbook.SetBirthday(card, c.Birthday, oldBirthday.Reminder)
 		}
-	} else if c.Birthday != card.PreferredValue(vcard.FieldBirthday) {
+	} else if !sameBirthday(card, c.Birthday) {
 		addressbook.SetBirthday(card, c.Birthday, oldBirthday.Reminder)
 	}
 
