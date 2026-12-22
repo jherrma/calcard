@@ -394,3 +394,47 @@ func TestAllDayEventEndingOnItsStartDate(t *testing.T) {
 		assert.Empty(t, free["free_slots"], day)
 	}
 }
+
+// The dates of an all-day event are kept as written by create_event and
+// update_event, in any form and with a timezone on either side of UTC (#317).
+func TestAllDayDatesKeptInEveryTimezone(t *testing.T) {
+	e := newTestEnv(t)
+	alice := e.newUser("alice@example.com")
+	cal := e.newCalendar(alice.ID, "Private")
+	dates := func(t *testing.T, tool string, args map[string]interface{}) (string, []interface{}) {
+		t.Helper()
+		got, isErr := e.call(alice.ID, tool, args)
+		require.False(t, isErr, "%s: %v", tool, got)
+		event := got["event"].(map[string]interface{})
+		return event["id"].(string), []interface{}{event["all_day"], event["start"], event["end"]}
+	}
+	for _, zone := range []string{"Pacific/Pago_Pago", "America/New_York", "Europe/Berlin", "Pacific/Kiritimati"} { // UTC-11 to UTC+14
+		for _, clock := range []string{"", "T00:00:00Z", "T23:30:00Z", "T00:00:00+14:00", "T23:30:00-11:00"} {
+			t.Run(zone+" "+clock, func(t *testing.T) {
+				id, got := dates(t, "create_event", map[string]interface{}{"calendar_id": cal.UUID, "title": "Trip",
+					"start": "2027-04-01" + clock, "end": "2027-04-03" + clock, "all_day": true, "timezone": zone})
+				assert.Equal(t, []interface{}{true, "2027-04-01T00:00:00Z", "2027-04-03T00:00:00Z"}, got, "created")
+				_, got = dates(t, "update_event", map[string]interface{}{"event_id": id,
+					"start": "2027-04-12" + clock, "end": "2027-04-14" + clock, "timezone": zone})
+				assert.Equal(t, []interface{}{true, "2027-04-12T00:00:00Z", "2027-04-14T00:00:00Z"}, got, "updated")
+			})
+		}
+	}
+}
+
+// A plain date is also taken for a timed event that the same update_event makes
+// all-day (#317).
+func TestUpdateEventMadeAllDayWithPlainDates(t *testing.T) {
+	e := newTestEnv(t)
+	alice := e.newUser("alice@example.com")
+	cal := e.newCalendar(alice.ID, "Private")
+	created, isErr := e.call(alice.ID, "create_event", map[string]interface{}{"calendar_id": cal.UUID, "title": "Call",
+		"start": "2027-04-01T10:00:00Z", "end": "2027-04-01T11:00:00Z"})
+	require.False(t, isErr, "%v", created)
+	updated, isErr := e.call(alice.ID, "update_event", map[string]interface{}{
+		"event_id": created["event"].(map[string]interface{})["id"], "start": "2027-04-12", "end": "2027-04-14", "all_day": true})
+	require.False(t, isErr, "%v", updated)
+	event := updated["event"].(map[string]interface{})
+	assert.Equal(t, []interface{}{true, "2027-04-12T00:00:00Z", "2027-04-14T00:00:00Z"},
+		[]interface{}{event["all_day"], event["start"], event["end"]})
+}

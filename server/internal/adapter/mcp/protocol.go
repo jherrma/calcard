@@ -145,8 +145,9 @@ index.
 
 Times are RFC 3339. A time without an offset is ambiguous — send an offset (or a
 trailing Z) so the event lands where the user meant it. All-day events are
-expressed with all_day: true and date-only semantics. The end of an event is
-exclusive: an all-day event ends on the day after its last day.
+expressed with all_day: true and date-only semantics: their dates are kept as
+written, whatever the offset or timezone. The end of an event is exclusive: an
+all-day event ends on the day after its last day.
 
 Tasks (to-dos) live in task lists: the calendars whose kind is "tasks" or
 "both" in list_calendars. The event tools never see a task. Use list_tasks

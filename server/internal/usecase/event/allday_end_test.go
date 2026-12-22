@@ -29,14 +29,16 @@ func TestCreateEvent_AllDayEnd(t *testing.T) {
 		start, end, timezone string
 		want                 string // DTEND, "" for a refusal; DTSTART is always 2027-04-01
 	}{
-		"same date":                          {"2027-04-01T00:00:00Z", "2027-04-01T00:00:00Z", "", "20270402"},
-		"same date, later time":              {"2027-04-01T10:00:00+02:00", "2027-04-01T11:00:00+02:00", "Europe/Berlin", "20270402"},
-		"same date, earlier time":            {"2027-04-01T10:00:00Z", "2027-04-01T00:00:00Z", "", "20270402"},
-		"same date in the event's zone only": {"2027-04-01T05:00:00Z", "2027-04-02T03:00:00Z", "America/New_York", "20270402"},
-		"the next day stays":                 {"2027-04-01T00:00:00Z", "2027-04-02T00:00:00Z", "", "20270402"},
-		"several days stay":                  {"2027-04-01T00:00:00+02:00", "2027-04-04T00:00:00+02:00", "Europe/Berlin", "20270404"},
-		"an earlier date":                    {"2027-04-01T00:00:00Z", "2027-03-31T23:00:00Z", "", ""},
-		"an earlier date, a later instant":   {"2027-04-01T00:00:00+10:00", "2027-03-31T20:00:00-10:00", "", ""},
+		"same date":               {"2027-04-01T00:00:00Z", "2027-04-01T00:00:00Z", "", "20270402"},
+		"same date, later time":   {"2027-04-01T10:00:00+02:00", "2027-04-01T11:00:00+02:00", "Europe/Berlin", "20270402"},
+		"same date, earlier time": {"2027-04-01T10:00:00Z", "2027-04-01T00:00:00Z", "", "20270402"},
+		// The dates are kept as written, whatever the timezone (#317).
+		"UTC midnights, a zone west of UTC": {"2027-04-01T00:00:00Z", "2027-04-03T00:00:00Z", "America/New_York", "20270403"},
+		"late evenings, a zone east of UTC": {"2027-04-01T22:00:00Z", "2027-04-03T22:00:00Z", "Europe/Berlin", "20270403"},
+		"the next day stays":                {"2027-04-01T00:00:00Z", "2027-04-02T00:00:00Z", "", "20270402"},
+		"several days stay":                 {"2027-04-01T00:00:00+02:00", "2027-04-04T00:00:00+02:00", "Europe/Berlin", "20270404"},
+		"an earlier date":                   {"2027-04-01T00:00:00Z", "2027-03-31T23:00:00Z", "", ""},
+		"an earlier date, a later instant":  {"2027-04-01T00:00:00+10:00", "2027-03-31T20:00:00-10:00", "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			start, err := time.Parse(time.RFC3339, c.start)
@@ -85,6 +87,21 @@ func TestUpdateEvent_AllDayEnd(t *testing.T) {
 		"one end moved in a zone west of UTC": {threes,
 			UpdateEventInput{End: ptr("2027-04-06T00:00:00-04:00"), Timezone: ptr("America/New_York")},
 			[]string{"DTSTART;VALUE=DATE:20270401", "DTEND;VALUE=DATE:20270406"}},
+		// Sent dates are kept as written, whatever the timezone (#317).
+		"moved with UTC midnights in a zone west of UTC": {threes, UpdateEventInput{
+			Start: ptr("2027-04-12T00:00:00Z"), End: ptr("2027-04-14T00:00:00Z"), Timezone: ptr("America/New_York")},
+			[]string{"DTSTART;VALUE=DATE:20270412", "DTEND;VALUE=DATE:20270414"}},
+		"timed made all-day with UTC midnights in a zone west of UTC": {timed, UpdateEventInput{IsAllDay: ptr(true),
+			Start: ptr("2027-04-12T00:00:00Z"), End: ptr("2027-04-14T00:00:00Z"), Timezone: ptr("America/New_York")},
+			[]string{"DTSTART;VALUE=DATE:20270412", "DTEND;VALUE=DATE:20270414"}},
+		"one occurrence moved in a zone east of the sent offset": {oneDay + weekly, UpdateEventInput{Scope: "this",
+			RecurrenceID: "20270408T000000Z", Start: ptr("2027-04-10T00:00:00-10:00"), End: ptr("2027-04-12T00:00:00-10:00"),
+			Timezone: ptr("Pacific/Kiritimati")},
+			[]string{"DTSTART;VALUE=DATE:20270410", "DTEND;VALUE=DATE:20270412", "RECURRENCE-ID;VALUE=DATE:20270408"}},
+		"this and future moved in a zone west of UTC": {oneDay + weekly, UpdateEventInput{Scope: "this_and_future",
+			RecurrenceID: "20270408T000000Z", Start: ptr("2027-04-10T00:00:00Z"), End: ptr("2027-04-12T00:00:00Z"),
+			Timezone: ptr("America/New_York")},
+			[]string{"DTSTART;VALUE=DATE:20270410", "DTEND;VALUE=DATE:20270412"}},
 		"one occurrence, same-day end": {oneDay + weekly, UpdateEventInput{Scope: "this", RecurrenceID: "20270408T000000Z",
 			Start: ptr("2027-04-10T00:00:00Z"), End: ptr("2027-04-10T00:00:00Z")},
 			[]string{"DTSTART;VALUE=DATE:20270410", "DTEND;VALUE=DATE:20270411", "RECURRENCE-ID;VALUE=DATE:20270408"}},

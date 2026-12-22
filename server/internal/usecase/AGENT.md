@@ -56,9 +56,10 @@ Event management:
 - `datetime.go` — `icalDateTime`: a timed start/end written without a `timezone` (an RFC 3339
   offset such as `+05:00`, or a `time.Local` value) is stored in UTC (`DTSTART:…Z`), never with an
   empty `TZID=` or `TZID=Local` (F22). A `timezone` (IANA) or the event's stored TZID is kept;
-  all-day values keep their wall-clock date. `allDayEnd` (#315): create and update write an all-day DTEND
+  all-day values keep the date as written, and `timezone` is not applied to them (#317). `allDayEnd` (#315): create and update write an all-day DTEND
   through it; it compares calendar dates, turns an end on the start's date into the next day (DTEND is
-  exclusive) and refuses an earlier one. Update does not convert a stored DATE to the request's `timezone`.
+  exclusive) and refuses an earlier one. Update reads only a stored *time*
+  that becomes a date in the request's `timezone`.
 
 ### [task/](task/)
 

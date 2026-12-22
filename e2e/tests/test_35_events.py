@@ -187,6 +187,13 @@ def test_allday(t, e2e, u1, cal):
     r = u1.api("PATCH", f"/calendars/{cal.ev['uuid']}/events/{ev['id']}", json={"end": "2030-02-01T00:00:00Z"})
     if t.status(r, 200):
         t.json(r, "end", "2030-02-02T00:00:00Z", "an end on the start date is a one-day event")
+    # The dates are kept as written, with a timezone west or east of UTC (#317).
+    for day, clock, zone in ((5, "00:00:00Z", "America/New_York"), (10, "22:00:00Z", "Europe/Berlin")):
+        r = u1.api("PATCH", f"/calendars/{cal.ev['uuid']}/events/{ev['id']}", json={
+            "start": f"2030-02-{day:02}T{clock}", "end": f"2030-02-{day + 2:02}T{clock}", "timezone": zone})
+        if t.status(r, 200):
+            t.eq([r.json()["start"], r.json()["end"]],
+                 [f"2030-02-{day:02}T00:00:00Z", f"2030-02-{day + 2:02}T00:00:00Z"], f"all-day dates sent with {zone}")
 
 
 def _dt_lines(text, summary):

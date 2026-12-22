@@ -49,7 +49,7 @@ func (uc *CreateEventUseCase) Execute(ctx context.Context, input CreateEventInpu
 	if input.End.IsZero() {
 		return nil, fmt.Errorf("%w: end is required", ErrInvalidInput)
 	}
-	// An all-day event compares dates, below, once they are in the event's zone.
+	// An all-day event compares its dates instead, below.
 	if !input.IsAllDay && input.End.Before(input.Start) {
 		return nil, errEndBeforeStart
 	}
@@ -71,18 +71,19 @@ func (uc *CreateEventUseCase) Execute(ctx context.Context, input CreateEventInpu
 	eventUUID := uuid.New().String()
 	eventUID := fmt.Sprintf("%s@%s", eventUUID, calendar.UIDDomain)
 
-	// Convert times to the named IANA timezone so go-ical produces TZID parameters
-	// (generateICal adds the matching VTIMEZONE).
-	if loc, ok := calendar.LoadEventLocation(input.Timezone); ok {
-		input.Start = input.Start.In(loc)
-		input.End = input.End.In(loc)
-	}
-	// Without a usable timezone, an offset-bearing time is stored in UTC rather
-	// than with an empty TZID (F22). All-day values keep their wall-clock date.
 	if !input.IsAllDay {
+		// Convert times to the named IANA timezone so go-ical produces TZID parameters
+		// (generateICal adds the matching VTIMEZONE).
+		if loc, ok := calendar.LoadEventLocation(input.Timezone); ok {
+			input.Start = input.Start.In(loc)
+			input.End = input.End.In(loc)
+		}
+		// Without a usable timezone, an offset-bearing time is stored in UTC rather
+		// than with an empty TZID (F22).
 		input.Start = icalDateTime(input.Start)
 		input.End = icalDateTime(input.End)
 	} else {
+		// The dates as written, whatever the timezone (#317).
 		var err error
 		if input.End, err = allDayEnd(input.Start, input.End); err != nil {
 			return nil, err

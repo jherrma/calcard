@@ -393,14 +393,15 @@ func (uc *UpdateEventUseCase) Execute(ctx context.Context, input UpdateEventInpu
 		}
 	}
 
-	// Convert times to the named IANA timezone so go-ical produces TZID parameters
+	// Convert times to the named IANA timezone so go-ical produces TZID parameters.
+	// An all-day event keeps its dates, those sent as they are written (#317) and
+	// those stored; only a stored time that becomes a date is read in the zone.
 	if input.Timezone != nil {
 		if loc, ok := calendar.LoadEventLocation(*input.Timezone); ok {
-			keepDates := storedDates && obj.IsAllDay
-			if input.Start != nil || !keepDates {
+			if !obj.IsAllDay || (input.Start == nil && !storedDates) {
 				effectiveStart = effectiveStart.In(loc)
 			}
-			if input.End != nil || !keepDates {
+			if !obj.IsAllDay || (input.End == nil && !storedDates) {
 				effectiveEnd = effectiveEnd.In(loc)
 			}
 		}
