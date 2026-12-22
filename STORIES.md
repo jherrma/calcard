@@ -92,17 +92,17 @@ All backend stories are implemented.
 
 ## 105 / #254 contact birthday calendar and dates: status (2026-12-19)
 
-105 is **Partial**: everything in the #254 checklist is implemented and covered by unit, integration (SQLite)
-and Vitest tests except the manual checks. Built: the `contact_dates` table (BDAY, ANNIVERSARY, Apple's
+105 is **Partial**: everything in the #254 checklist is implemented and covered by unit, integration
+(SQLite and PostgreSQL), e2e and Vitest tests except the manual checks. Built: the `contact_dates` table (BDAY, ANNIVERSARY, Apple's
 labelled X-ABDATE; rebuilt on every address-object write; backfill marker `migration.backfill_contact_dates.v1`),
 REST `dates` on contacts, the generated read-only "Birthdays" calendar (rebuilt on contact writes, share and
 toggle changes, the `birthday_reminder` preference, at boot and daily), the reader-side
 `PUT /api/v1/addressbooks/:id/birthday-calendar`, the public feed fixes (`Cache-Control: private`, token redacted
 in logs), `GET /api/v1/contact-dates/upcoming` and its dashboard widget, MCP `list_upcoming_birthdays`, and
 reminders of the other contact dates through `GET /api/v1/alarms/upcoming` (`object_type: "contact_date"`).
-Still open: **NOT VERIFIED** — dismissing a birthday alarm in Thunderbird on the read-only calendar, any real DAV
-client (#68), and a PostgreSQL run of the new queries (`CALCARD_TEST_DB_DRIVER=postgres`). Editing contact dates
-in the web contact form is not built (the contact page lists them read-only; REST and CardDAV edit them).
+Still open: **NOT VERIFIED** — dismissing a birthday alarm in Thunderbird on the read-only calendar, and any real DAV
+client (#68). Editing contact dates in the web contact form is not built (the contact page lists them read-only;
+REST and CardDAV edit them).
 
 ## #169 web-app reminders: status (2026-11-05)
 
