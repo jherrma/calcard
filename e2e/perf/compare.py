@@ -91,7 +91,7 @@ def table(head: list[str], rows: list[list[str]]) -> str:
 
 def side(rounds: list[dict]) -> str:
     r = rounds[0]
-    return (f"{r['server_version']}" + (f" [{r['label']}]" if r["label"] else "")
+    return (f"{r['server_version']}" + (f" [{r['label']}]" if r["label"] and len(rounds) == 1 else "")
             + f", {len(rounds)} round(s), {r['database']}, {r['target']}")
 
 
