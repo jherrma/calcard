@@ -27,9 +27,16 @@ regressions are tested both there and here on purpose, so that a deployment
 that differs from the developer's machine (proxy, PostgreSQL, configuration)
 is caught too. When a behaviour changes, change the Go tests first; add an e2e
 test when the behaviour is visible over HTTP and could break in deployment.
-CI runs this suite against a server built from the pull request and started
-in the job (SQLite, rate limiting off, subscriptions to private hosts allowed):
-see `.github/workflows/ci.yml`.
+CI runs this suite on every pull request against `master` (the `e2e` job of
+`.github/workflows/ci.yml`): it builds the server from the pull request, starts
+it in the job on `127.0.0.1:8080` with SQLite in a fresh data directory,
+`CALDAV_RATE_LIMIT_ENABLED=false`,
+`CALDAV_SUBSCRIPTIONS_ALLOW_PRIVATE_HOSTS=true` and
+`CALDAV_SUBSCRIPTIONS_ALLOW_INSECURE_URLS=true` (MCP and subscriptions on, as
+by default, no SMTP), waits for `GET /health`, installs `requirements.txt`
+with pip on Python 3.13 and runs `python run` in `e2e/` with
+`CALCARD_URL=http://127.0.0.1:8080` and no `.env`. The server log is printed
+when the job fails.
 
 Every run registers fresh, uniquely named test users, works only with data it
 created, and deletes it again at the end — also when a test fails or the run is
