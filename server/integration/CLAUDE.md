@@ -115,7 +115,7 @@ In CI (`.github/workflows/ci.yml`) the suite runs as two shards per driver: `.gi
 | `recurrence_window_test.go` | Events in listing windows: `TestRecurringEventVisibleInLaterWindow`, `TestNonDTENDEventsVisibleInWindow`; also `TestRESTCreatedEventHasETag` and `TestImportedEventReadableEverywhere`. |
 | `sync_lifecycle_test.go` | `TestSyncTokenSurvivesRenameAndMove` — tokens from a fresh collection, a rename and an event move stay valid for the next incremental sync. |
 | `addressbook_share_rest_test.go` | `TestSharedAddressBookContactsREST` (#53) — a sharee's contact access over REST: read-write works, a write to a read-only share is 403, no share is 404. |
-| `contact_edit_test.go` | `TestContactEditPreservesUnknownProps` — a REST edit keeps the vCard properties the UI does not manage. |
+| `contact_edit_test.go` | `TestContactEditPreservesUnknownProps` — a REST edit keeps the vCard properties the UI does not manage. `TestContactEditKeepsGroupedEntries` (#286) — REST and MCP edits leave a DAV-written card's grouped lines and labels as they are, and can remove them. |
 | `contact_import_test.go` | `TestContactImportDuplicateDetection` — a re-import finds duplicates by vCard UID within the target book. |
 
 ## Wrapped vs. raw JSON

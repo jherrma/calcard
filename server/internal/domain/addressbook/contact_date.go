@@ -68,6 +68,8 @@ func KindForLabel(label string) DateKind {
 const (
 	FieldAppleDate  = "X-ABDATE"
 	FieldAppleLabel = "X-ABLABEL"
+	// FieldAppleCountry is the country code of the ADR in the same group.
+	FieldAppleCountry = "X-ABADR"
 	// ParamAppleOmitYear is Apple's marker for a date stored without a year:
 	// BDAY;X-APPLE-OMIT-YEAR=1604:1604-05-01.
 	ParamAppleOmitYear = "X-APPLE-OMIT-YEAR"

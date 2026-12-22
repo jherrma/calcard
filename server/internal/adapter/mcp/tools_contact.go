@@ -456,17 +456,43 @@ func (s *Server) toolUpdateContact(cc *callContext, args json.RawMessage) (*tool
 		Dates:        in.Dates,
 		Notes:        in.Notes,
 	}
+	// The arguments carry no type, so an address or number the contact already
+	// has is sent back as it is stored: its line stays untouched (#286).
+	var current *domaincontact.Contact
+	if in.Email != nil || in.Phone != nil || in.FirstName != nil || in.LastName != nil || in.Organization != nil {
+		if c, err := s.deps.ContactGet.Execute(cc.ctx, abID, in.ContactID); err == nil {
+			current = c
+		}
+	}
 	if in.Email != nil {
 		emails := []domaincontact.Email{}
 		if *in.Email != "" {
-			emails = append(emails, domaincontact.Email{Type: "home", Value: *in.Email, Primary: true})
+			email := domaincontact.Email{Type: "home", Value: *in.Email, Primary: true}
+			if current != nil {
+				for _, e := range current.Emails {
+					if e.Value == *in.Email {
+						email = e
+						break
+					}
+				}
+			}
+			emails = append(emails, email)
 		}
 		input.Emails = &emails
 	}
 	if in.Phone != nil {
 		phones := []domaincontact.Phone{}
 		if *in.Phone != "" {
-			phones = append(phones, domaincontact.Phone{Type: "cell", Value: *in.Phone, Primary: true})
+			phone := domaincontact.Phone{Type: "cell", Value: *in.Phone, Primary: true}
+			if current != nil {
+				for _, p := range current.Phones {
+					if p.Value == *in.Phone {
+						phone = p
+						break
+					}
+				}
+			}
+			phones = append(phones, phone)
 		}
 		input.Phones = &phones
 	}
@@ -474,7 +500,7 @@ func (s *Server) toolUpdateContact(cc *callContext, args json.RawMessage) (*tool
 	// name change would make the contact still read as its old name in every
 	// DAV client, so it is recomputed whenever a name component moves.
 	if in.FirstName != nil || in.LastName != nil || in.Organization != nil {
-		if current, err := s.deps.ContactGet.Execute(cc.ctx, abID, in.ContactID); err == nil && current != nil {
+		if current != nil {
 			merged := *current
 			if in.FirstName != nil {
 				merged.GivenName = *in.FirstName
