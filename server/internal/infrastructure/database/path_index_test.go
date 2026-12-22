@@ -76,9 +76,9 @@ func TestPathIndexes(t *testing.T) {
 		return tx.Model(&calendar.CalendarObject{}).Select("path", "e_tag").Where("calendar_id = ? AND path IN ?", 3, []string{"1.ics", "2.ics"}).Find(&rows)
 	}
 	check := func(stage string) {
-		assert.Contains(t, queryPlan(t, gdb, byPath), "idx_calobj_cal_path", stage)
-		assert.Contains(t, queryPlan(t, gdb, cardByPath), "idx_addrobj_book_path", stage)
-		assert.Contains(t, queryPlan(t, gdb, etags), "idx_calobj_cal_path", stage)
+		assert.Contains(t, queryPlan(t, gdb, byPath), "idx_calobj_cal_path (calendar_id=? AND path=?)", stage)
+		assert.Contains(t, queryPlan(t, gdb, cardByPath), "idx_addrobj_book_path (address_book_id=? AND path=?)", stage)
+		assert.Contains(t, queryPlan(t, gdb, etags), "idx_calobj_cal_path (calendar_id=? AND path=?)", stage)
 	}
 	check("without statistics")
 
@@ -86,5 +86,42 @@ func TestPathIndexes(t *testing.T) {
 	var stats int64
 	require.NoError(t, gdb.Raw("SELECT COUNT(*) FROM sqlite_stat1 WHERE tbl = 'calendar_objects'").Scan(&stats).Error)
 	assert.Positive(t, stats, "Optimize must analyze the object tables")
+	check("after Optimize")
+}
+
+// TestSyncTokenIndexes (#268, finding 6): the lookup of a client's sync token
+// searches the composite (collection, sync_token) index of both change logs by
+// both columns, with and without statistics.
+func TestSyncTokenIndexes(t *testing.T) {
+	db, err := New(&config.Config{DataDir: t.TempDir(), Database: config.DatabaseConfig{Driver: "sqlite"}})
+	require.NoError(t, err)
+	defer db.Close()
+	gdb := db.DB()
+	require.NoError(t, db.Migrate(Models()...))
+	sqlDB, err := gdb.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(t, gdb.Exec("PRAGMA foreign_keys = OFF").Error)
+	var cals []calendar.SyncChangeLog
+	var books []addressbook.SyncChangeLog
+	for i := 0; i < 2000; i++ {
+		cals = append(cals, calendar.SyncChangeLog{CalendarID: uint(i%4 + 1), ResourcePath: "p", ChangeType: "created", SyncToken: fmt.Sprintf("t-%d", i)})
+		books = append(books, addressbook.SyncChangeLog{AddressBookID: uint(i%4 + 1), ResourcePath: "p", ChangeType: "created", SyncToken: fmt.Sprintf("t-%d", i)})
+	}
+	require.NoError(t, gdb.CreateInBatches(cals, 500).Error)
+	require.NoError(t, gdb.CreateInBatches(books, 500).Error)
+
+	check := func(stage string) {
+		assert.Contains(t, queryPlan(t, gdb, func(tx *gorm.DB) *gorm.DB {
+			var row calendar.SyncChangeLog
+			return tx.Where("calendar_id = ? AND sync_token = ?", 3, "t-42").First(&row)
+		}), "idx_sync_log_cal_token (calendar_id=? AND sync_token=?)", stage)
+		assert.Contains(t, queryPlan(t, gdb, func(tx *gorm.DB) *gorm.DB {
+			var row addressbook.SyncChangeLog
+			return tx.Where("address_book_id = ? AND sync_token = ?", 3, "t-42").First(&row)
+		}), "idx_ab_sync_log_book_token (address_book_id=? AND sync_token=?)", stage)
+	}
+	check("without statistics")
+	require.NoError(t, Optimize(gdb))
 	check("after Optimize")
 }
