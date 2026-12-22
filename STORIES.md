@@ -76,18 +76,33 @@ All backend stories are implemented.
 | 104 | MCP Server Integration                     | Done    |
 | 169 | Web-app Reminders (VALARM)                 | Partial |
 | 170 | Tasks (VTODO) and Task Lists               | Done    |
+| 105 | Contact Birthday Calendar and Dates (#254) | Partial |
 
 ## Summary
 
-- **Done**: 48 / 53
-- **Partial**: 4 / 53 — 045 Error Handling, 047 Accessibility, 049 Responsive, 169 Web-app Reminders
-- **Pending**: 1 / 53 — 050 PWA & Push
+- **Done**: 48 / 54
+- **Partial**: 5 / 54 — 045 Error Handling, 047 Accessibility, 049 Responsive, 169 Web-app Reminders, 105 Birthday Calendar
+- **Pending**: 1 / 54 — 050 PWA & Push
 
-<!-- Counts are of the rows in the three tables above (28 backend + 17 frontend + 8
-     continuation = 53; 170 added 2026-11-03, 169 added 2026-11-04). The denominator used to read 57, which never matched the
+<!-- Counts are of the rows in the three tables above (28 backend + 17 frontend + 9
+     continuation = 54; 170 added 2026-11-03, 169 added 2026-11-04, 105 (#254) added 2026-12-19). The denominator used to read 57, which never matched the
      tables — it kept counting stories that are not listed here (there is no 012,
      and 048/102 were dropped). It read 52 until story 030 (API Documentation)
      was removed. Recount from the tables when you change a status. -->
+
+## 105 / #254 contact birthday calendar and dates: status (2026-12-19)
+
+105 is **Partial**: everything in the #254 checklist is implemented and covered by unit, integration
+(SQLite and PostgreSQL), e2e and Vitest tests except the manual checks. Built: the `contact_dates` table (BDAY, ANNIVERSARY, Apple's
+labelled X-ABDATE, told apart by `kind`: birthday, anniversary, other; rebuilt on every address-object write; backfill marker `migration.backfill_contact_dates.v1`),
+REST `dates` on contacts, the generated read-only "Birthdays" calendar (rebuilt on contact writes, share and
+toggle changes, the `birthday_reminder` preference, at boot and daily), the reader-side
+`PUT /api/v1/addressbooks/:id/birthday-calendar`, the public feed fixes (`Cache-Control: private`, token redacted
+in logs), `GET /api/v1/contact-dates/upcoming` and its dashboard widget, MCP `list_upcoming_birthdays`, and
+reminders of the other contact dates through `GET /api/v1/alarms/upcoming` (`object_type: "contact_date"`).
+Still open: **NOT VERIFIED** — dismissing a birthday alarm in Thunderbird on the read-only calendar, and any real DAV
+client (#68). Editing contact dates in the web contact form is not built (the contact page lists them read-only;
+REST and CardDAV edit them).
 
 ## #169 web-app reminders: status (2026-11-05)
 

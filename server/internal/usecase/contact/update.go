@@ -34,6 +34,9 @@ type UpdateInput struct {
 	URLs          *[]contact.URL     `json:"urls"`
 	Birthday      *string            `json:"birthday"`
 	Notes         *string            `json:"notes"`
+	// Dates (#254), when present, replaces every date of the contact, the
+	// birthday included (a Birthday entry wins over Birthday).
+	Dates *[]contact.ContactDate `json:"dates"`
 }
 
 func (uc *UpdateUseCase) Execute(ctx context.Context, addressBookID uint, contactUUID string, input UpdateInput) (*contact.Contact, error) {
@@ -44,6 +47,13 @@ func (uc *UpdateUseCase) Execute(ctx context.Context, addressBookID uint, contac
 	}
 	if obj == nil || obj.AddressBookID != addressBookID {
 		return nil, nil // Not found
+	}
+	// Validated against the stored dates: one sent back as it was read is
+	// never refused (#254).
+	if input.Dates != nil {
+		if _, err := ToDomainDates(*input.Dates, addressbook.ParseContactDatesFromVCard(obj.VCardData)); err != nil {
+			return nil, err
+		}
 	}
 
 	// 2. Parse current vCard
@@ -97,6 +107,17 @@ func (uc *UpdateUseCase) Execute(ctx context.Context, addressBookID uint, contac
 	}
 	if input.URLs != nil {
 		currentContact.URLs = *input.URLs
+	}
+	// The dates are rewritten only when the request carries them, so a
+	// client's ANNIVERSARY / X-ABDATE lines survive any other edit byte for
+	// byte (#254). A dates list is the whole list: without a Birthday entry
+	// it removes the birthday unless the request also sends one.
+	currentContact.Dates = nil
+	if input.Dates != nil {
+		currentContact.Dates = append([]contact.ContactDate{}, *input.Dates...)
+		if input.Birthday == nil {
+			currentContact.Birthday = ""
+		}
 	}
 
 	// 4. Serialize back to vCard, preserving any properties the web UI doesn't

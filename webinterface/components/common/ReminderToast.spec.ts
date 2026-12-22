@@ -9,6 +9,8 @@ import ToastService from 'primevue/toastservice';
 import ToastEventBus from 'primevue/toasteventbus';
 import ReminderToast from './ReminderToast.vue';
 import { useAlarmsStore } from '~/stores/alarms';
+import { useContactsStore } from '~/stores/contacts';
+import type { AddressBook } from '~/types/contacts';
 import type { UpcomingAlarm } from '~/types/alarms';
 
 // SCOPE (#169 story 16, spec §10.5, §10.7, §10.10): the reminder toasts. One sticky toast per
@@ -89,8 +91,9 @@ afterEach(() => {
 });
 
 /** Mounts one "tab": a ReminderToast with its own Pinia. */
-function mountTab() {
+function mountTab(addressBooks: AddressBook[] = []) {
   const pinia = createTestingPinia({ stubActions: false, stubPatch: false });
+  useContactsStore(pinia).addressBooks = addressBooks;
   const wrapper = mount(ReminderToast, { attachTo: document.body, global: { plugins: [pinia, PrimeVue, ToastService] } });
   const store = useAlarmsStore(pinia);
   return { wrapper, store };
@@ -204,8 +207,8 @@ describe('the summary toast above 3', () => {
 });
 
 describe('Open and Dismiss', () => {
-  async function showOne(a: UpcomingAlarm) {
-    const { store } = mountTab();
+  async function showOne(a: UpcomingAlarm, addressBooks: AddressBook[] = []) {
+    const { store } = mountTab(addressBooks);
     store.queue = [a];
     await settle();
     return store;
@@ -235,6 +238,26 @@ describe('Open and Dismiss', () => {
     await showOne(alarm(1, { object_type: 'task', calendar_uuid: 'list-9', start: null, end: null, due: iso(T0 + 3_600_000) }));
     document.querySelector<HTMLButtonElement>('[data-test="reminder-toast-open"]')!.click();
     expect(navMock).toHaveBeenCalledWith('/tasks?list=list-9');
+  });
+
+  it('a contact date goes to its contact in its address book (#254)', async () => {
+    const dated = alarm(1, {
+      object_type: 'contact_date', object_id: 'contact-1', calendar_id: 0, calendar_uuid: '', calendar_name: '',
+      calendar_color: '', start: null, end: null, all_day: true, start_date: '2026-11-05', address_book_uuid: 'ab-uuid',
+    });
+    await showOne(dated, [{ ID: 4, UUID: 'ab-uuid', Name: 'Personal' } as AddressBook]);
+    document.querySelector<HTMLButtonElement>('[data-test="reminder-toast-open"]')!.click();
+    expect(navMock).toHaveBeenCalledWith('/contacts/contact-1?ab=4');
+  });
+
+  it('a contact date whose address book is not loaded goes to the contacts (#254)', async () => {
+    const dated = alarm(1, {
+      object_type: 'contact_date', object_id: 'contact-1', calendar_id: 0, calendar_uuid: '', calendar_name: '',
+      calendar_color: '', start: null, end: null, all_day: true, start_date: '2026-11-05', address_book_uuid: 'ab-uuid',
+    });
+    await showOne(dated);
+    document.querySelector<HTMLButtonElement>('[data-test="reminder-toast-open"]')!.click();
+    expect(navMock).toHaveBeenCalledWith('/contacts');
   });
 
   it('Dismiss closes the toast without navigating; it was acknowledged when shown', async () => {

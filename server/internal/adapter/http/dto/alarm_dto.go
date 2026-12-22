@@ -34,6 +34,9 @@ type UpcomingAlarmResponse struct {
 	End           *time.Time `json:"end"`
 	Due           *time.Time `json:"due"`
 	DueDate       *string    `json:"due_date"`
+	// AddressBookUUID is set for a contact-date reminder (#254, object_type
+	// "contact_date", object_id the contact's id), null otherwise.
+	AddressBookUUID *string `json:"address_book_uuid"`
 }
 
 // UpcomingAlarmsResponse is the body of GET /api/v1/alarms/upcoming.
@@ -63,6 +66,29 @@ func NewUpcomingAlarmsResponse(out *alarmuc.UpcomingOutput) UpcomingAlarmsRespon
 }
 
 func newUpcomingAlarmResponse(a alarmuc.Upcoming) UpcomingAlarmResponse {
+	if cd := a.ContactDate; cd != nil {
+		// A contact date (#254) is in no calendar: the calendar keys are
+		// zero, the date is an all-day start_date.
+		book, date := cd.AddressBookUUID, cd.Date
+		r := UpcomingAlarmResponse{
+			Key:             a.Key,
+			TriggerAt:       a.TriggerAt.UTC(),
+			UID:             a.UID,
+			AlarmIndex:      a.Index,
+			Action:          strings.ToLower(a.Action),
+			ObjectType:      "contact_date",
+			ObjectID:        cd.ContactUUID,
+			Summary:         a.Summary,
+			AllDay:          true,
+			StartDate:       &date,
+			AddressBookUUID: &book,
+		}
+		if a.Description != "" {
+			d := a.Description
+			r.Description = &d
+		}
+		return r
+	}
 	obj := a.Object
 	r := UpcomingAlarmResponse{
 		Key:           a.Key,

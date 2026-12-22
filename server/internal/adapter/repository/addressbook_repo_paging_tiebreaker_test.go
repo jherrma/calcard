@@ -22,7 +22,7 @@ import (
 func TestListObjectsPagingTiebreaker(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	assert.NoError(t, err)
-	err = db.AutoMigrate(&addressbook.AddressBook{}, &addressbook.AddressObject{}, &addressbook.ContactPhoto{}, &addressbook.SyncChangeLog{})
+	err = db.AutoMigrate(&addressbook.AddressBook{}, &addressbook.AddressObject{}, &addressbook.ContactDate{}, &addressbook.ContactPhoto{}, &addressbook.SyncChangeLog{})
 	assert.NoError(t, err)
 
 	repo := repository.NewAddressBookRepository(db)

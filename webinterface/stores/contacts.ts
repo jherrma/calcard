@@ -118,6 +118,20 @@ export const useContactsStore = defineStore('contacts', {
       }
     },
 
+    /**
+     * The reader-side "show in birthday calendar" setting of a book shared with
+     * the user (#254). The server rebuilds the birthday calendar at once.
+     */
+    async setBirthdayCalendarVisibility(addressBookUuid: string, show: boolean) {
+      const api = useApi();
+      await api(`/api/v1/addressbooks/${addressBookUuid}/birthday-calendar`, {
+        method: 'PUT',
+        body: { show_in_birthday_calendar: show },
+      });
+      const book = this.addressBooks.find((ab: AddressBook) => ab.UUID === addressBookUuid);
+      if (book) book.show_in_birthday_calendar = show;
+    },
+
     async fetchContacts() {
       this.isLoading = true;
       this.error = null;

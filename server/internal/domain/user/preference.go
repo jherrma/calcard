@@ -52,7 +52,20 @@ const (
 	// is the ABSENCE of a row (the default "UTC" is only what GET reports), so
 	// the set-if-empty write can tell an explicit "UTC" from no choice.
 	PrefTimezone = "timezone"
+	// PrefBirthdayReminder is when the reminder of a generated birthday event
+	// fires (#254): "same_day_0900" (default), "same_day_0600",
+	// "day_before_0900" or "none". Changing it regenerates the birthday
+	// calendar.
+	PrefBirthdayReminder = "birthday_reminder"
+	// PrefContactDateReminder is the same choice for the other contact dates
+	// (anniversaries, custom dates), which are in no calendar (#254).
+	PrefContactDateReminder = "contact_date_reminder"
 )
+
+// AllowedContactReminders lists the values of PrefBirthdayReminder and
+// PrefContactDateReminder (addressbook.ReminderOptions; repeated here because
+// domain/user must not import domain/addressbook).
+var AllowedContactReminders = []string{"none", "same_day_0900", "same_day_0600", "day_before_0900"}
 
 // AllowedEventDurations lists the accepted values for PrefDefaultEventDuration
 // (minutes). It is a closed set rather than a numeric range so the value always
@@ -74,6 +87,8 @@ var allowedPreferenceValues = map[string][]string{
 	PrefDefaultAllDay:        {"true", "false"},
 	PrefTimeFormat:           {"12h", "24h"},
 	PrefFirstDayOfWeek:       AllowedFirstDaysOfWeek,
+	PrefBirthdayReminder:     AllowedContactReminders,
+	PrefContactDateReminder:  AllowedContactReminders,
 }
 
 // Lowercase-only on purpose: normalize lowercases before this ever runs, so a
@@ -136,6 +151,9 @@ var preferenceDefaults = map[string]string{
 	// (FullCalendar's default for its built-in English locale).
 	PrefFirstDayOfWeek: "0",
 	PrefTimezone:       "UTC",
+	// Same day at 09:00, the default the issue names (#254).
+	PrefBirthdayReminder:    "same_day_0900",
+	PrefContactDateReminder: "same_day_0900",
 }
 
 // DefaultPreferences returns a fresh copy of the default preference map. It is

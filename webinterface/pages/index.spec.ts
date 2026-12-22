@@ -3,14 +3,18 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
+import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import DashboardPage from './index.vue';
 import QuickStatsCard from '~/components/dashboard/QuickStatsCard.vue';
 import MiniCalendarCard from '~/components/dashboard/MiniCalendarCard.vue';
 import EventCreateDialog from '~/components/calendar/EventCreateDialog.vue';
+import UpcomingDatesCard from '~/components/dashboard/UpcomingDatesCard.vue';
 import { useCalendarStore } from '~/stores/calendars';
+import { useContactsStore } from '~/stores/contacts';
 import { useDashboardStore } from '~/stores/dashboard';
 import { useTasksStore } from '~/stores/tasks';
 import type { Calendar } from '~/types/calendar';
+import type { AddressBook, UpcomingContactDate } from '~/types/contacts';
 import type { TasksSummary } from '~/types/tasks';
 
 // SCOPE (#170): the dashboard's calendar figures. GET /calendars returns task
@@ -19,6 +23,9 @@ import type { TasksSummary } from '~/types/tasks';
 // calendar's "N calendars" line count event calendars only — a task list is not
 // a calendar to the user (the Open tasks figure is story 28's) — and the "New
 // Event" quick action needs a writable EVENT calendar.
+
+const { navigateToMock } = vi.hoisted(() => ({ navigateToMock: vi.fn() }));
+mockNuxtImport('navigateTo', () => navigateToMock);
 
 interface PageVm {
   canCreateEvent: boolean;
@@ -262,3 +269,37 @@ async function flush() {
   for (let i = 0; i < 5; i++) await Promise.resolve();
   await nextTick();
 }
+
+// SCOPE (#254): the upcoming birthdays and dates widget on the page: the
+// store's list reaches it, and picking a date opens the contact in its book.
+describe('dashboard upcoming dates (#254)', () => {
+  const john: UpcomingContactDate = {
+    contact_id: 'c-1', name: 'John Doe', address_book_id: 'ab-uuid', address_book_name: 'Friends', label: 'Birthday',
+    kind: 'birthday', date: '1994-03-12', next_occurrence: '2026-03-12', years: 32, days_until: 0,
+  };
+
+  async function mountWithDates(books: AddressBook[]) {
+    const pinia = createTestingPinia({ stubActions: true });
+    useContactsStore().addressBooks = books;
+    useDashboardStore().upcomingDates = [john];
+    const wrapper = mount(DashboardPage, { shallow: true, global: { plugins: [pinia] } });
+    mounted = wrapper;
+    await nextTick();
+    navigateToMock.mockReset();
+    return wrapper.getComponent(UpcomingDatesCard);
+  }
+
+  it('shows the store\'s dates and opens the contact with its numeric book id', async () => {
+    const card = await mountWithDates([{ ID: 4, UUID: 'ab-uuid', Name: 'Friends' } as AddressBook]);
+    expect(card.props()).toMatchObject({ dates: [john], days: 30, failed: false, loading: false });
+
+    card.vm.$emit('select', john);
+    expect(navigateToMock).toHaveBeenCalledExactlyOnceWith('/contacts/c-1?ab=4');
+  });
+
+  it('opens the contact list when the book is not loaded', async () => {
+    const card = await mountWithDates([]);
+    card.vm.$emit('select', john);
+    expect(navigateToMock).toHaveBeenCalledExactlyOnceWith('/contacts');
+  });
+});

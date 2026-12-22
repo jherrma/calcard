@@ -165,6 +165,18 @@ describe('writableCalendars', () => {
     expect(store.ownedCalendars.map((c) => String(c.id))).toEqual(['1']);
     expect(store.subscribedCalendars.map((c) => String(c.id))).toEqual(['2']);
   });
+
+  it('excludes the generated birthday calendar (#254), which stays an owned calendar', () => {
+    const store = useCalendarStore();
+    store.calendars = [
+      cal({ id: 1, shared: false }),
+      cal({ id: 2, shared: false, generated: true }),
+    ];
+
+    // The server rebuilds it from the contacts and refuses every event write.
+    expect(store.writableCalendars.map((c) => String(c.id))).toEqual(['1']);
+    expect(store.ownedCalendars.map((c) => String(c.id))).toEqual(['1', '2']);
+  });
 });
 
 describe('fetchEvents parallel loading (#22)', () => {

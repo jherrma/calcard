@@ -154,11 +154,11 @@ TOOLS = ["list_calendars", "get_events", "create_event", "update_event", "delete
          "delete_contact", "find_free_slots", "create_calendar", "update_calendar", "delete_calendar",
          "create_address_book", "update_address_book", "delete_address_book",
          "list_tasks", "create_task", "update_task", "complete_task", "uncomplete_task", "delete_task",
-         "get_task_summary"]
+         "get_task_summary", "list_upcoming_birthdays"]
 
 
 def test_tools_list(t, e2e, st):
-    """tools/list advertises the 26 tools with object schemas"""
+    """tools/list advertises the 27 tools with object schemas"""
     t.need(st, "mc_session")
     r = mcp_call(e2e, st, '{"jsonrpc":"2.0","id":3,"method":"tools/list"}')
     if not t.status(r, 200):

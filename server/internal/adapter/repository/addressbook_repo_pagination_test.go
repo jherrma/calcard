@@ -21,7 +21,7 @@ func TestListObjectsPagination(t *testing.T) {
 	// CreateObject now records a SyncChangeLog entry and advances the
 	// AddressBook's sync_token in one transaction, so the log table must
 	// be migrated alongside the others.
-	db.AutoMigrate(&addressbook.AddressBook{}, &addressbook.AddressObject{}, &addressbook.ContactPhoto{}, &addressbook.SyncChangeLog{})
+	db.AutoMigrate(&addressbook.AddressBook{}, &addressbook.AddressObject{}, &addressbook.ContactDate{}, &addressbook.ContactPhoto{}, &addressbook.SyncChangeLog{})
 
 	repo := repository.NewAddressBookRepository(db)
 	ctx := context.Background()

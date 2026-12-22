@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/jherrma/caldav-server/internal/domain/addressbook"
 	"github.com/jherrma/caldav-server/internal/domain/user"
 )
 
@@ -21,8 +22,17 @@ var (
 
 // UpdatePreferencesUseCase validates and persists preference changes.
 type UpdatePreferencesUseCase struct {
-	repo     user.UserRepository
-	prefRepo user.UserPreferenceRepository
+	repo      user.UserRepository
+	prefRepo  user.UserPreferenceRepository
+	birthdays addressbook.BirthdaySync
+}
+
+// WithBirthdaySync rebuilds the user's birthday calendar when the
+// birthday_reminder preference is written (#254), so the VALARMs follow at
+// once. Nil turns it off.
+func (uc *UpdatePreferencesUseCase) WithBirthdaySync(s addressbook.BirthdaySync) *UpdatePreferencesUseCase {
+	uc.birthdays = s
+	return uc
 }
 
 func NewUpdatePreferencesUseCase(repo user.UserRepository, prefRepo user.UserPreferenceRepository) *UpdatePreferencesUseCase {
@@ -79,6 +89,10 @@ func (uc *UpdatePreferencesUseCase) Execute(ctx context.Context, userUUID string
 		if err := uc.prefRepo.Upsert(ctx, pref); err != nil {
 			return nil, err
 		}
+	}
+
+	if _, ok := normalized[user.PrefBirthdayReminder]; ok && uc.birthdays != nil {
+		uc.birthdays.UsersChanged(ctx, u.ID)
 	}
 
 	stored, err := uc.prefRepo.GetByUserID(ctx, u.ID)

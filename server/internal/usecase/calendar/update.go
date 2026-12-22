@@ -48,6 +48,10 @@ func (uc *UpdateCalendarUseCase) Execute(ctx context.Context, userID uint, calen
 	if err != nil {
 		return nil, err
 	}
+	// The birthday calendar (#254) holds generated events only.
+	if widen && cal.Generated {
+		return nil, calendar.Conflictf("The birthday calendar's component set cannot change")
+	}
 
 	// Persist the rename and advance the sync token (backed by a change-log
 	// anchor row) atomically in one transaction. Doing the Save and RecordChange

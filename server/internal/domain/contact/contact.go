@@ -31,6 +31,13 @@ type Contact struct {
 	Addresses []Address `json:"addresses,omitempty"`
 	URLs      []URL     `json:"urls,omitempty"`
 
+	// Dates (#254) is every date of the contact, the birthday included
+	// (kind "birthday"), in the order the vCard holds them. On a write, a non-nil
+	// Dates replaces every date of the contact; a birthday entry in it wins
+	// over the Birthday field. Nil leaves the dates other than the birthday
+	// untouched.
+	Dates []ContactDate `json:"dates,omitempty"`
+
 	// Other
 	Birthday  string `json:"birthday,omitempty"` // YYYY-MM-DD
 	Notes     string `json:"notes,omitempty"`
@@ -66,4 +73,24 @@ type Address struct {
 type URL struct {
 	Type  string `json:"type"`
 	Value string `json:"value"`
+}
+
+// ContactDate is one date of a contact (#254) as the REST API shows and
+// takes it.
+type ContactDate struct {
+	// Label is "Birthday", "Anniversary", "Other" or the user's own text.
+	Label string `json:"label"`
+	// Date is YYYY-MM-DD, or --MM-DD for a date without a year.
+	Date string `json:"date"`
+	// Kind is "birthday" (at most one of the dates), "anniversary" or "other".
+	// Always present in an answer; absent on input, the label "Birthday" or
+	// "Anniversary" (any case) names the kind and any other label is "other".
+	Kind string `json:"kind,omitempty"`
+	// Yearly is whether the date recurs every year. Always present in an
+	// answer; absent on input means yearly. The birthday and a date without a
+	// year are always yearly: false is ignored there.
+	Yearly *bool `json:"yearly,omitempty"`
+	// Reminder is the date's own reminder ("none", "same_day_0900",
+	// "same_day_0600", "day_before_0900"), or null for the user's default.
+	Reminder *string `json:"reminder"`
 }

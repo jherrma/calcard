@@ -76,6 +76,14 @@ func (uc *BackupExportUseCase) Execute(ctx context.Context, userID uint, w io.Wr
 	}
 
 	for _, cal := range calendars {
+		// A generated calendar (the birthday calendar, #254) is derived from
+		// the contacts, own and shared, and rebuilt by the server: the
+		// address books in the backup are its source. Exporting it would
+		// copy other users' birthdays into the archive and, on import,
+		// create an ordinary editable calendar duplicating every birthday.
+		if cal.Generated {
+			continue
+		}
 		objects, err := uc.calendarRepo.GetCalendarObjects(ctx, cal.ID)
 		if err != nil {
 			continue // Skip calendars with errors

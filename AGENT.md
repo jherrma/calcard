@@ -44,14 +44,14 @@ This is a CalDAV/CardDAV server project with a Go backend and Nuxt 4 web interfa
     │   ├── contacts/        # ContactsSidebar, ContactListItem, AlphabetNavigation
     │   ├── tasks/           # TasksSidebar, TaskToolbar, TaskQuickAdd, TaskList, TaskGroupHeader, TaskRow, TaskCheck,
     │   │                    #   TaskEmptyState, TaskForm, Task*Dialog, AddTaskListDialog, TaskListSettingsDialog (#170)
-    │   ├── dashboard/       # WidgetCard, TodayAgendaCard, UpcomingEventsCard, MiniCalendarCard, RecentContacts*, QuickStatsCard
-    │   ├── settings/        # DavCredentialManager, DavUrlBox (copyable /dav/<username>/… URLs)
+    │   ├── dashboard/       # WidgetCard, TodayAgendaCard, UpcomingEventsCard, UpcomingDatesCard (#254), MiniCalendarCard, RecentContacts*, QuickStatsCard
+    │   ├── settings/        # DavCredentialManager, DavUrlBox (copyable /dav/<username>/… URLs), BirthdayCalendarBooks (#254)
     │   ├── sharing/         # SharePanel, PublicLinkPanel, ShareDialog (calendars + address books)
     │   └── common/          # AppHeader, AppSidebar (Tasks entry + overdue badge), GlobalSearch, Search*, HighlightText, ThemeToggle,
     │                        #   LoadingSpinner, SkeletonList, ActionToast ("Task completed" + Undo), ReminderToast (#169), ReminderField (#169, event form)
     ├── stores/              # Pinia stores: alarms (#169 reminders), auth, calendars, contacts, dashboard, preferences, search, sharing, tasks
     ├── composables/         # useApi, useAppToast, useTheme (light/dark/system), useAccentColor — both singletons
-    ├── utils/               # Auto-imported helpers: dashboardDates, agendaLayout, contactAvatar, theme, accent, tasks, taskForm, taskLists, alarmSchedule, …
+    ├── utils/               # Auto-imported helpers: dashboardDates, agendaLayout, contactAvatar, contactDates, theme, accent, tasks, taskForm, taskLists, alarmSchedule, …
     ├── middleware/           # auth (requires login), guest (redirects if logged in)
     ├── layouts/             # default (sidebar + header), auth (centered card)
     ├── types/               # TypeScript interfaces: auth, calendar, contacts, search, api, tasks, alarms
@@ -171,6 +171,32 @@ latest Go 1.26 patch release, matching the Dockerfile's `golang:1.26`.
   photo routes), and an address book that is unknown, another user's, or only shared with the
   caller on `GET`/`PATCH`/`DELETE`/`export` — these are owner-only, and a foreign book answers
   byte-for-byte like an unknown one, checked before the body is parsed
+
+### API Response Shapes (Birthdays and contact dates, #254)
+
+- Every calendar answer carries `generated` (bool). The user's generated "Birthdays" calendar (`generated: true`,
+  colour `#ffc107` until changed, `kind: "events"`, never `subscribed`) is created on the first calendar list
+  and at boot and rebuilt by the server from the birthdays of every address book the user can read. Every
+  event write into it is a **403** (REST, CalDAV, MCP); `DELETE` is a 400, sharing with people a 400 (only its
+  public link exists); `PATCH` may rename and recolour it. Its events: one all-day VEVENT per contact and year
+  (one year back, two ahead), title `Name (32 years)`, `(1 year)`, `(0 years)` or just `Name` without a year,
+  Feb 29 on Feb 28 in other years, one VALARM from the `birthday_reminder` preference
+- Contacts carry `dates`: `[{ label, date ("YYYY-MM-DD" | "--MM-DD"), kind, yearly, reminder (null = default) }]`, the
+  birthday included. `kind` is `birthday` (the vCard's BDAY, at most one), `anniversary` or `other`; tell a date by it, not by
+  the label ("Birthday" may label an `other` date). Optional on input: absent, the label Birthday or Anniversary (any case)
+  picks it, else `other`; `birthday`/`anniversary` need the label of that name. The birthday is
+  always `yearly: true`, a `false` sent for it is ignored. Sending `dates` replaces every date; omit it to leave them alone. An
+  entry sent back as it was read is kept as stored and never refused; a bad new or changed one is a 400 `{ "error": … }`.
+  A birthday changed through the plain `birthday` field keeps its own reminder; a `dates` entry without `reminder` gets the default
+- `GET /api/v1/addressbooks` items carry `show_in_birthday_calendar`; `PUT /api/v1/addressbooks/:uuid/birthday-calendar`
+  `{ "show_in_birthday_calendar": bool }` → 200 the same body (raw JSON); only for a book shared with the caller
+  (own book 400, not shared 404)
+- `GET /api/v1/contact-dates/upcoming?days=30&limit=100` → raw `{ "dates": [{ contact_id, name, address_book_id
+  (UUID), address_book_name, label, kind, date, next_occurrence, years (null without a year), days_until }],
+  "count", "today", "until", "truncated" }`; days 1..366, limit 1..500, else 400
+- Preferences `birthday_reminder` and `contact_date_reminder`: `same_day_0900` (default), `same_day_0600`,
+  `day_before_0900`, `none`. `/alarms/upcoming` lists contact-date reminders with `object_type: "contact_date"`,
+  `object_id` = contact id, `calendar_id` 0, `address_book_uuid` set (null on every other alarm)
 
 ### API Response Shapes (Calendars/Tasks, #170)
 

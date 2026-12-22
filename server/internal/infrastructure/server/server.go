@@ -79,6 +79,9 @@ func (s *Server) startBackground() {
 	if s.services.AlarmAckCleanup != nil {
 		runners = append(runners, s.services.AlarmAckCleanup.Run)
 	}
+	if s.services.BirthdayCalendars != nil {
+		runners = append(runners, s.services.BirthdayCalendars.Run)
+	}
 	if len(runners) == 0 {
 		return
 	}

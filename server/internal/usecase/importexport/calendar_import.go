@@ -45,6 +45,10 @@ func (uc *CalendarImportUseCase) target(ctx context.Context, userID uint, calend
 	if cal.Subscribed {
 		return nil, calendar.Invalidf("cannot import into a subscribed calendar: it mirrors a remote feed and is read-only")
 	}
+	// The birthday calendar (#254) is rebuilt from the contacts.
+	if cal.Generated {
+		return nil, calendar.Invalidf("cannot import into the birthday calendar: it is generated from your contacts and read-only")
+	}
 	return cal, nil
 }
 

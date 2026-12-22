@@ -81,8 +81,21 @@ const pad2 = (n: number) => n.toString().padStart(2, '0');
  * `/calendar?date=<YYYY-MM-DD>&event=<object_id>&cal=<numeric calendar id>[&recurrence=<recurrence_id>]`
  * or `/tasks?list=<calendar uuid>`. The date is the occurrence's start, in the browser's zone
  * unless the occurrence is all-day (then its own date).
+ *
+ * A contact date (#254) opens its contact, `/contacts/<object_id>?ab=<numeric book id>`, as the
+ * dashboard's dates card does; `addressBookIdOf` maps the alarm's `address_book_uuid` to the
+ * numeric id (the contacts store's books). Without a match (books not loaded, an older server
+ * without `address_book_uuid`) it opens `/contacts`.
  */
-export function alarmLink(alarm: UpcomingAlarm): string {
+export function alarmLink(
+  alarm: UpcomingAlarm,
+  addressBookIdOf?: (uuid: string) => number | undefined,
+): string {
+  if (alarm.object_type === 'contact_date') {
+    const bookId = alarm.address_book_uuid ? addressBookIdOf?.(alarm.address_book_uuid) : undefined;
+    if (bookId === undefined || !alarm.object_id) return '/contacts';
+    return `/contacts/${encodeURIComponent(alarm.object_id)}?ab=${bookId}`;
+  }
   if (alarm.object_type === 'task') {
     return `/tasks?list=${encodeURIComponent(alarm.calendar_uuid)}`;
   }

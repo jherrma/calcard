@@ -524,3 +524,50 @@ func keys(m map[string]string) []string {
 	sort.Strings(out)
 	return out
 }
+
+// TestBackupExportSkipsBirthdayCalendar (#254): the generated birthday
+// calendar is not in the backup, neither for the owner of the contacts nor
+// for a reader whose birthday calendar shows a shared book's birthdays. The
+// address book, its source, is.
+func TestBackupExportSkipsBirthdayCalendar(t *testing.T) {
+	const pw = "BackupBdayPass!123"
+	owner := registerAndLogin(t, "backup-bday-owner@example.test", pw, "Backup Bday Owner")
+	readerEmail := "backup-bday-reader@example.test"
+	reader := registerAndLogin(t, readerEmail, pw, "Backup Bday Reader")
+
+	bday := dateInYear(1994, soonDay(2))
+	_, abUUID := createAddressBook(t, owner, "Backup Bday Friends")
+	createContactJSON(t, owner, abUUID, map[string]any{"formatted_name": "Backup Bday Person", "birthday": bday})
+	shareAddressBook(t, owner, abUUID, readerEmail, "read")
+
+	for who, token := range map[string]string{"owner": owner, "reader": reader} {
+		cal := birthdayCalendarOf(t, token)
+		require.True(t, containsPrefix(birthdaySummaries(t, token, cal.UUID), "Backup Bday Person"),
+			"%s: the birthday calendar shows the birthday before the export", who)
+
+		zipBytes := exportBackup(t, token)
+		archive, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
+		require.NoError(t, err)
+		for _, f := range archive.File {
+			assert.NotEqual(t, "calendars/Birthdays.ics", f.Name, "%s: generated calendar exported", who)
+			if strings.HasPrefix(f.Name, "calendars/") {
+				assert.NotContains(t, string(readZipFile(t, f)), "Backup Bday Person", "%s: %s", who, f.Name)
+			}
+		}
+		metadata := readExportMetadata(t, archive)
+		cals, _ := metadata["calendars"].([]any)
+		for _, c := range cals {
+			assert.NotEqual(t, "Birthdays", c.(map[string]any)["name"], "%s: metadata lists the generated calendar", who)
+		}
+		if who == "owner" {
+			found := false
+			for _, f := range archive.File {
+				if f.Name == "addressbooks/Backup Bday Friends.vcf" {
+					found = true
+					assert.Contains(t, string(readZipFile(t, f)), "Backup Bday Person")
+				}
+			}
+			assert.True(t, found, "the address book, the birthdays' source, is exported")
+		}
+	}
+}

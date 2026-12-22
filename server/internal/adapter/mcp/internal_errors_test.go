@@ -164,6 +164,9 @@ func storageFailureCases() []storageFailureCase {
 			args: func(f *storageFixture) map[string]interface{} { return map[string]interface{}{"task_id": f.doneTask} }},
 		{tool: "delete_task", brk: failWritesTo("calendar_objects"),
 			args: func(f *storageFixture) map[string]interface{} { return map[string]interface{}{"task_id": f.task} }},
+		// contact dates (#254)
+		{tool: "list_upcoming_birthdays", brk: hide("contact_dates"),
+			args: func(*storageFixture) map[string]interface{} { return map[string]interface{}{} }},
 		{tool: "get_task_summary", brk: hide("calendar_objects"),
 			args: func(*storageFixture) map[string]interface{} {
 				return map[string]interface{}{"as_of": "2026-03-04T10:00:00+01:00"}

@@ -25,7 +25,7 @@ func TestMoveObjectDoesNotDuplicatePhoto(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&addressbook.AddressBook{},
-		&addressbook.AddressObject{},
+		&addressbook.AddressObject{}, &addressbook.ContactDate{},
 		&addressbook.ContactPhoto{},
 		&addressbook.SyncChangeLog{},
 	))

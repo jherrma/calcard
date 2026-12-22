@@ -159,7 +159,7 @@ func TestMCPServer(t *testing.T) {
 		} {
 			assert.True(t, names[want], "tool %s must be advertised", want)
 		}
-		assert.Len(t, tools, 26)
+		assert.Len(t, tools, 27)
 	})
 
 	var eventID string
@@ -306,7 +306,7 @@ func TestMCPServer(t *testing.T) {
 		// otherwise answer 200 with index.html if route ordering regressed.
 		assert.Equal(t, "calcard", manifest["name"])
 		assert.Equal(t, "streamable-http", manifest["transport"])
-		assert.Len(t, manifest["tools"], 26)
+		assert.Len(t, manifest["tools"], 27)
 	})
 
 	t.Run("DeleteTerminatesTheSession", func(t *testing.T) {

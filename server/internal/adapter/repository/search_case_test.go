@@ -38,7 +38,7 @@ func openCaseSensitiveLikeDB(t *testing.T, models ...interface{}) *gorm.DB {
 
 func TestSearchObjectsInBooksIgnoresCase(t *testing.T) {
 	db := openCaseSensitiveLikeDB(t,
-		&addressbook.AddressBook{}, &addressbook.AddressObject{},
+		&addressbook.AddressBook{}, &addressbook.AddressObject{}, &addressbook.ContactDate{},
 		&addressbook.ContactPhoto{}, &addressbook.SyncChangeLog{})
 	repo := repository.NewAddressBookRepository(db)
 	ctx := context.Background()

@@ -32,6 +32,13 @@ export interface Calendar {
    * sharee — so the UI must not offer one.
    */
   subscribed?: boolean;
+  /**
+   * True for the user's generated "Birthdays" calendar (#254): rebuilt by the
+   * server from the birthdays of every address book the user can read. It is
+   * read-only (no event writes), cannot be deleted or shared with people, but
+   * can be renamed, recoloured and published through its public link.
+   */
+  generated?: boolean;
   public_enabled?: boolean;
   public_url?: string;
   owner?: {

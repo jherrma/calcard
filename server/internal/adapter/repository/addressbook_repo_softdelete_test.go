@@ -24,7 +24,7 @@ func TestSoftDeletedAddressBookHidesContacts(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	assert.NoError(t, err)
 	assert.NoError(t, db.AutoMigrate(
-		&addressbook.AddressBook{}, &addressbook.AddressObject{},
+		&addressbook.AddressBook{}, &addressbook.AddressObject{}, &addressbook.ContactDate{},
 		&addressbook.ContactPhoto{}, &addressbook.SyncChangeLog{},
 	))
 

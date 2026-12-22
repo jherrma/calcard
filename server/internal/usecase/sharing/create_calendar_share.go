@@ -57,6 +57,12 @@ func (uc *CreateCalendarShareUseCase) Execute(ctx context.Context, requestingUse
 		return nil, err
 	}
 
+	// The generated birthday calendar (#254) is never shared: it holds the
+	// owner's view of their contacts. Its public link is the way to share it.
+	if cal.Generated {
+		return nil, calendar.Invalidf("The birthday calendar cannot be shared. Use its public link instead.")
+	}
+
 	// 2. Find target user
 	// The lookups answer (nil, nil) for an unknown identifier; an error is a
 	// storage failure and must not read as "user not found".

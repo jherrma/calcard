@@ -1,5 +1,5 @@
 import type { Calendar, CalendarEvent, UpcomingEvent, UpcomingEventsResponse } from '~/types/calendar';
-import type { AddressBook, Contact } from '~/types/contacts';
+import type { AddressBook, Contact, UpcomingContactDate, UpcomingContactDatesResponse } from '~/types/contacts';
 // Type-only: the FUNCTIONS in utils/ are auto-imported, exported interfaces are not.
 import type { MonthRange } from '~/utils/dashboardDates';
 import { useCalendarStore } from '~/stores/calendars';
@@ -15,6 +15,9 @@ let upcomingRequest = 0;
 
 /** Upcoming events shown at once — story asks for "next 5-7". */
 export const UPCOMING_EVENTS_LIMIT = 7;
+
+/** Days ahead the upcoming contact dates widget looks (#254). */
+export const UPCOMING_DATES_DAYS = 30;
 
 /** Recent contacts shown at once — story asks for "5-6". */
 export const RECENT_CONTACTS_LIMIT = 6;
@@ -62,6 +65,10 @@ interface DashboardState {
   upcoming: UpcomingEvent[];
   isLoadingUpcoming: boolean;
   upcomingFailed: boolean;
+  /** Birthdays and other contact dates of the next {@link UPCOMING_DATES_DAYS} days (#254). */
+  upcomingDates: UpcomingContactDate[];
+  isLoadingDates: boolean;
+  datesFailed: boolean;
   /** `YYYY-MM` keys already fetched, so month navigation doesn't refetch. */
   loadedMonths: string[];
   /**
@@ -96,6 +103,9 @@ export const useDashboardStore = defineStore('dashboard', {
     upcoming: [],
     isLoadingUpcoming: false,
     upcomingFailed: false,
+    upcomingDates: [],
+    isLoadingDates: false,
+    datesFailed: false,
     loadedMonths: [],
     miniMonthKey: '',
     recentContacts: [],
@@ -222,6 +232,24 @@ export const useDashboardStore = defineStore('dashboard', {
       }
     },
 
+    /** Upcoming birthdays and other contact dates (#254), raw JSON. */
+    async fetchUpcomingDates() {
+      if (this.isLoadingDates) return;
+      this.isLoadingDates = true;
+      try {
+        const result = await useApi()<UpcomingContactDatesResponse>(
+          '/api/v1/contact-dates/upcoming',
+          { query: { days: UPCOMING_DATES_DAYS } },
+        );
+        this.upcomingDates = result.dates;
+        this.datesFailed = false;
+      } catch {
+        this.datesFailed = true;
+      } finally {
+        this.isLoadingDates = false;
+      }
+    },
+
     /** Point the mini calendar at `month` and make sure its events are loaded. */
     async setMiniMonth(month: Date) {
       this.miniMonthKey = monthKey(month);
@@ -251,9 +279,10 @@ export const useDashboardStore = defineStore('dashboard', {
       const calendarStore = useCalendarStore();
       const contactsStore = useContactsStore();
       const upcoming = this.fetchUpcoming();
+      const dates = this.fetchUpcomingDates();
       await Promise.all([calendarStore.fetchCalendars(), contactsStore.fetchAddressBooks()]);
 
-      await Promise.all([this.reloadEvents(), this.fetchRecentContacts(), upcoming]);
+      await Promise.all([this.reloadEvents(), this.fetchRecentContacts(), upcoming, dates]);
     },
 
     /**

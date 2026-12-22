@@ -19,8 +19,9 @@ export interface UpcomingAlarm {
   /** Lower-case; `display` for a VALARM without ACTION. */
   action: string;
   description: string | null;
-  object_type: 'event' | 'task';
-  /** Event or task UUID. */
+  /** `contact_date` (#254): an anniversary or other contact date, which lives in no calendar. */
+  object_type: 'event' | 'task' | 'contact_date';
+  /** Event or task UUID, or the contact's id for a contact date. */
   object_id: string;
   /** Numeric calendar id (the `?cal=` deep link). */
   calendar_id: number;
@@ -37,6 +38,8 @@ export interface UpcomingAlarm {
   /** Task due (UTC), or `due_date` (`YYYY-MM-DD`) for an all-day one. */
   due: string | null;
   due_date: string | null;
+  /** The contact's address book (UUID) for a contact date (#254), else null. Older servers omit it. */
+  address_book_uuid?: string | null;
 }
 
 export interface UpcomingAlarmsResponse {

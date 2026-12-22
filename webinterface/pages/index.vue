@@ -91,6 +91,15 @@
         @select-date="openDay"
       />
 
+      <DashboardUpcomingDatesCard
+        :dates="dashboardStore.upcomingDates"
+        :days="UPCOMING_DATES_DAYS"
+        :failed="dashboardStore.datesFailed"
+        :loading="dashboardStore.isLoadingDates"
+        @select="openDateContact"
+        @view-all="navigateTo('/contacts')"
+      />
+
       <DashboardRecentContactsCard
         class="md:col-span-2"
         :contacts="dashboardStore.recentContacts"
@@ -136,7 +145,8 @@ import { useDashboardStore } from '~/stores/dashboard';
 import { usePreferencesStore } from '~/stores/preferences';
 import { useTasksStore } from '~/stores/tasks';
 import type { CalendarEvent } from '~/types/calendar';
-import type { Contact } from '~/types/contacts';
+import type { Contact, UpcomingContactDate } from '~/types/contacts';
+import { UPCOMING_DATES_DAYS } from '~/stores/dashboard';
 
 // Story 042 makes the dashboard the landing page. It lives at `/` (replacing the
 // former redirect to /calendar) rather than at /dashboard, so the sidebar logo
@@ -248,5 +258,12 @@ const openDay = (date: Date) => {
 // contact uuid (see pages/contacts/index.vue's selectContact).
 const openContact = (contact: Contact) => {
   navigateTo(`/contacts/${contact.id}?ab=${contact.addressbook_id}`);
+};
+
+// The upcoming dates (#254) name their book by UUID; the contact page takes
+// the numeric id.
+const openDateContact = (date: UpcomingContactDate) => {
+  const book = contactsStore.addressBooks.find(ab => ab.UUID === date.address_book_id);
+  navigateTo(book ? `/contacts/${date.contact_id}?ab=${book.ID}` : '/contacts');
 };
 </script>

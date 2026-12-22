@@ -1,4 +1,20 @@
 import type { FirstDayOfWeek, PreferencesResponse, TimeFormat } from '~/types/settings';
+import type { ContactDateReminder } from '~/types/contacts';
+
+/**
+ * The values `birthday_reminder` / `contact_date_reminder` accept, in the order
+ * the settings page offers them (#254, `AllowedContactReminders` in preference.go).
+ */
+export const CONTACT_REMINDER_OPTIONS: { value: ContactDateReminder; label: string }[] = [
+  { value: 'same_day_0900', label: 'Same day at 09:00' },
+  { value: 'same_day_0600', label: 'Same day at 06:00' },
+  { value: 'day_before_0900', label: 'The day before at 09:00' },
+  { value: 'none', label: 'No reminder' },
+];
+
+function reminderOrDefault(stored: string | undefined): ContactDateReminder {
+  return CONTACT_REMINDER_OPTIONS.find(o => o.value === stored)?.value ?? 'same_day_0900';
+}
 
 // Keys, defaults and allowed values mirror server/internal/domain/user/preference.go.
 // The backend rejects anything outside those sets with 400, so the two lists must
@@ -9,6 +25,10 @@ export const PREF_TIME_FORMAT = 'time_format';
 export const PREF_ACCENT_COLOR = 'accent_color';
 export const PREF_FIRST_DAY_OF_WEEK = 'first_day_of_week';
 export const PREF_TIMEZONE = 'timezone';
+/** When the reminder of a generated birthday event fires (#254). */
+export const PREF_BIRTHDAY_REMINDER = 'birthday_reminder';
+/** The same for the other contact dates (#254). */
+export const PREF_CONTACT_DATE_REMINDER = 'contact_date_reminder';
 
 export const DEFAULT_PREFERENCES: Record<string, string> = {
   [PREF_DEFAULT_EVENT_DURATION]: '60',
@@ -17,6 +37,8 @@ export const DEFAULT_PREFERENCES: Record<string, string> = {
   [PREF_ACCENT_COLOR]: DEFAULT_ACCENT_COLOR,
   [PREF_FIRST_DAY_OF_WEEK]: '0',
   [PREF_TIMEZONE]: 'UTC',
+  [PREF_BIRTHDAY_REMINDER]: 'same_day_0900',
+  [PREF_CONTACT_DATE_REMINDER]: 'same_day_0900',
 };
 
 /**
@@ -106,6 +128,16 @@ export const usePreferencesStore = defineStore('preferences', {
     accentColor(state: PreferencesState): string {
       const stored = state.preferences[PREF_ACCENT_COLOR];
       return isAccentColor(stored) ? stored : DEFAULT_ACCENT_COLOR;
+    },
+
+    /** The birthday reminder setting (#254); an unknown stored value reads as the default. */
+    birthdayReminder(state: PreferencesState): ContactDateReminder {
+      return reminderOrDefault(state.preferences[PREF_BIRTHDAY_REMINDER]);
+    },
+
+    /** The default reminder of the other contact dates (#254). */
+    contactDateReminder(state: PreferencesState): ContactDateReminder {
+      return reminderOrDefault(state.preferences[PREF_CONTACT_DATE_REMINDER]);
     },
 
     /**

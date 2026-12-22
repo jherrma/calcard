@@ -36,6 +36,11 @@
             :style="{ backgroundColor: calendar.color }"
           />
           <span class="flex-1 text-sm truncate text-surface-700 dark:text-surface-300">{{ calendar.name }}</span>
+          <i
+            v-if="calendar.generated"
+            class="pi pi-gift text-xs text-surface-400 dark:text-surface-500"
+            title="Read-only — generated from your contacts' birthdays"
+          />
           <button
             class="opacity-0 group-hover:opacity-100 text-surface-500 dark:text-surface-400 hover:text-surface-600 dark:hover:text-surface-200"
             @click.stop="showCalendarMenu($event, calendar)"
@@ -161,25 +166,35 @@ const handleDelete = () => {
   if (selectedCalendar.value) emit('delete-calendar', selectedCalendar.value);
 };
 
-const menuItems = ref([
-  {
-    label: 'Edit',
-    icon: 'pi pi-pencil',
-    command: handleEdit,
-  },
-  {
-    label: 'Share',
-    icon: 'pi pi-share-alt',
-    command: handleShare,
-  },
-  { separator: true },
-  {
-    label: 'Delete',
-    icon: 'pi pi-trash',
-    class: 'text-red-600',
-    command: handleDelete,
-  },
-]);
+// The generated birthday calendar (#254) can be renamed, recoloured and
+// published through its public link, but not shared with people or deleted.
+const menuItems = computed(() => {
+  if (selectedCalendar.value?.generated) {
+    return [
+      { label: 'Edit', icon: 'pi pi-pencil', command: handleEdit },
+      { label: 'Public link', icon: 'pi pi-link', command: handleShare },
+    ];
+  }
+  return [
+    {
+      label: 'Edit',
+      icon: 'pi pi-pencil',
+      command: handleEdit,
+    },
+    {
+      label: 'Share',
+      icon: 'pi pi-share-alt',
+      command: handleShare,
+    },
+    { separator: true },
+    {
+      label: 'Delete',
+      icon: 'pi pi-trash',
+      class: 'text-red-600',
+      command: handleDelete,
+    },
+  ];
+});
 
 const showCalendarMenu = (event: Event, calendar: Calendar & { visible: boolean }) => {
   selectedCalendar.value = calendar;

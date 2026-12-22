@@ -32,6 +32,23 @@ func payloadPath(path string) bool {
 		strings.HasPrefix(path, "/.well-known/")
 }
 
+// publicCalendarPrefix is the path of the token-addressed public calendar
+// feeds. The token is the feed's only secret, so it never reaches a log line
+// (#254): a revoked or mistyped token would otherwise sit in the logs.
+const publicCalendarPrefix = "/public/calendar/"
+
+// redactPath replaces the token of a public calendar feed path (and anything
+// after it, a query string included) with [REDACTED]; every other path is
+// returned unchanged.
+func redactPath(path string) string {
+	// Fiber routes case-insensitively, so /Public/Calendar/<token> reaches the
+	// feed too: the prefix is compared ignoring case.
+	if len(path) >= len(publicCalendarPrefix) && strings.EqualFold(path[:len(publicCalendarPrefix)], publicCalendarPrefix) {
+		return publicCalendarPrefix + "[REDACTED]"
+	}
+	return path
+}
+
 // PayloadLogger returns a debugging middleware that logs every request: method,
 // URL, remote address, headers (credentials redacted) and, on DAV paths, the
 // body, plus the response status. It is opt-in (CALDAV_LOG_PAYLOADS) because it
@@ -43,7 +60,7 @@ func PayloadLogger(logger *slog.Logger) fiber.Handler {
 
 		attrs := []any{
 			slog.String("method", c.Method()),
-			slog.String("url", c.OriginalURL()),
+			slog.String("url", redactPath(c.OriginalURL())),
 			slog.String("remote", c.IP()),
 			slog.Any("headers", redactHeaders(c.GetReqHeaders())),
 			slog.Int("body_bytes", len(c.Body())),

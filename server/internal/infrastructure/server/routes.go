@@ -17,6 +17,7 @@ import (
 	"github.com/jherrma/caldav-server/internal/adapter/repository"
 	"github.com/jherrma/caldav-server/internal/adapter/webdav"
 	"github.com/jherrma/caldav-server/internal/config"
+	"github.com/jherrma/caldav-server/internal/domain/addressbook"
 	"github.com/jherrma/caldav-server/internal/infrastructure/database"
 	"github.com/jherrma/caldav-server/internal/infrastructure/email"
 	"github.com/jherrma/caldav-server/internal/infrastructure/logging"
@@ -25,8 +26,10 @@ import (
 	alarmusecase "github.com/jherrma/caldav-server/internal/usecase/alarm"
 	"github.com/jherrma/caldav-server/internal/usecase/apppassword"
 	authusecase "github.com/jherrma/caldav-server/internal/usecase/auth"
+	birthdayusecase "github.com/jherrma/caldav-server/internal/usecase/birthday"
 	calendarusecase "github.com/jherrma/caldav-server/internal/usecase/calendar"
 	contactusecase "github.com/jherrma/caldav-server/internal/usecase/contact"
+	contactdateusecase "github.com/jherrma/caldav-server/internal/usecase/contactdate"
 	eventusecase "github.com/jherrma/caldav-server/internal/usecase/event"
 	"github.com/jherrma/caldav-server/internal/usecase/importexport"
 	"github.com/jherrma/caldav-server/internal/usecase/mcptoken"
@@ -50,6 +53,10 @@ type BackgroundServices struct {
 	// AlarmAckCleanup deletes old alarm acknowledgements (#169, spec §9.2).
 	// Nil when alarms.cleanup_interval is 0.
 	AlarmAckCleanup *alarmusecase.CleanupJob
+
+	// BirthdayCalendars rebuilds every user's generated birthday calendar at
+	// boot and once a day (#254). Always set by SetupRoutes.
+	BirthdayCalendars *birthdayusecase.Job
 }
 
 // SetupRoutes registers all application routes and returns the background
@@ -71,6 +78,27 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	abShareRepo := repository.NewAddressBookShareRepository(db.DB())
 	mcpTokenRepo := repository.NewMCPTokenRepository(db.DB())
 	subscriptionRepo := repository.NewCalendarSubscriptionRepository(db.DB())
+	contactDateRepo := repository.NewContactDateRepository(db.DB())
+
+	// One owner-zone resolver (#169): the all-day date shift of the update use
+	// cases, the alarm use cases and the upcoming contact dates (#254) share
+	// it, so the fallback logs once.
+	ownerZones := ownerzone.New(userPrefRepo, userRepo)
+
+	// The generated birthday calendars (#254). The address-book repository
+	// tells the service about every contact-date change after its commit, so
+	// every write path (REST, CardDAV, import, MCP) keeps them current.
+	birthdayService := birthdayusecase.NewService(addressBookRepo, calendarRepo, calendarRepo, contactDateRepo, userPrefRepo, nil)
+	if abRepo, ok := addressBookRepo.(*repository.AddressBookRepository); ok {
+		abRepo.SetBirthdaySync(birthdayService)
+	}
+	// An account deletion takes the account's shared contacts out of its
+	// readers' birthday calendars at once, not at the next daily rebuild.
+	if uRepo, ok := userRepo.(interface {
+		SetBirthdaySync(addressbook.BirthdaySync)
+	}); ok {
+		uRepo.SetBirthdaySync(birthdayService)
+	}
 
 	// Services
 	emailService := email.NewEmailService(cfg.SMTP)
@@ -101,7 +129,7 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	updateProfileUC := userusecase.NewUpdateProfileUseCase(userRepo)
 	deleteAccountUC := userusecase.NewDeleteAccountUseCase(userRepo)
 	getPreferencesUC := userusecase.NewGetPreferencesUseCase(userRepo, userPrefRepo)
-	updatePreferencesUC := userusecase.NewUpdatePreferencesUseCase(userRepo, userPrefRepo)
+	updatePreferencesUC := userusecase.NewUpdatePreferencesUseCase(userRepo, userPrefRepo).WithBirthdaySync(birthdayService)
 	setDefaultTimezoneUC := userusecase.NewSetDefaultTimezoneUseCase(userRepo, userPrefRepo)
 
 	// App Password Use Cases
@@ -133,10 +161,10 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	revokeShareUC := sharing.NewRevokeCalendarShareUseCase(shareRepo, calendarRepo)
 
 	// Address Book Sharing Use Cases
-	createABShareUC := sharing.NewCreateAddressBookShareUseCase(abShareRepo, addressBookRepo, userRepo)
+	createABShareUC := sharing.NewCreateAddressBookShareUseCase(abShareRepo, addressBookRepo, userRepo).WithBirthdaySync(birthdayService)
 	listABShareUC := sharing.NewListAddressBookSharesUseCase(abShareRepo, addressBookRepo)
 	updateABShareUC := sharing.NewUpdateAddressBookShareUseCase(abShareRepo, addressBookRepo)
-	revokeABShareUC := sharing.NewRevokeAddressBookShareUseCase(abShareRepo, addressBookRepo)
+	revokeABShareUC := sharing.NewRevokeAddressBookShareUseCase(abShareRepo, addressBookRepo).WithBirthdaySync(birthdayService)
 
 	// OAuth Manager (initialized early for system handler)
 	oauthRepo := repository.NewOAuthConnectionRepository(db.DB())
@@ -324,7 +352,7 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 
 	// Calendar Routes (Protected)
 	calendarCreateUC := calendarusecase.NewCreateCalendarUseCase(calendarRepo)
-	calendarListUC := calendarusecase.NewListCalendarsUseCase(calendarRepo, shareRepo)
+	calendarListUC := calendarusecase.NewListCalendarsUseCase(calendarRepo, shareRepo).WithBirthdayCalendars(birthdayService)
 	calendarGetUC := calendarusecase.NewGetCalendarUseCase(calendarRepo)
 	calendarUpdateUC := calendarusecase.NewUpdateCalendarUseCase(calendarRepo)
 	calendarDeleteUC := calendarusecase.NewDeleteCalendarUseCase(calendarRepo, shareRepo)
@@ -396,6 +424,15 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	abGroup.Patch("/:id/shares/:share_id", abShareHandler.Update)
 	abGroup.Delete("/:id/shares/:share_id", abShareHandler.Revoke)
 
+	// Contact dates (#254): the reader-side "show in birthday calendar"
+	// setting of a shared book, and the upcoming dates of the dashboard
+	// widget (the MCP tool list_upcoming_birthdays shares the use case). The
+	// user's time zone decides which day is today.
+	contactDatesUpcomingUC := contactdateusecase.NewUpcomingUseCase(abListUC, contactDateRepo, ownerZones)
+	birthdayHandler := http.NewBirthdayHandler(birthdayService, contactDatesUpcomingUC)
+	abGroup.Put("/:id/birthday-calendar", birthdayHandler.SetVisibility)
+	v1.Get("/contact-dates/upcoming", http.Authenticate(jwtManager, userRepo), birthdayHandler.Upcoming)
+
 	// Contact Use Cases
 	contactCreateUC := contactusecase.NewCreateUseCase(abCreateContactUC)
 	contactGetUC := contactusecase.NewGetUseCase(addressBookRepo)
@@ -444,7 +481,8 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 
 	// CalDAV/CardDAV Routes
 	caldavBackend := webdav.NewCalDAVBackend(calendarRepo, userRepo, shareRepo).
-		WithSubscriptions(subscriptionRepo)
+		WithSubscriptions(subscriptionRepo).
+		WithBirthdayCalendars(birthdayService)
 	carddavBackend := webdav.NewCardDAVBackend(addressBookRepo, userRepo, abShareRepo)
 	davHandler := webdav.NewHandler(caldavBackend, carddavBackend, userRepo, appPwdRepo, caldavCredRepo, carddavCredRepo, jwtManager)
 	// DAV Basic auth accepts the account's primary password on every request,
@@ -474,9 +512,6 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	eventListUC := eventusecase.NewListEventsUseCase(calendarRepo)
 	eventGetUC := eventusecase.NewGetEventUseCase(calendarRepo)
 	eventCreateUC := eventusecase.NewCreateEventUseCase(calendarRepo)
-	// One owner-zone resolver (#169): the all-day date shift of the update use
-	// cases and the alarm use cases share it, so the fallback logs once.
-	ownerZones := ownerzone.New(userPrefRepo, userRepo)
 	eventUpdateUC := eventusecase.NewUpdateEventUseCase(calendarRepo).WithOwnerZones(ownerZones)
 	eventDeleteUC := eventusecase.NewDeleteEventUseCase(calendarRepo)
 	eventMoveUC := eventusecase.NewMoveEventUseCase(calendarRepo)
@@ -547,7 +582,10 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	var alarmAckCleanup *alarmusecase.CleanupJob
 	alarmAckRepo := repository.NewAlarmAcknowledgementRepository(db.DB())
 	alarmHandler := http.NewAlarmHandler(
-		alarmusecase.NewUpcomingUseCase(calendarRepo, alarmAckRepo, ownerZones, nil),
+		// Contact dates other than birthdays fire through the same endpoint
+		// (#254); birthdays are VALARMs in the generated calendar.
+		alarmusecase.NewUpcomingUseCase(calendarRepo, alarmAckRepo, ownerZones, nil).
+			WithContactDates(contactdateusecase.NewAlarmSource(abListUC, contactDateRepo, userPrefRepo, ownerZones)),
 		alarmusecase.NewAcknowledgeUseCase(alarmAckRepo, nil))
 	alarmGroup := v1.Group("/alarms", http.Authenticate(jwtManager, userRepo))
 	alarmGroup.Get("/upcoming", alarmHandler.Upcoming)
@@ -594,6 +632,8 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 			ContactUpdate:     contactUpdateUC,
 			ContactDelete:     contactDeleteUC,
 			Search:            searchUC,
+
+			ContactDatesUpcoming: contactDatesUpcomingUC,
 		})
 		mcpHandler := mcp.NewHandler(
 			mcpServer,
@@ -624,7 +664,10 @@ func SetupRoutes(app *fiber.App, db database.Database, cfg *config.Config) *Back
 	// share one Fetcher — and therefore one SSRF policy — so a URL that the
 	// create endpoint refuses can never be reached by the background worker
 	// either.
-	services := &BackgroundServices{AlarmAckCleanup: alarmAckCleanup}
+	services := &BackgroundServices{
+		AlarmAckCleanup:   alarmAckCleanup,
+		BirthdayCalendars: birthdayusecase.NewJob(birthdayService, birthdayusecase.DailyInterval),
+	}
 	if cfg.Subscriptions.Enabled {
 		fetcher := subscriptionusecase.NewFetcher(subscriptionusecase.FetchOptions{
 			MaxSize:           cfg.Subscriptions.MaxFeedSize,

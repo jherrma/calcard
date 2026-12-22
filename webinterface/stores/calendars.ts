@@ -75,9 +75,11 @@ export const useCalendarStore = defineStore('calendars', {
     // what keeps the UI from offering a write the server will refuse. Task
     // lists are out too (built on eventCalendars): the server answers an event
     // saved into one with 400 "This calendar does not store events".
+    // The generated birthday calendar (#254) is out too: the server rebuilds
+    // it from the contacts and refuses every event write.
     writableCalendars(): Calendar[] {
       return this.eventCalendars.filter(
-        (c: Calendar) => !c.subscribed && (!c.shared || c.permission === 'read-write'),
+        (c: Calendar) => !c.subscribed && !c.generated && (!c.shared || c.permission === 'read-write'),
       );
     },
 

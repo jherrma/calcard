@@ -238,6 +238,9 @@ func (h *ContactHandler) Create(c fiber.Ctx) error {
 
 	userID := c.Locals("user_id").(uint)
 	res, err := h.createUC.Execute(c.Context(), userID, abID, &input)
+	if errors.Is(err, contactuc.ErrInvalidInput) {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": contactuc.InvalidInputMessage(err)})
+	}
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -259,6 +262,9 @@ func (h *ContactHandler) Update(c fiber.Ctx) error {
 	}
 
 	res, err := h.updateUC.Execute(c.Context(), abID, contactID, input)
+	if errors.Is(err, contactuc.ErrInvalidInput) {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": contactuc.InvalidInputMessage(err)})
+	}
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}

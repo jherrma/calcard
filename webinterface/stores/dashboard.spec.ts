@@ -739,3 +739,39 @@ describe('upcoming occurrences', () => {
     expect(store.upcomingEvents).toEqual([]);
   });
 });
+
+describe('upcoming contact dates (#254)', () => {
+  beforeEach(() => {
+    apiMock.mockReset();
+  });
+
+  it('loads the next 30 days through the raw-JSON route', async () => {
+    const dates = [{
+      contact_id: 'c1', name: 'John', address_book_id: 'ab', address_book_name: 'B', label: 'Birthday',
+      kind: 'birthday' as const, date: '1994-07-31', next_occurrence: '2026-07-31', years: 32, days_until: 1,
+    }];
+    apiMock.mockResolvedValue({ dates, count: 1, today: '2026-07-30', until: '2026-08-29', truncated: false });
+    const store = useDashboardStore();
+
+    await store.fetchUpcomingDates();
+
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/contact-dates/upcoming', { query: { days: 30 } });
+    expect(store.upcomingDates).toEqual(dates);
+    expect(store.datesFailed).toBe(false);
+    expect(store.isLoadingDates).toBe(false);
+  });
+
+  it('marks a failed load and keeps what it had', async () => {
+    const store = useDashboardStore();
+    const loaded = [{
+      contact_id: 'c1', name: 'John', address_book_id: 'ab', address_book_name: 'B', label: 'Birthday',
+      kind: 'birthday' as const, date: '1994-07-31', next_occurrence: '2026-07-31', years: 32, days_until: 1,
+    }];
+    store.upcomingDates = loaded;
+    apiMock.mockRejectedValue(new Error('boom'));
+    await store.fetchUpcomingDates();
+    expect(store.datesFailed).toBe(true);
+    expect(store.upcomingDates).toEqual(loaded);
+    expect(store.isLoadingDates).toBe(false);
+  });
+});

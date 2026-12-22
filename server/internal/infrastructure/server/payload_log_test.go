@@ -62,3 +62,35 @@ func TestErrorLogger_OnlyFailures(t *testing.T) {
 	assert.Contains(t, out, "path=/bad")
 	assert.Contains(t, out, "status=403")
 }
+
+// SCOPE: #254. A public calendar feed's token is its only secret: a request
+// with a revoked or unknown token (a 404) must leave no token in any log line,
+// in the error log and in the debug payload log alike.
+func TestLoggersRedactPublicCalendarTokens(t *testing.T) {
+	const token = "s3cr3t-feed-token"
+	for name, mw := range map[string]func(*slog.Logger) fiber.Handler{
+		"errorLogger":   errorLogger,
+		"PayloadLogger": PayloadLogger,
+	} {
+		var buf bytes.Buffer
+		app := fiber.New()
+		app.Use(mw(slog.New(slog.NewTextHandler(&buf, nil))))
+		app.Get("/public/calendar/:token", func(c fiber.Ctx) error { return c.SendStatus(404) })
+		for _, p := range []string{
+			"/public/calendar/" + token,
+			"/public/calendar/" + token + ".ics?x=1",
+			"/Public/Calendar/" + token + ".ics",
+			"/PUBLIC/CALENDAR/" + token,
+		} {
+			req, _ := http.NewRequest("GET", p, nil)
+			_, err := app.Test(req)
+			require.NoError(t, err)
+		}
+		out := buf.String()
+		assert.NotContains(t, out, token, name)
+		assert.Contains(t, out, "/public/calendar/[REDACTED]", name)
+	}
+	assert.Equal(t, "/api/v1/calendars", redactPath("/api/v1/calendars"))
+	assert.Equal(t, "/public/calendar/[REDACTED]", redactPath("/pUbLiC/cAlEnDaR/"+token))
+	assert.Equal(t, "/public/cal", redactPath("/public/cal"))
+}

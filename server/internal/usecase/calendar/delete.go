@@ -38,6 +38,12 @@ func (uc *DeleteCalendarUseCase) Execute(ctx context.Context, userID uint, calen
 		return err
 	}
 
+	// The generated birthday calendar (#254) comes back on the next rebuild,
+	// so deleting it is refused rather than silently undone.
+	if cal.Generated {
+		return calendar.Invalidf("The birthday calendar cannot be deleted. Rename it, recolour it or hide it instead.")
+	}
+
 	// Validate confirmation
 	if req.Confirmation != "DELETE" {
 		return calendar.Invalidf("please type DELETE to confirm calendar deletion")
@@ -78,7 +84,8 @@ func (uc *DeleteCalendarUseCase) guardLastEventCalendar(ctx context.Context, use
 		return fmt.Errorf("failed to list calendars: %w", err)
 	}
 	for _, other := range owned {
-		if other != nil && other.UserID == userID && other.ID != target.ID &&
+		// The birthday calendar (#254) holds no events of the user's own.
+		if other != nil && other.UserID == userID && other.ID != target.ID && !other.Generated &&
 			calendar.SupportsComponent(other, calendar.ComponentEvent) {
 			return nil
 		}

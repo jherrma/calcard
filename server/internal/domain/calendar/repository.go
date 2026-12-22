@@ -272,6 +272,29 @@ type CalendarRepository interface {
 	ReplaceFeedObjects(ctx context.Context, calendarID uint, objects []*CalendarObject) (FeedSyncStats, error)
 }
 
+// GeneratedCalendarRepository is the storage of the generated birthday
+// calendar (#254). It is its own interface so the many CalendarRepository
+// test doubles need not grow.
+type GeneratedCalendarRepository interface {
+	// GetGeneratedCalendar returns the user's generated calendar, or
+	// ErrNotFound when they have none yet.
+	GetGeneratedCalendar(ctx context.Context, userID uint) (*Calendar, error)
+
+	// ReplaceGeneratedObjects is ReplaceFeedObjects for a generated calendar,
+	// limited to the stored objects whose UID starts with uidPrefix ("" = all
+	// of them): it creates, rewrites (only when the iCalendar bytes differ) and
+	// deletes — for good, no tombstone — so the calendar holds exactly objects
+	// within that prefix. Nothing changed means no change-log row and no new
+	// ctag or sync token.
+	ReplaceGeneratedObjects(ctx context.Context, calendarID uint, uidPrefix string, objects []*CalendarObject) (FeedSyncStats, error)
+}
+
+// BirthdayCalendarEnsurer makes sure a user's generated birthday calendar
+// exists (#254), creating it on first need. The calendar lists call it.
+type BirthdayCalendarEnsurer interface {
+	EnsureCalendar(ctx context.Context, userID uint) (*Calendar, error)
+}
+
 // AlarmAcknowledgementRepository persists per-user alarm dismissals (#169).
 type AlarmAcknowledgementRepository interface {
 	// Acknowledge inserts (userID, key) rows; an existing row is left as it is

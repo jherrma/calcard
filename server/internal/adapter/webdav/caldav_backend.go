@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path"
 	"strings"
@@ -26,6 +27,16 @@ type CalDAVBackend struct {
 	shareRepo    sharing.CalendarShareRepository
 	// subscriptionRepo is optional; see WithSubscriptions.
 	subscriptionRepo calendar.CalendarSubscriptionRepository
+	// birthdays is optional; see WithBirthdayCalendars.
+	birthdays calendar.BirthdayCalendarEnsurer
+}
+
+// WithBirthdayCalendars makes the calendar-home listing create the user's
+// generated birthday calendar on first need (#254), so a DAV client finds it
+// on its first PROPFIND.
+func (b *CalDAVBackend) WithBirthdayCalendars(e calendar.BirthdayCalendarEnsurer) *CalDAVBackend {
+	b.birthdays = e
+	return b
 }
 
 func NewCalDAVBackend(
@@ -91,6 +102,12 @@ func (b *CalDAVBackend) ListCalendars(ctx context.Context) ([]caldav.Calendar, e
 	u, ok := UserFromContext(ctx)
 	if !ok {
 		return nil, webdav.NewHTTPError(http.StatusUnauthorized, nil)
+	}
+
+	if b.birthdays != nil {
+		if _, err := b.birthdays.EnsureCalendar(ctx, u.ID); err != nil {
+			slog.Error("birthday calendar could not be created", slog.Uint64("user_id", uint64(u.ID)), slog.Any("error", err))
+		}
 	}
 
 	// 1. Get owned calendars
@@ -426,6 +443,11 @@ func (b *CalDAVBackend) DeleteCalendarObject(ctx context.Context, p string) erro
 	parts := strings.Split(strings.Trim(p, "/"), "/")
 	if len(parts) < 5 {
 		if c.UserID != u.ID {
+			return webdav.NewHTTPError(http.StatusForbidden, nil)
+		}
+		// The generated birthday calendar (#254) cannot be deleted; it would
+		// come back on the next rebuild.
+		if c.Generated {
 			return webdav.NewHTTPError(http.StatusForbidden, nil)
 		}
 		// The same cascade as the REST delete: events, change log, shares,

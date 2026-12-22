@@ -95,8 +95,29 @@ func TestStartBackgroundNothingToStart(t *testing.T) {
 	s := newBackgroundTestServer(t,
 		config.AlarmConfig{CleanupInterval: 0},
 		config.SubscriptionConfig{Enabled: false})
+	// The birthday calendars (#254) always run; without them nothing does.
+	require.NotNil(t, s.services.BirthdayCalendars)
+	s.services.BirthdayCalendars = nil
 	s.startBackground()
-	assert.Nil(t, s.stopBackground, "no goroutine and no context when both jobs are off")
+	assert.Nil(t, s.stopBackground, "no goroutine and no context when every job is off")
 	assert.Nil(t, s.bgDone)
 	s.stopBackgroundAndWait(context.Background()) // must be a no-op
+}
+
+// TestStartBackgroundRunsBirthdayCalendars: the birthday job (#254) runs with
+// every optional job off and stops with the server.
+func TestStartBackgroundRunsBirthdayCalendars(t *testing.T) {
+	s := newBackgroundTestServer(t,
+		config.AlarmConfig{CleanupInterval: 0},
+		config.SubscriptionConfig{Enabled: false})
+	s.startBackground()
+	require.NotNil(t, s.bgDone)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s.stopBackgroundAndWait(ctx)
+	select {
+	case <-s.bgDone:
+	default:
+		t.Fatal("stopBackgroundAndWait returned before the birthday job did")
+	}
 }

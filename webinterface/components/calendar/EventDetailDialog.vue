@@ -49,7 +49,7 @@
       </div>
     </div>
 
-    <template #footer>
+    <template v-if="editable" #footer>
       <div class="flex justify-between w-full">
         <Button
           label="Delete"
@@ -87,6 +87,8 @@ import { useConfirm } from 'primevue/useconfirm';
 const props = defineProps<{
   visible: boolean;
   event: CalendarEvent | null;
+  /** Whether the event may be edited and deleted: false hides both buttons. */
+  editable: boolean;
 }>();
 
 const emit = defineEmits<{
