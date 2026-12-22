@@ -19,10 +19,11 @@ import (
 type stubCalendarRepo struct {
 	calendar.CalendarRepository
 
-	created     []*calendar.Calendar
-	owned       []*calendar.Calendar
-	eventCounts map[uint]int64
-	countCalls  []uint
+	created      []*calendar.Calendar
+	owned        []*calendar.Calendar
+	eventCounts  map[uint]int64
+	countCalls   []uint
+	countQueries int
 }
 
 func (r *stubCalendarRepo) Create(_ context.Context, cal *calendar.Calendar) error {
@@ -38,6 +39,18 @@ func (r *stubCalendarRepo) ListByUserID(context.Context, uint) ([]*calendar.Cale
 func (r *stubCalendarRepo) GetEventCount(_ context.Context, calendarID uint) (int64, error) {
 	r.countCalls = append(r.countCalls, calendarID)
 	return r.eventCounts[calendarID], nil
+}
+
+func (r *stubCalendarRepo) GetEventCounts(_ context.Context, ids []uint) (map[uint]int64, error) {
+	r.countQueries++
+	out := map[uint]int64{}
+	for _, id := range ids {
+		r.countCalls = append(r.countCalls, id)
+		if n := r.eventCounts[id]; n > 0 {
+			out[id] = n
+		}
+	}
+	return out, nil
 }
 
 // stubShareRepo answers FindCalendarsSharedWithUser only.
@@ -110,8 +123,8 @@ func TestCreateCalendarRequest_KindFromJSON(t *testing.T) {
 }
 
 // TestListCalendars_Kind pins `kind` on every listed calendar (#170) — owned
-// and shared, legacy "" included — and that the list still runs exactly one
-// COUNT per calendar: no task count was added next to the event count.
+// and shared, legacy "" included — and that the list counts events only, for
+// every calendar in one grouped query (#268): no task count was added.
 func TestListCalendars_Kind(t *testing.T) {
 	repo := &stubCalendarRepo{
 		owned: []*calendar.Calendar{
@@ -153,7 +166,8 @@ func TestListCalendars_Kind(t *testing.T) {
 		assert.Equal(t, w.shared, cal.Shared, cal.UUID)
 	}
 	assert.ElementsMatch(t, []uint{1, 2, 3, 4, 5}, repo.countCalls,
-		"exactly one COUNT per calendar, the event count; no task count")
+		"the event count of every calendar; no task count")
+	assert.Equal(t, 1, repo.countQueries, "one grouped COUNT for the whole list (#268)")
 
 	// The JSON shape every consumer (REST list, /search, the SPA) reads.
 	b, err := json.Marshal(got[1])

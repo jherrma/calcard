@@ -372,7 +372,9 @@ func FromAddressObject(obj *addressbook.AddressObject) *contact.Contact {
 	// photo route now expects — so callers that expose photo_url must ensure the
 	// AddressBook association is populated: ListObjects/SearchObjects preload it,
 	// and MoveUseCase sets it explicitly from the book it already loaded.
-	if c.Photo != "" {
+	// A listing read with addressbook.WithPhotoPresenceOnly carries no PHOTO
+	// in VCardData, only HasPhoto (#268).
+	if c.Photo != "" || obj.HasPhoto {
 		c.PhotoURL = fmt.Sprintf("/api/v1/addressbooks/%s/contacts/%s/photo", obj.AddressBook.UUID, obj.UUID)
 		c.Photo = "" // Drop the base64 blob so list payloads stay small.
 	}

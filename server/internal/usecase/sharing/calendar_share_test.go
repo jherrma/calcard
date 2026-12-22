@@ -283,3 +283,31 @@ func TestCreateCalendarShare(t *testing.T) {
 		assert.NotErrorIs(t, err, calendar.ErrNotFound)
 	})
 }
+
+func (m *mockCalendarRepo) GetObjectETags(context.Context, uint, []string) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
+func (m *mockShareRepo) FindCalendarShareForUser(context.Context, uint, string) (*sharing.CalendarShare, error) {
+	return nil, nil
+}
+
+func (m *mockCalendarRepo) GetCalendarObjectsMeta(context.Context, uint) ([]*calendar.CalendarObject, error) {
+	return nil, nil
+}
+
+func (m *mockCalendarRepo) GetCalendarObjectsOverlapping(context.Context, uint, time.Time, time.Time) ([]*calendar.CalendarObject, error) {
+	return nil, nil
+}
+
+func (m *mockCalendarRepo) PruneChangeLog(context.Context, time.Time) (int64, error) {
+	return 0, nil
+}
+
+func (m *mockCalendarRepo) ApplyImport(context.Context, uint, []calendar.ImportWrite) error {
+	return nil
+}
+
+func (m *mockCalendarRepo) GetEventCounts(context.Context, []uint) (map[uint]int64, error) {
+	return map[uint]int64{}, nil
+}

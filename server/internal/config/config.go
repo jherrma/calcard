@@ -48,6 +48,8 @@ type Config struct {
 	Subscriptions SubscriptionConfig `yaml:"subscriptions"`
 
 	Alarms AlarmConfig `yaml:"alarms"`
+
+	Sync SyncConfig `yaml:"sync"`
 }
 
 // ServerConfig contains server-specific settings
@@ -133,6 +135,30 @@ type AlarmConfig struct {
 	// by Validate, because an acknowledgement deleted while its alarm is still
 	// inside the upcoming window would make the alarm fire again.
 	AckRetention time.Duration `yaml:"ack_retention" env:"CALDAV_ALARMS_ACK_RETENTION"`
+}
+
+// Change-log retention (#268, finding 6).
+const (
+	// DefaultSyncChangeLogRetention is how long a WebDAV-Sync change-log row is
+	// kept by default: 90 days.
+	DefaultSyncChangeLogRetention = 2160 * time.Hour
+	// SyncChangeLogRetentionFloor is the shortest retention accepted. A client
+	// whose sync token is pruned must download the whole collection again, so
+	// a retention shorter than a day would make that the normal case.
+	SyncChangeLogRetentionFloor = 24 * time.Hour
+)
+
+// SyncConfig controls WebDAV-Sync (RFC 6578) bookkeeping.
+type SyncConfig struct {
+	// ChangeLogRetention is how long a sync token stays valid after it was
+	// superseded. A daily job deletes the change-log rows older than this,
+	// except each collection's newest such row (its token was current until a
+	// younger change) and the row of its current sync token, so a client
+	// holding a token superseded longer ago than this gets 403
+	// valid-sync-token and syncs the collection again from scratch. 0 keeps
+	// every row (the job does not run); a negative value falls back to 2160h;
+	// a positive value below 24h is rejected by Validate.
+	ChangeLogRetention time.Duration `yaml:"change_log_retention" env:"CALDAV_SYNC_CHANGE_LOG_RETENTION"`
 }
 
 // SubscriptionConfig controls remote calendar subscriptions (story 100) — the
@@ -384,6 +410,9 @@ func Load(configPath string) (*Config, error) {
 			CleanupInterval: DefaultAlarmCleanupInterval,
 			AckRetention:    DefaultAlarmAckRetention,
 		},
+		Sync: SyncConfig{
+			ChangeLogRetention: DefaultSyncChangeLogRetention,
+		},
 		Subscriptions: SubscriptionConfig{
 			Enabled: true,
 			// A minute of granularity is plenty when the shortest refresh
@@ -509,6 +538,11 @@ func Load(configPath string) (*Config, error) {
 	if cfg.Alarms.AckRetention <= 0 {
 		cfg.Alarms.AckRetention = DefaultAlarmAckRetention
 	}
+	// Zero keeps the change log forever (pruning off); only a negative value
+	// is corrected.
+	if cfg.Sync.ChangeLogRetention < 0 {
+		cfg.Sync.ChangeLogRetention = DefaultSyncChangeLogRetention
+	}
 
 	// Subscription limits: a zero or negative value here would mean "no cap"
 	// on an outbound-fetch feature, so mirror the defaults instead. Zero is
@@ -602,6 +636,11 @@ func (c *Config) Validate() error {
 	if c.Alarms.AckRetention > 0 && c.Alarms.AckRetention < AlarmAckRetentionFloor {
 		errs = append(errs, fmt.Sprintf("CALDAV_ALARMS_ACK_RETENTION must be at least %dh",
 			AlarmAckRetentionFloor/time.Hour))
+	}
+
+	if c.Sync.ChangeLogRetention > 0 && c.Sync.ChangeLogRetention < SyncChangeLogRetentionFloor {
+		errs = append(errs, fmt.Sprintf("CALDAV_SYNC_CHANGE_LOG_RETENTION must be 0 or at least %dh",
+			SyncChangeLogRetentionFloor/time.Hour))
 	}
 
 	if len(errs) > 0 {

@@ -30,7 +30,7 @@ Authentication and authorization logic. See [auth/AGENT.md](auth/AGENT.md) for d
 Calendar management:
 
 - `create.go`, `get.go`, `list.go`, `update.go`, `delete.go` — CRUD operations. `delete.go` (REST and MCP `delete_calendar`): owner check, `DELETE` confirmation, last-calendar guard (per kind, #170: refuses the user's last OWNED calendar that supports VEVENT — mixed and legacy `""` sets count, calendars shared with the user do not — with the unchanged 400 "cannot delete your last calendar"; a VTODO-only task list is never protected, the last one included), then one `CalendarRepository.Delete`, which permanently removes the calendar with its events, change log, shares, subscription and public link in a single transaction — no second clean-up step. Its `shareRepo` constructor parameter is unused and only kept so existing wiring compiles.
-- `create.go` takes an optional `kind` (#170): `events` (the default, stores `VEVENT`), `tasks` (`VTODO`, a task list) or `both` (`VEVENT,VTODO`); anything else is `ErrInvalidInput` (400). `list.go`'s `CalendarWithEventCount` (REST list, `/search`, MCP) and `CalendarWithKind` (REST create/get/update) carry the derived, read-only `kind` (`calendar.KindOf`); there is deliberately no task count next to the event count (it would be a second COUNT per calendar).
+- `create.go` takes an optional `kind` (#170): `events` (the default, stores `VEVENT`), `tasks` (`VTODO`, a task list) or `both` (`VEVENT,VTODO`); anything else is `ErrInvalidInput` (400). `list.go`'s `CalendarWithEventCount` (REST list, `/search`, MCP) and `CalendarWithKind` (REST create/get/update) carry the derived, read-only `kind` (`calendar.KindOf`); there is deliberately no task count next to the event count. The list reads every calendar's event count in ONE grouped query (`GetEventCounts`, #268), not a COUNT per calendar; a failure leaves the counts at 0.
 - `update.go` (REST PATCH, MCP `update_calendar`) takes `kind` widen-only (#170): `both` on an event calendar or task list is written through `CalendarRepository.UpdateSupportedComponents` (own transaction, advances ctag/sync token); the calendar's current kind is a no-op that writes nothing; any kind that drops a component is `calendar.ErrConflict` "Cannot narrow a calendar's component set" (REST 409), whether or not objects of that component exist; an unknown kind is the create 400. Every field and the kind are checked before anything is written. MCP `update_calendar` passes its `kind` argument straight through (the same rule, the conflict as a tool error).
 - `owned.go` — `LoadOwnedCalendar` / `LoadOwnedCalendarByID`: the one owner lookup (missing or not owned → `calendar.ErrNotFound`, a storage error stays an internal error). Reused by the calendar import and the calendar share use cases.
 - `enable_public.go`, `get_public_status.go`, `regenerate_token.go` — Public calendar sharing.
@@ -89,6 +89,7 @@ Contact management:
   It was owner-scoped until #162, which made a contact in a shared book vanish as soon as you
   searched for it. The optional address-book filter (a UUID) narrows that set and returns
   `ErrAddressBookNotFound` — a 404 — for anything outside it.
+- `list.go`, `search.go` (and the contacts group of `usecase/search`) read with `addressbook.WithPhotoPresenceOnly` (#268): no PHOTO is loaded into the vCards, `HasPhoto` tells `FromAddressObject` to set `photo_url`.
 - `move.go` — Move contact between address books.
 - `photo.go` — Contact photo handling.
 - `mapper.go` — Contact-to-DTO mapping utilities. `dates.go` (#254): `ToDomainDates` validates REST `dates` (400 `ErrInvalidInput`), `FromDomainDates` renders them.
@@ -139,7 +140,8 @@ Data import and export:
   which then goes through the duplicate handling (skip/replace/duplicate) like a re-import would.
   An item whose component the target calendar does not store (`calendar.RequireComponent`, #170) is counted as `skipped` and listed in `errors` with the reason, before the duplicate handling.
 - `calendar_import_timezone.go` — Copies the file's `VTIMEZONE`s into each imported object that references their TZID (RFC 5545 §3.2.19), sorted so the encoding is stable.
-- `contact_import.go` — Import vCard (.vcf) files.
+- `contact_import.go` — Import vCard (.vcf) files. Reads the book's identity columns once (`ListObjectKeys`) and checks duplicate UIDs and free paths in memory (#268).
+- Both imports store through a batch (`calendarImportBatch`, `contactImportBatch`, #268): writes are planned into it and stored 200 at a time with `ApplyImport`, one transaction each. A decision that depends on an object still pending (a UID repeated later in the file) stores the batch first; a failed batch is retried item by item with the old per-object calls, so `failed` and `errors` name exactly the failing items with the old messages, and `errors` are sorted by item index. When an item replacing a duplicate cannot be encoded, the existing object stays (before #268 it was deleted first).
 - `import_path.go` — Helpers shared by both imports (F23): a missing DTSTAMP is added (import time, UTC) instead of failing the event, and the DAV resource name is `<uid>.ics`/`.vcf` only for a short URL-safe UID on a free path, otherwise `<uuid>.ics` — a UID may contain `/` or `..`. Duplicates are matched by UID, never by path; `replace` keeps the replaced object's path when it is still a usable segment.
   Every card is decoded first and fails (`failed`, with the reason in `errors`) without a VERSION,
   with a VERSION other than 3.0/4.0 (what the CardDAV collections advertise), or when it does not
@@ -187,6 +189,10 @@ rebuilds it in full (`Regenerate`, `UsersChanged`, `RegenerateAll`) or for one c
 `UpcomingUseCase` (#254): the next occurrence of the dates of the readable address books in the user's zone,
 sorted by days until; behind `GET /contact-dates/upcoming` and MCP `list_upcoming_birthdays`. `AlarmSource`:
 the reminders of the non-birthday dates for `GET /alarms/upcoming`.
+
+### [synclog/](synclog/)
+
+`PruneJob` (#268): the background job that deletes WebDAV-Sync change-log rows older than `sync.change_log_retention` from both change logs (`Pruner`, implemented by the calendar and address-book repositories). `Run(ctx)` blocks: retention <= 0 logs "sync change-log pruning disabled" and returns; otherwise the first sweep runs after one minute, then every 24 h, each bounded by a 5-minute timeout; a failing log is logged and the next one still runs. Built in `routes.go` (nil when the retention is 0) and started by `Server.startBackground`.
 
 ### [ownerzone/](ownerzone/)
 

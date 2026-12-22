@@ -43,7 +43,7 @@ const alarmBoundsQuery = "SELECT id FROM calendar_objects WHERE calendar_id IN (
 // a schema of its own, created here and dropped with everything in it when the
 // test ends, so a test never creates or drops tables in the database's own
 // schemas (as has_overrides_migration_test.go does).
-func openPostgresTestSchema(t *testing.T, dsn, prefix string) *gorm.DB {
+func openPostgresTestSchema(t testing.TB, dsn, prefix string) *gorm.DB {
 	t.Helper()
 	admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)

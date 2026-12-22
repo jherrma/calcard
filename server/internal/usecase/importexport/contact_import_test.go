@@ -2,6 +2,8 @@ package importexport
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +17,21 @@ import (
 type importStubRepo struct {
 	addressbook.Repository
 	created []*addressbook.AddressObject
+	nextID  uint
+
+	// Call counters, so a test can prove the import stores in batches and
+	// reads the book's keys once instead of looking up card by card.
+	applyImportCalls    int
+	listObjectKeysCalls int
+	lookupCalls         int // GetObjectByUID + GetObjectByPath
+
+	deleted []string // UUIDs
+	// applyImportErr fails every batch before anything is stored, createErr
+	// and deleteErr the per-contact calls for the UIDs and UUIDs they return
+	// an error for.
+	applyImportErr error
+	createErr      func(uid string) error
+	deleteErr      func(uuid string) error
 }
 
 func (s *importStubRepo) GetUserPermission(ctx context.Context, addressBookID, userID uint) (addressbook.AddressBookPermission, error) {
@@ -26,6 +43,7 @@ func (s *importStubRepo) GetByID(ctx context.Context, id uint) (*addressbook.Add
 }
 
 func (s *importStubRepo) GetObjectByUID(ctx context.Context, addressBookID uint, uid string) (*addressbook.AddressObject, error) {
+	s.lookupCalls++
 	for _, o := range s.created {
 		if o.UID == uid {
 			return o, nil
@@ -35,7 +53,25 @@ func (s *importStubRepo) GetObjectByUID(ctx context.Context, addressBookID uint,
 }
 
 func (s *importStubRepo) CreateObject(ctx context.Context, object *addressbook.AddressObject) error {
+	if s.createErr != nil {
+		if err := s.createErr(object.UID); err != nil {
+			return err
+		}
+	}
+	s.nextID++
+	object.ID = s.nextID
 	s.created = append(s.created, object)
+	return nil
+}
+
+func (s *importStubRepo) DeleteObjectByUUID(ctx context.Context, uuid string) error {
+	if s.deleteErr != nil {
+		if err := s.deleteErr(uuid); err != nil {
+			return err
+		}
+	}
+	s.created = slices.DeleteFunc(s.created, func(o *addressbook.AddressObject) bool { return o.UUID == uuid })
+	s.deleted = append(s.deleted, uuid)
 	return nil
 }
 
@@ -123,10 +159,43 @@ func TestContactImportMintsAndReplacesUIDs(t *testing.T) {
 }
 
 func (s *importStubRepo) GetObjectByPath(ctx context.Context, addressBookID uint, path string) (*addressbook.AddressObject, error) {
+	s.lookupCalls++
 	for _, o := range s.created {
 		if o.Path == path {
 			return o, nil
 		}
 	}
 	return nil, nil
+}
+
+func (s *importStubRepo) ListObjectKeys(ctx context.Context, addressBookID uint) ([]addressbook.AddressObject, error) {
+	s.listObjectKeysCalls++
+	out := make([]addressbook.AddressObject, 0, len(s.created))
+	for _, o := range s.created {
+		out = append(out, *o)
+	}
+	return out, nil
+}
+
+func (s *importStubRepo) ApplyImport(ctx context.Context, addressBookID uint, writes []addressbook.ImportWrite) error {
+	s.applyImportCalls++
+	if s.applyImportErr != nil {
+		return s.applyImportErr
+	}
+	for _, w := range writes {
+		if w.Replace != nil {
+			// The repository deletes by id, so the replaced contact must
+			// have been stored.
+			if w.Replace.ID == 0 {
+				return errors.New("replacing a contact that is not stored")
+			}
+			if err := s.DeleteObjectByUUID(ctx, w.Replace.UUID); err != nil {
+				return err
+			}
+		}
+		if err := s.CreateObject(ctx, w.Create); err != nil {
+			return err
+		}
+	}
+	return nil
 }

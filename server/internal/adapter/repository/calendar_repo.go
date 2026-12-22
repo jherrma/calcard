@@ -209,6 +209,32 @@ func (r *CalendarRepository) GetEventCount(ctx context.Context, calendarID uint)
 	return count, err
 }
 
+// GetEventCounts counts the events of several calendars in one grouped query;
+// see the interface.
+func (r *CalendarRepository) GetEventCounts(ctx context.Context, calendarIDs []uint) (map[uint]int64, error) {
+	counts := map[uint]int64{}
+	if len(calendarIDs) == 0 {
+		return counts, nil
+	}
+	var rows []struct {
+		CalendarID uint
+		Count      int64
+	}
+	err := r.db.WithContext(ctx).
+		Model(&calendar.CalendarObject{}).
+		Select("calendar_id, COUNT(*) AS count").
+		Where("calendar_id IN ? AND component_type = ?", calendarIDs, calendar.ComponentEvent).
+		Group("calendar_id").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		counts[row.CalendarID] = row.Count
+	}
+	return counts, nil
+}
+
 // GetByPath retrieves a calendar by user ID and path
 func (r *CalendarRepository) GetByPath(ctx context.Context, userID uint, path string) (*calendar.Calendar, error) {
 	var cal calendar.Calendar
@@ -224,6 +250,48 @@ func (r *CalendarRepository) GetCalendarObjects(ctx context.Context, calendarID 
 	var objects []*calendar.CalendarObject
 	err := r.db.WithContext(ctx).
 		Where("calendar_id = ?", calendarID).
+		Order("start_time ASC, created_at ASC").
+		Find(&objects).Error
+	return objects, err
+}
+
+// GetCalendarObjectsMeta is GetCalendarObjects without the bodies: only the
+// columns a DAV listing without calendar-data serves (#268).
+func (r *CalendarRepository) GetCalendarObjectsMeta(ctx context.Context, calendarID uint) ([]*calendar.CalendarObject, error) {
+	var objects []*calendar.CalendarObject
+	err := r.db.WithContext(ctx).
+		Select("id", "path", "e_tag", "content_length", "updated_at", "recurrence_end_time").
+		Where("calendar_id = ?", calendarID).
+		Order("start_time ASC, created_at ASC").
+		Find(&objects).Error
+	return objects, err
+}
+
+// queryPrefilterMargin widens the window GetCalendarObjectsOverlapping
+// compares the indexed times with. Those times are derived in UTC (floating
+// and all-day values as UTC wall clock, a COUNT series' end stepped in UTC),
+// while a calendar-query evaluates the iCalendar itself; a day each way covers
+// every such difference. Over-including is safe: the query filters again.
+const queryPrefilterMargin = 24 * time.Hour
+
+// GetCalendarObjectsOverlapping returns the superset of the calendar's objects
+// a VEVENT time-range calendar-query can match; see the interface. The
+// predicate is ListEvents' (start_time, COALESCE(recurrence_end_time,
+// end_time)), widened and opened up for every row it cannot bound. A row whose
+// end_time lies before its start_time (a DTEND before DTSTART, which go-webdav
+// matches on its start alone) is one of those.
+func (r *CalendarRepository) GetCalendarObjectsOverlapping(ctx context.Context, calendarID uint, start, end time.Time) ([]*calendar.CalendarObject, error) {
+	bounded := "(COALESCE(recurrence_end_time, end_time) IS NULL OR COALESCE(recurrence_end_time, end_time) > ?)"
+	args := []interface{}{start.UTC().Add(-queryPrefilterMargin)}
+	if !end.IsZero() {
+		bounded = "start_time < ? AND " + bounded
+		args = append([]interface{}{end.UTC().Add(queryPrefilterMargin)}, args...)
+	}
+	var objects []*calendar.CalendarObject
+	err := r.db.WithContext(ctx).
+		Where("calendar_id = ?", calendarID).
+		Where("component_type <> ? OR has_overrides = ? OR start_time IS NULL OR end_time < start_time OR ("+bounded+")",
+			append([]interface{}{calendar.ComponentEvent, true}, args...)...).
 		Order("start_time ASC, created_at ASC").
 		Find(&objects).Error
 	return objects, err
@@ -359,8 +427,13 @@ func (r *CalendarRepository) GetChangesSinceToken(ctx context.Context, calendarI
 		// Initial sync (RFC 6578 §3.3): report the current members once each,
 		// synthesized from live objects — NOT a replay of the raw change log
 		// (which would duplicate hrefs and emit 404s for long-gone resources).
-		var objs []*calendar.CalendarObject
-		if err := r.db.WithContext(ctx).Where("calendar_id = ?", calendarID).Find(&objs).Error; err != nil {
+		// Only the two columns the member list needs, never the bodies (#268).
+		var objs []struct {
+			Path string
+			UID  string
+		}
+		if err := r.db.WithContext(ctx).Model(&calendar.CalendarObject{}).Select("path", "uid").
+			Where("calendar_id = ?", calendarID).Order("id").Find(&objs).Error; err != nil {
 			return nil, err
 		}
 		var cal calendar.Calendar
@@ -379,28 +452,31 @@ func (r *CalendarRepository) GetChangesSinceToken(ctx context.Context, calendarI
 		return changes, nil
 	}
 
+	// Find the change-log row with the given token. RFC 6578 answers an unknown
+	// one with 403 valid-sync-token; the caller maps ErrRecordNotFound to it.
+	since, err := changeLogRow(ctx, r.db, &calendar.SyncChangeLog{}, "calendar_id", calendarID, token)
+	if err != nil {
+		return nil, err
+	}
 	// "collection" anchor rows exist only to give freshly minted tokens a valid
 	// change-log entry; they never represent a resource change, so exclude them
 	// from the delta itself.
-	query := r.db.WithContext(ctx).Where("calendar_id = ?", calendarID).Where("change_type <> ?", "collection")
-	{
-		// Find the ID of the sync change log entry with the given token
-		var lastChange calendar.SyncChangeLog
-		err := r.db.WithContext(ctx).Where("calendar_id = ? AND sync_token = ?", calendarID, token).First(&lastChange).Error
-		if err == nil {
-			query = query.Where("id > ?", lastChange.ID)
-		} else if err != gorm.ErrRecordNotFound {
-			return nil, err
-		}
-		// If token not found, RFC 6578 says we SHOULD return 403 Forbidden with valid-sync-token error.
-		// For now, if we can't find the token, we'll return an error that the caller can handle.
-		if err == gorm.ErrRecordNotFound {
-			return nil, gorm.ErrRecordNotFound
-		}
+	if err := r.db.WithContext(ctx).
+		Where("calendar_id = ? AND id > ? AND change_type <> ?", calendarID, since, "collection").
+		Order("id ASC").Find(&changes).Error; err != nil {
+		return nil, err
 	}
+	// A prune may have run in between, see changeLogRow.
+	if _, err := changeLogRow(ctx, r.db, &calendar.SyncChangeLog{}, "calendar_id", calendarID, token); err != nil {
+		return nil, err
+	}
+	return changes, nil
+}
 
-	err := query.Order("id ASC").Find(&changes).Error
-	return changes, err
+// GetObjectETags returns path -> ETag of the calendar's live objects at paths
+// (nil = all) in one query per 500 paths; see the interface.
+func (r *CalendarRepository) GetObjectETags(ctx context.Context, calendarID uint, paths []string) (map[string]string, error) {
+	return objectETags(ctx, r.db, &calendar.CalendarObject{}, "calendar_id", calendarID, paths)
 }
 
 // GetCalendarObjectByUUID retrieves a calendar object by UUID

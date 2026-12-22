@@ -86,6 +86,12 @@ func main() {
 		}
 	}
 
+	// Refresh the SQLite planner statistics (#268); a no-op on PostgreSQL. A
+	// failure only costs query plans, so it is logged, not fatal.
+	if err := database.Optimize(db.DB()); err != nil {
+		fmt.Printf("Database optimize failed: %v\n", err)
+	}
+
 	// 5. Initialize and run server
 	srv := server.New(cfg, db)
 	if err := srv.Run(); err != nil {

@@ -82,55 +82,60 @@ func (uc *ListCalendarsUseCase) Execute(ctx context.Context, userID uint) ([]*Ca
 		return nil, err
 	}
 
-	result := make([]*CalendarWithEventCount, 0, len(calendars))
-	for _, cal := range calendars {
-		eventCount, err := uc.repo.GetEventCount(ctx, cal.ID)
-		if err != nil {
-			eventCount = 0
-		}
+	var shares []sharing.CalendarShare
+	if uc.shareRepo != nil {
+		// Owned calendars are still returned when the shares fail.
+		shares, _ = uc.shareRepo.FindCalendarsSharedWithUser(ctx, userID)
+	}
 
+	// Every calendar's event count in one grouped query (#268) instead of a
+	// COUNT per calendar. A failure leaves every count at 0, as a failed
+	// COUNT did for its calendar.
+	ids := make([]uint, 0, len(calendars)+len(shares))
+	for _, cal := range calendars {
+		ids = append(ids, cal.ID)
+	}
+	for _, share := range shares {
+		if share.Calendar.ID != 0 {
+			ids = append(ids, share.Calendar.ID)
+		}
+	}
+	counts, err := uc.repo.GetEventCounts(ctx, ids)
+	if err != nil {
+		counts = map[uint]int64{}
+	}
+
+	result := make([]*CalendarWithEventCount, 0, len(calendars)+len(shares))
+	for _, cal := range calendars {
 		result = append(result, &CalendarWithEventCount{
 			Calendar:   cal,
-			EventCount: eventCount,
+			EventCount: counts[cal.ID],
 			Kind:       calendar.KindOf(cal),
 			Shared:     false,
 			Permission: "owner",
 		})
 	}
 
-	// Shared calendars
-	if uc.shareRepo != nil {
-		shares, err := uc.shareRepo.FindCalendarsSharedWithUser(ctx, userID)
-		if err != nil {
-			return result, nil // Return owned calendars even if shares fail
+	for _, share := range shares {
+		cal := share.Calendar
+		// Defense in depth: skip a share whose calendar no longer exists
+		// (zero-valued preload). CalendarRepository.Delete removes a
+		// calendar's shares with it, but a stale row must never surface as
+		// a blank ghost entry.
+		if cal.ID == 0 {
+			continue
 		}
-
-		for _, share := range shares {
-			cal := share.Calendar
-			// Defense in depth: skip a share whose calendar no longer exists
-			// (zero-valued preload). CalendarRepository.Delete removes a
-			// calendar's shares with it, but a stale row must never surface as
-			// a blank ghost entry.
-			if cal.ID == 0 {
-				continue
-			}
-			eventCount, err := uc.repo.GetEventCount(ctx, cal.ID)
-			if err != nil {
-				eventCount = 0
-			}
-
-			result = append(result, &CalendarWithEventCount{
-				Calendar:   &cal,
-				EventCount: eventCount,
-				Kind:       calendar.KindOf(&cal),
-				Shared:     true,
-				Permission: share.Permission,
-				Owner: &CalendarOwner{
-					ID:          cal.Owner.UUID,
-					DisplayName: cal.Owner.DisplayName,
-				},
-			})
-		}
+		result = append(result, &CalendarWithEventCount{
+			Calendar:   &cal,
+			EventCount: counts[cal.ID],
+			Kind:       calendar.KindOf(&cal),
+			Shared:     true,
+			Permission: share.Permission,
+			Owner: &CalendarOwner{
+				ID:          cal.Owner.UUID,
+				DisplayName: cal.Owner.DisplayName,
+			},
+		})
 	}
 
 	return result, nil

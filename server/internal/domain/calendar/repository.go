@@ -154,9 +154,27 @@ type CalendarRepository interface {
 	// GetEventCount returns the number of events (ComponentEvent objects) in a
 	// calendar; tasks (VTODO) are not counted.
 	GetEventCount(ctx context.Context, calendarID uint) (int64, error)
+	// GetEventCounts is GetEventCount for several calendars in ONE grouped
+	// query (#268): calendar id -> number of events; a calendar without events
+	// is absent. An empty ids runs no query.
+	GetEventCounts(ctx context.Context, calendarIDs []uint) (map[uint]int64, error)
 
 	// GetCalendarObjects retrieves all calendar objects (events/todos) for a calendar
 	GetCalendarObjects(ctx context.Context, calendarID uint) ([]*CalendarObject, error)
+	// GetCalendarObjectsMeta returns the calendar's objects in the
+	// GetCalendarObjects order with only ID, Path, ETag, ContentLength,
+	// UpdatedAt and RecurrenceEndTime set (no ICalData): what a DAV listing that
+	// serves no calendar-data needs (#268).
+	GetCalendarObjectsMeta(ctx context.Context, calendarID uint) ([]*CalendarObject, error)
+	// GetCalendarObjectsOverlapping returns the calendar's objects (full rows,
+	// GetCalendarObjects order) that can have a VEVENT occurrence overlapping
+	// [start, end) (a zero end = unbounded): a SUPERSET, for a CalDAV
+	// calendar-query to filter exactly (#268). Every object that is not a
+	// VEVENT, has overrides, lacks the indexed times or ends before it starts
+	// is included; the others are compared through start_time and
+	// COALESCE(recurrence_end_time, end_time) with a day of margin on each
+	// side.
+	GetCalendarObjectsOverlapping(ctx context.Context, calendarID uint, start, end time.Time) ([]*CalendarObject, error)
 
 	// GetByPath retrieves a calendar by user ID and path
 	GetByPath(ctx context.Context, userID uint, path string) (*Calendar, error)
@@ -200,6 +218,26 @@ type CalendarRepository interface {
 
 	// GetChangesSinceToken retrieves all changes to a calendar since a given sync token
 	GetChangesSinceToken(ctx context.Context, calendarID uint, token string) ([]*SyncChangeLog, error)
+	// GetObjectETags returns the ETag of each live object of the calendar whose
+	// path is in paths, keyed by path, in one query per 500 paths; a nil paths
+	// means every object. Only path and ETag are read (#268): what a
+	// sync-collection REPORT needs for its created/modified rows. A path held by
+	// two live rows answers the lower id's ETag, as GetCalendarObjectByPath does.
+	GetObjectETags(ctx context.Context, calendarID uint, paths []string) (map[string]string, error)
+	// PruneChangeLog deletes the change-log rows written before `before`, per
+	// calendar every row before the newest such one (that one stays: its token
+	// was current until a younger change), except the row carrying the
+	// calendar's current sync token, and answers how many it deleted
+	// (#268). A token whose row is gone answers 403 valid-sync-token, so its
+	// client syncs again from scratch; the current token always stays valid.
+	PruneChangeLog(ctx context.Context, before time.Time) (int64, error)
+	// ApplyImport stores a batch of imported objects in ONE transaction
+	// (#268): for each write, in order, the Replace object (if set) is
+	// soft-deleted and logged "deleted", then Create is inserted and logged
+	// "created". Every change-log row gets its own sync token; the calendar's
+	// token and ctag are written once, to the last. Either every write is
+	// stored or none is.
+	ApplyImport(ctx context.Context, calendarID uint, writes []ImportWrite) error
 
 	// RecordChange advances the calendar sync token and writes a matching
 	// change-log row atomically (for mutations outside the object CRUD methods).
@@ -344,4 +382,12 @@ type CalendarSubscriptionRepository interface {
 	// FindDue returns up to limit enabled subscriptions whose NextSyncAt has
 	// passed, oldest due first so a backlog drains fairly.
 	FindDue(ctx context.Context, now time.Time, limit int) ([]*CalendarSubscription, error)
+}
+
+// ImportWrite is one object a bulk import stores through ApplyImport: Create,
+// after deleting Replace (an existing object of the same calendar) when the
+// import replaces a duplicate.
+type ImportWrite struct {
+	Replace *CalendarObject
+	Create  *CalendarObject
 }

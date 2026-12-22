@@ -1,6 +1,9 @@
 package addressbook
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // ObjectQueryFilter defines filters for querying address objects at database level
 type ObjectQueryFilter struct {
@@ -73,5 +76,31 @@ type Repository interface {
 
 	// Sync-related methods for WebDAV-Sync (RFC 6578)
 	GetChangesSinceToken(ctx context.Context, addressBookID uint, token string) ([]*SyncChangeLog, error)
+	// GetObjectETags is the address-book twin of
+	// calendar.CalendarRepository.GetObjectETags: path -> ETag of the live
+	// contacts at paths (nil = all), never touching vCard bodies or photos.
+	GetObjectETags(ctx context.Context, addressBookID uint, paths []string) (map[string]string, error)
+	// PruneChangeLog is calendar.CalendarRepository.PruneChangeLog for the
+	// address-book change log.
+	PruneChangeLog(ctx context.Context, before time.Time) (int64, error)
+	// ListObjectKeys returns ID, UUID, UID and Path of every live contact of
+	// the book, in id order, without bodies or photos: what an import checks
+	// duplicates and free paths against (#268).
+	ListObjectKeys(ctx context.Context, addressBookID uint) ([]AddressObject, error)
+	// ApplyImport stores a batch of imported contacts in ONE transaction
+	// (#268), as CreateObject and DeleteObjectByUUID would one by one: for each
+	// write the Replace contact (if set) is soft-deleted with its photo row and
+	// logged "deleted", then Create (its PHOTO moved to the photo table) is
+	// inserted and logged "created". Every change-log row gets its own sync
+	// token; the book's token and ctag are written once. All or nothing.
+	ApplyImport(ctx context.Context, addressBookID uint, writes []ImportWrite) error
 	RecordChange(ctx context.Context, addressBookID uint, path, uid, changeType string) error
+}
+
+// ImportWrite is one contact a bulk import stores through ApplyImport: Create,
+// after deleting Replace (an existing contact of the same book) when the
+// import replaces a duplicate.
+type ImportWrite struct {
+	Replace *AddressObject
+	Create  *AddressObject
 }

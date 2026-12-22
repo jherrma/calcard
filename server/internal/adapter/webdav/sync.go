@@ -50,6 +50,19 @@ func (h *Handler) handleSyncReport(c fiber.Ctx, ctx context.Context, query *Sync
 		SyncToken: newToken,
 	}
 
+	// The ETags of every created/modified resource, in one query per 500
+	// paths (all of the collection's on an initial sync) instead of one full
+	// object load per row (#268, finding 3).
+	etags := map[string]string{}
+	if len(changes) > 0 {
+		etags, err = backend.calendarRepo.GetObjectETags(ctx, changes[0].CalendarID, syncETagPaths(query.SyncToken, changes, func(ch *calendar.SyncChangeLog) (string, bool) {
+			return ch.ResourcePath, ch.ChangeType != "deleted"
+		}))
+		if err != nil {
+			return err
+		}
+	}
+
 	for _, change := range changes {
 		rawHref := fmt.Sprintf("/dav/%s/calendars/%s/%s", getUsername(c.Path()), getCalPath(c.Path()), change.ResourcePath)
 		resp := SyncResponse{
@@ -59,25 +72,10 @@ func (h *Handler) handleSyncReport(c fiber.Ctx, ctx context.Context, query *Sync
 		if change.ChangeType == "deleted" {
 			resp.Status = "HTTP/1.1 404 Not Found"
 		} else {
-			// For created/modified, we need to fetch properties if requested
-			// For now, let's at least return the ETag if available
-			obj, err := backend.GetCalendarObjectByPath(ctx, change.CalendarID, change.ResourcePath)
-			if err == nil && obj != nil {
-				// Format propstat based on requested props in query.Prop
-				// Simplified: return ETag and Status OK
-				resp.PropStat = []PropStat{
-					{
-						Prop: Prop{
-							Raw: []RawXMLValue{
-								{
-									XMLName: xml.Name{Space: "DAV:", Local: "getetag"},
-									Inner:   []byte(fmt.Sprintf("\"%s\"", obj.ETag)),
-								},
-							},
-						},
-						Status: "HTTP/1.1 200 OK",
-					},
-				}
+			// For created/modified: the ETag, or a 404 when the object is gone
+			// by now.
+			if etag, ok := etags[change.ResourcePath]; ok {
+				resp.PropStat = etagPropStat(etag)
 			} else {
 				resp.Status = "HTTP/1.1 404 Not Found"
 			}
@@ -102,6 +100,41 @@ func (h *Handler) handleSyncReport(c fiber.Ctx, ctx context.Context, query *Sync
 		return err
 	}
 	return xml.NewEncoder(c).Encode(ms)
+}
+
+// syncETagPaths lists the paths whose ETags a sync-collection REPORT needs:
+// nil (every object of the collection) on an initial sync, whose rows are the
+// collection's members anyway, else the deduplicated paths of the rows that are
+// not deletions.
+func syncETagPaths[T any](token string, changes []T, live func(T) (string, bool)) []string {
+	if token == "" {
+		return nil
+	}
+	paths := make([]string, 0, len(changes))
+	for _, ch := range changes {
+		if p, ok := live(ch); ok {
+			paths = append(paths, p)
+		}
+	}
+	return paths
+}
+
+// etagPropStat is the 200 propstat of a sync-collection response: the quoted
+// DAV:getetag.
+func etagPropStat(etag string) []PropStat {
+	return []PropStat{
+		{
+			Prop: Prop{
+				Raw: []RawXMLValue{
+					{
+						XMLName: xml.Name{Space: "DAV:", Local: "getetag"},
+						Inner:   []byte(fmt.Sprintf("\"%s\"", etag)),
+					},
+				},
+			},
+			Status: "HTTP/1.1 200 OK",
+		},
+	}
 }
 
 // dedupeCalendarChanges keeps only the latest change-log row per resource path.

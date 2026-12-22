@@ -46,6 +46,18 @@ func (h *Handler) handleAddressBookSyncReport(c fiber.Ctx, ctx context.Context, 
 		SyncToken: newToken,
 	}
 
+	// One ETag query instead of a contact load (and photo query) per row
+	// (#268, finding 3); see handleSyncReport.
+	etags := map[string]string{}
+	if len(changes) > 0 {
+		etags, err = backend.addressBookRepo.GetObjectETags(ctx, changes[0].AddressBookID, syncETagPaths(query.SyncToken, changes, func(ch *addressbook.SyncChangeLog) (string, bool) {
+			return ch.ResourcePath, ch.ChangeType != "deleted"
+		}))
+		if err != nil {
+			return err
+		}
+	}
+
 	for _, change := range changes {
 		resp := SyncResponse{
 			Href: buildAddressBookHref(c.Path(), change.ResourcePath),
@@ -54,22 +66,8 @@ func (h *Handler) handleAddressBookSyncReport(c fiber.Ctx, ctx context.Context, 
 		if change.ChangeType == "deleted" {
 			resp.Status = "HTTP/1.1 404 Not Found"
 		} else {
-			// For created/modified, we need to fetch properties if requested
-			obj, err := backend.GetAddressObjectByPath(ctx, change.AddressBookID, change.ResourcePath)
-			if err == nil && obj != nil {
-				resp.PropStat = []PropStat{
-					{
-						Prop: Prop{
-							Raw: []RawXMLValue{
-								{
-									XMLName: xml.Name{Space: "DAV:", Local: "getetag"},
-									Inner:   []byte(fmt.Sprintf("\"%s\"", obj.ETag)),
-								},
-							},
-						},
-						Status: "HTTP/1.1 200 OK",
-					},
-				}
+			if etag, ok := etags[change.ResourcePath]; ok {
+				resp.PropStat = etagPropStat(etag)
 			} else {
 				resp.Status = "HTTP/1.1 404 Not Found"
 			}

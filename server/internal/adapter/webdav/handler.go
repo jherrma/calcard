@@ -37,6 +37,9 @@ type Handler struct {
 	carddavCredRepo user.CardDAVCredentialRepository
 	jwtManager      user.TokenProvider
 	basicLimiter    BasicAuthLimiter
+	// verify answers bcrypt comparisons of a hash already verified recently
+	// (#268): see verifyCache for what is and is not cached.
+	verify *verifyCache
 }
 
 // BasicAuthLimiter throttles failed Basic-auth attempts (#193). Admit runs
@@ -81,6 +84,7 @@ func NewHandler(
 		caldavCredRepo:  caldavCredRepo,
 		carddavCredRepo: carddavCredRepo,
 		jwtManager:      jwtManager,
+		verify:          newVerifyCache(verifyCacheTTL, verifyCacheMaxEntries),
 	}
 }
 
@@ -187,9 +191,9 @@ func (h *Handler) authenticate() fiber.Handler {
 				_ = bcrypt.CompareHashAndPassword(dummyBcryptHash, []byte(password))
 			}
 			if u != nil {
-				ap, _ := h.appPwdRepo.FindValidForUser(c.Context(), u.ID, password)
+				ap, accountOK := h.matchAccountPassword(c.Context(), u, password)
 				if ap == nil {
-					if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)); err != nil {
+					if !accountOK {
 						u = nil
 					}
 				} else {
@@ -217,7 +221,7 @@ func (h *Handler) authenticate() fiber.Handler {
 				// Try CalDAV credential
 				cred, _ := h.caldavCredRepo.GetByUsername(c.Context(), emailOrUsername)
 				if cred != nil && cred.IsValid() {
-					if err := bcrypt.CompareHashAndPassword([]byte(cred.PasswordHash), []byte(password)); err == nil {
+					if h.verify.matches(cred.PasswordHash, password) {
 						u, _ = h.userRepo.GetByID(c.Context(), cred.UserID)
 						if u != nil {
 							c.Locals("can_write", cred.CanWrite())
@@ -232,7 +236,7 @@ func (h *Handler) authenticate() fiber.Handler {
 				if u == nil {
 					cardCred, _ := h.carddavCredRepo.GetByUsername(c.Context(), emailOrUsername)
 					if cardCred != nil && cardCred.IsValid() {
-						if err := bcrypt.CompareHashAndPassword([]byte(cardCred.PasswordHash), []byte(password)); err == nil {
+						if h.verify.matches(cardCred.PasswordHash, password) {
 							u, _ = h.userRepo.GetByID(c.Context(), cardCred.UserID)
 							if u != nil {
 								c.Locals("can_write", cardCred.CanWrite())
@@ -289,13 +293,40 @@ func (h *Handler) authenticate() fiber.Handler {
 	}
 }
 
+// matchAccountPassword checks password against the account's live app
+// passwords and its primary password: the app password it matches (nil for
+// none) and, when none matched, whether the primary password did. App
+// passwords are tried first, as they always were. A comparison verified within
+// the cache TTL is tried before any bcrypt runs, so a client that keeps using
+// one credential costs no bcrypt at all, however many app passwords the
+// account has; only then is every hash compared with bcrypt, in the old order.
+// A lookup error counts as no app password, as before.
+func (h *Handler) matchAccountPassword(ctx context.Context, u *user.User, password string) (*user.AppPassword, bool) {
+	aps, _ := h.appPwdRepo.ListByUserID(ctx, u.ID)
+	for i := range aps {
+		if h.verify.cached(aps[i].PasswordHash, password) {
+			return &aps[i], false
+		}
+	}
+	if h.verify.cached(u.PasswordHash, password) {
+		return nil, true
+	}
+	for i := range aps {
+		if h.verify.matches(aps[i].PasswordHash, password) {
+			return &aps[i], false
+		}
+	}
+	return nil, h.verify.matches(u.PasswordHash, password)
+}
+
 func (h *Handler) Handler() fiber.Handler {
 	// Every error leaving the dispatcher goes through serveDAVError, so a
 	// backend "404 Not Found" from one of our own sub-handlers is a 404 and not
 	// Fiber's 500 (F17).
 	serve := func(c fiber.Ctx) error {
 		u := c.Locals("user").(*user.User)
-		stdCtx := WithUser(c.Context(), u)
+		// One collection cache per request (#268): see collectionCache.
+		stdCtx := withCollectionCache(WithUser(c.Context(), u))
 		reqPath := c.Path()
 
 		// An addressbook PROPFIND that doesn't request address-data only needs
@@ -308,6 +339,13 @@ func (h *Handler) Handler() fiber.Handler {
 		if c.Method() == "PROPFIND" && davCollectionType(reqPath) == "addressbooks" &&
 			!bytes.Contains(c.Body(), []byte("address-data")) {
 			stdCtx = addressbook.WithSkipPhotoHydration(stdCtx)
+		}
+
+		// Likewise a calendar PROPFIND (a Depth 1 listing for ETags, the way
+		// clients poll) that serves no calendar-data needs no iCalendar body:
+		// none is read or decoded (#268).
+		if c.Method() == "PROPFIND" && davCollectionType(reqPath) == "calendars" && !propfindServesCalendarData(c.Body()) {
+			stdCtx = withoutCalendarData(stdCtx)
 		}
 
 		// MKCALENDAR (RFC 4791 §5.3.1) — some clients (Apple Calendar, DAVx5)

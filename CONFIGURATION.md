@@ -270,6 +270,16 @@ acknowledgement cleanup.
 | `cleanup_interval` | `CALDAV_ALARMS_CLEANUP_INTERVAL`  | `24h`   | How often a background job deletes acknowledgements older than `ack_retention`; the first sweep runs one minute after start. `0` turns the job off (acknowledgements then accumulate); a negative value falls back to `24h`. |
 | `ack_retention`    | `CALDAV_ALARMS_ACK_RETENTION`     | `720h`  | How long an acknowledgement is kept. `<= 0` falls back to `720h`. Values below `192h` are rejected at startup (`CALDAV_ALARMS_ACK_RETENTION must be at least 192h`): the floor is the longest alarm window (7 days look-ahead plus 24 h look-back), and deleting an acknowledgement while its alarm can still be listed would make an acknowledged reminder fire again. |
 
+### Sync Section (`sync:`)
+
+WebDAV-Sync (RFC 6578) bookkeeping (#268). Every change to a calendar or address
+book writes a change-log row; a client's `sync-collection` REPORT asks for the
+rows after the sync token it holds.
+
+| YAML Key               | Env Var                            | Default | Description |
+| :--------------------- | :--------------------------------- | :------ | :---------- |
+| `change_log_retention` | `CALDAV_SYNC_CHANGE_LOG_RETENTION` | `2160h` | How long a sync token stays valid after the collection changed again (90 days). A background job runs one minute after start and then daily, and deletes the change-log rows of every calendar and address book that are older than this, except the newest such row of each collection (its token was current until a younger change) and the row of each collection's current sync token, so a collection nobody changed keeps a valid token. A token therefore expires one retention after it was superseded, not after it was issued. A client holding an expired token gets `403 valid-sync-token` and downloads the collection again from scratch (DAV clients do this on their own). `0` keeps every row (the job does not run); a negative value falls back to `2160h`; a positive value below `24h` is rejected at startup (`CALDAV_SYNC_CHANGE_LOG_RETENTION must be 0 or at least 24h`). |
+
 ### TLS Section (`tls:`)
 
 | YAML Key    | Env Var                | Default | Description                       |

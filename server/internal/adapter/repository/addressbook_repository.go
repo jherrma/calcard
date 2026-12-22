@@ -15,8 +15,8 @@ import (
 
 type AddressBookRepository struct {
 	db *gorm.DB
-	// birthdays is told after a commit which contacts' dates changed (#254),
-	// so the generated birthday calendars follow. Nil in most tests.
+	// birthdays is told after a commit which contacts' dates changed (#254; an
+	// import tells it once per batch which users are affected), so the generated birthday calendars follow. Nil in most tests.
 	birthdays addressbook.BirthdaySync
 }
 
@@ -38,7 +38,8 @@ type contactDateChange struct {
 
 // replaceContactDates re-derives the contact_dates rows of obj from its vCard
 // inside tx (#254), the way PopulateDenormFieldsFromICal keeps the calendar
-// columns: every write path of an address object goes through here, so the
+// columns: every write path of an address object goes through here
+// (CreateObject, UpdateObject, MoveObject and the bulk ApplyImport), so the
 // rows never drift from the vCard. A value that does not parse yields no row
 // and never fails the write. oldName is the contact's name before the write
 // ("" for a new contact). It reports whether the birthday calendar is
@@ -602,13 +603,49 @@ func (r *AddressBookRepository) ListObjects(ctx context.Context, addressBookID u
 	// An ETag-only PROPFIND poll (flagged via context) doesn't serialize vCard
 	// bodies, so skip re-injecting every contact's PHOTO blob — otherwise a
 	// large book pulls hundreds of MB of blob reads per poll just to serve ETags.
-	if !addressbook.SkipPhotoHydration(ctx) {
-		if err := r.hydrateObjectSlice(ctx, objs); err != nil {
-			return nil, 0, err
-		}
+	if err := r.photosFor(ctx, objs); err != nil {
+		return nil, 0, err
 	}
 
 	return objs, total, nil
+}
+
+// photosFor completes a listing's contacts the way ctx asks: hydrated with
+// their PHOTO (the default), only HasPhoto set (PhotoPresenceOnly, one query
+// on the photo table, no vCard decoded, #268), or neither
+// (SkipPhotoHydration).
+func (r *AddressBookRepository) photosFor(ctx context.Context, objs []addressbook.AddressObject) error {
+	if addressbook.PhotoPresenceOnly(ctx) {
+		return r.markPhotos(ctx, objs)
+	}
+	if addressbook.SkipPhotoHydration(ctx) {
+		return nil
+	}
+	return r.hydrateObjectSlice(ctx, objs)
+}
+
+// markPhotos sets HasPhoto on each contact that has a non-empty photo row,
+// reading only the ids of those rows (one query per 500 contacts).
+func (r *AddressBookRepository) markPhotos(ctx context.Context, objs []addressbook.AddressObject) error {
+	index := make(map[uint]int, len(objs))
+	ids := make([]uint, 0, len(objs))
+	for i := range objs {
+		index[objs[i].ID] = i
+		ids = append(ids, objs[i].ID)
+	}
+	for start := 0; start < len(ids); start += etagLookupChunk {
+		end := min(start+etagLookupChunk, len(ids))
+		var with []uint
+		if err := r.db.WithContext(ctx).Model(&addressbook.ContactPhoto{}).
+			Where("address_object_id IN ? AND photo_data <> ''", ids[start:end]).
+			Pluck("address_object_id", &with).Error; err != nil {
+			return err
+		}
+		for _, id := range with {
+			objs[index[id]].HasPhoto = true
+		}
+	}
+	return nil
 }
 
 // hydrateObjectSlice is the value-slice convenience wrapper around
@@ -773,6 +810,11 @@ func (r *AddressBookRepository) upsertPhoto(ctx context.Context, tx *gorm.DB, ob
 		}
 		return tx.WithContext(ctx).Create(&photo).Error
 	}
+	if photo.PhotoData == photoData && photo.PhotoType == photoType {
+		// Unchanged (a contact edit that did not touch the photo): do not
+		// rewrite the blob (#268).
+		return nil
+	}
 	photo.PhotoData = photoData
 	photo.PhotoType = photoType
 	return tx.WithContext(ctx).Save(&photo).Error
@@ -880,7 +922,7 @@ func (r *AddressBookRepository) SearchObjectsInBooks(ctx context.Context, addres
 	if err != nil {
 		return nil, err
 	}
-	if err := r.hydrateObjectSlice(ctx, objs); err != nil {
+	if err := r.photosFor(ctx, objs); err != nil {
 		return nil, err
 	}
 	return objs, nil
@@ -893,8 +935,13 @@ func (r *AddressBookRepository) GetChangesSinceToken(ctx context.Context, addres
 
 	if token == "" {
 		// Initial sync: return all objects as "created"
-		var objs []addressbook.AddressObject
-		if err := r.db.WithContext(ctx).Where("address_book_id = ?", addressBookID).Find(&objs).Error; err != nil {
+		// Only the two columns the member list needs, never the bodies (#268).
+		var objs []struct {
+			Path string
+			UID  string
+		}
+		if err := r.db.WithContext(ctx).Model(&addressbook.AddressObject{}).Select("path", "uid").
+			Where("address_book_id = ?", addressBookID).Order("id").Find(&objs).Error; err != nil {
 			return nil, err
 		}
 
@@ -917,14 +964,9 @@ func (r *AddressBookRepository) GetChangesSinceToken(ctx context.Context, addres
 	}
 
 	// Incremental sync: validate token exists
-	var lastChange addressbook.SyncChangeLog
-	if err := r.db.WithContext(ctx).
-		Where("address_book_id = ? AND sync_token = ?", addressBookID, token).
-		First(&lastChange).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, gorm.ErrRecordNotFound // Invalid token
-		}
-		return nil, err
+	since, err := changeLogRow(ctx, r.db, &addressbook.SyncChangeLog{}, "address_book_id", addressBookID, token)
+	if err != nil {
+		return nil, err // ErrRecordNotFound: invalid token
 	}
 
 	// Get all changes after the token's row, ordered by ID (not created_at):
@@ -932,13 +974,23 @@ func (r *AddressBookRepository) GetChangesSinceToken(ctx context.Context, addres
 	// "collection" anchor rows are excluded — they exist only to validate
 	// freshly minted tokens.
 	if err := r.db.WithContext(ctx).
-		Where("address_book_id = ? AND id > ? AND change_type <> ?", addressBookID, lastChange.ID, "collection").
+		Where("address_book_id = ? AND id > ? AND change_type <> ?", addressBookID, since, "collection").
 		Order("id ASC").
 		Find(&changes).Error; err != nil {
 		return nil, err
 	}
+	// A prune may have run in between, see changeLogRow.
+	if _, err := changeLogRow(ctx, r.db, &addressbook.SyncChangeLog{}, "address_book_id", addressBookID, token); err != nil {
+		return nil, err
+	}
 
 	return changes, nil
+}
+
+// GetObjectETags returns path -> ETag of the book's live contacts at paths
+// (nil = all) in one query per 500 paths, without vCard bodies or photos.
+func (r *AddressBookRepository) GetObjectETags(ctx context.Context, addressBookID uint, paths []string) (map[string]string, error) {
+	return objectETags(ctx, r.db, &addressbook.AddressObject{}, "address_book_id", addressBookID, paths)
 }
 
 // CountContactsByUserID counts all contacts across all address books for a user.

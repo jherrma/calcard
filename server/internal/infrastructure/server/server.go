@@ -82,6 +82,9 @@ func (s *Server) startBackground() {
 	if s.services.BirthdayCalendars != nil {
 		runners = append(runners, s.services.BirthdayCalendars.Run)
 	}
+	if s.services.SyncLogPrune != nil {
+		runners = append(runners, s.services.SyncLogPrune.Run)
+	}
 	if len(runners) == 0 {
 		return
 	}

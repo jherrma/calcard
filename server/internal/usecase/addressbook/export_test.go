@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/emersion/go-vcard"
 	"github.com/jherrma/caldav-server/internal/domain/addressbook"
@@ -181,4 +182,20 @@ func TestCreateContactUseCase_Execute_AddressBookNotFound(t *testing.T) {
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "not found")
 	repo.AssertExpectations(t)
+}
+
+func (m *mockRepo) GetObjectETags(context.Context, uint, []string) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
+func (m *mockRepo) PruneChangeLog(context.Context, time.Time) (int64, error) {
+	return 0, nil
+}
+
+func (m *mockRepo) ListObjectKeys(context.Context, uint) ([]addressbook.AddressObject, error) {
+	return nil, nil
+}
+
+func (m *mockRepo) ApplyImport(context.Context, uint, []addressbook.ImportWrite) error {
+	return nil
 }

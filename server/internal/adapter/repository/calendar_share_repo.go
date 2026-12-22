@@ -48,6 +48,21 @@ func (r *gormCalendarShareRepo) FindCalendarsSharedWithUser(ctx context.Context,
 	return shares, nil
 }
 
+func (r *gormCalendarShareRepo) FindCalendarShareForUser(ctx context.Context, userID uint, segment string) (*sharing.CalendarShare, error) {
+	var shares []sharing.CalendarShare
+	err := r.db.WithContext(ctx).
+		Joins("JOIN calendars ON calendars.id = calendar_shares.calendar_id AND calendars.deleted_at IS NULL").
+		Where("calendar_shares.shared_with_id = ? AND (calendars.uuid = ? OR calendars.path = ?)", userID, segment, segment).
+		Preload("Calendar.Owner").
+		Order("calendar_shares.id").
+		Limit(1).
+		Find(&shares).Error
+	if err != nil || len(shares) == 0 {
+		return nil, err
+	}
+	return &shares[0], nil
+}
+
 func (r *gormCalendarShareRepo) Update(ctx context.Context, share *sharing.CalendarShare) error {
 	return r.db.WithContext(ctx).Save(share).Error
 }

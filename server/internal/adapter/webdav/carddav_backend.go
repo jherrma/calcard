@@ -73,8 +73,11 @@ func (b *CardDAVBackend) ListAddressBooks(ctx context.Context) ([]carddav.Addres
 		}
 	}
 
+	// Seed the request's cache with every listed book (#268), as ListCalendars.
+	cache := collectionCacheFrom(ctx)
 	res := make([]carddav.AddressBook, 0, len(books)+len(shared))
 	for _, ab := range books {
+		cache.putAddressBook(ab.Path, &ab, abPermOwner, true)
 		res = append(res, *b.mapAddressBook(u.Username, &ab, false))
 	}
 	for _, s := range shared {
@@ -83,6 +86,7 @@ func (b *CardDAVBackend) ListAddressBooks(ctx context.Context) ([]carddav.Addres
 		if s.AddressBook.ID == 0 {
 			continue
 		}
+		cache.putAddressBook(s.AddressBook.UUID, &s.AddressBook, s.Permission, true)
 		res = append(res, *b.mapAddressBook(u.Username, &s.AddressBook, true))
 	}
 
@@ -493,32 +497,36 @@ func (b *CardDAVBackend) resolveAddressBook(ctx context.Context, u *user.User, p
 	}
 
 	abPath := parts[3]
-	books, err := b.addressBookRepo.ListByUserID(ctx, u.ID)
+
+	// Resolved before in this request (a multiget resolves once per href).
+	cache := collectionCacheFrom(ctx)
+	if ab, perm, ok := cache.addressBook(abPath); ok {
+		return ab, perm, nil
+	}
+
+	// An owned book at this path wins on a collision with a share (same caveat
+	// as the calendar side). One indexed lookup, not every owned book (#268).
+	owned, err := b.addressBookRepo.GetByUserAndPath(ctx, u.ID, abPath)
 	if err != nil {
 		return nil, "", err
 	}
-
-	// Owned books win on a path collision (same caveat as the calendar side).
-	for _, ab := range books {
-		if ab.Path == abPath {
-			ab := ab
-			return &ab, abPermOwner, nil
-		}
+	if owned != nil {
+		cache.putAddressBook(abPath, owned, abPermOwner, false)
+		return owned, abPermOwner, nil
 	}
 
-	// Fall back to address books shared with this user.
+	// Fall back to a book shared with this user, matched by UUID (the path
+	// shares are advertised under) or the legacy owner path, so
+	// already-connected clients don't 404.
 	if b.shareRepo != nil {
-		shared, err := b.shareRepo.FindAddressBooksSharedWithUser(ctx, u.ID)
+		s, err := b.shareRepo.FindAddressBookShareForUser(ctx, u.ID, abPath)
 		if err != nil {
 			return nil, "", err
 		}
-		for _, s := range shared {
-			// Match by UUID (the path shares are now advertised under) or the
-			// legacy owner path, so already-connected clients don't 404.
-			if s.AddressBook.UUID == abPath || s.AddressBook.Path == abPath {
-				ab := s.AddressBook
-				return &ab, s.Permission, nil
-			}
+		if s != nil {
+			ab := s.AddressBook
+			cache.putAddressBook(abPath, &ab, s.Permission, false)
+			return &ab, s.Permission, nil
 		}
 	}
 

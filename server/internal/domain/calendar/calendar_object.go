@@ -43,11 +43,19 @@ const UIDDomain = "calcard.io"
 //   - idx_calobj_cal_overrides (calendar_id, has_overrides), partial on
 //     has_overrides = true, for the objects with overrides, whose moved
 //     occurrences the indexed times do not bound.
+//
+// idx_calobj_cal_path (calendar_id, path) serves every lookup of an object by
+// its DAV path (#268): GET, PUT, DELETE, each multiget href, the sync-collection
+// ETags and the import's path checks. Without it SQLite walked the
+// deleted_at index over every live object of the server. It is not unique:
+// soft-deleted events keep their path, and nothing has ever stopped two live
+// rows from sharing one (a move between calendars, a race between two PUTs),
+// so a unique index could fail to build on an existing database.
 type CalendarObject struct {
 	ID            uint       `gorm:"primaryKey" json:"id"`
 	UUID          string     `gorm:"uniqueIndex;size:36;not null" json:"uuid"`
-	CalendarID    uint       `gorm:"index:idx_calobj_cal_comp,priority:1;index:idx_calobj_cal_alarm,priority:1;index:idx_calobj_cal_end,priority:1;index:idx_calobj_cal_recur_end,priority:1;index:idx_calobj_cal_overrides,priority:1;not null" json:"calendar_id"`
-	Path          string     `gorm:"size:255;not null" json:"path"`
+	CalendarID    uint       `gorm:"index:idx_calobj_cal_comp,priority:1;index:idx_calobj_cal_path,priority:1;index:idx_calobj_cal_alarm,priority:1;index:idx_calobj_cal_end,priority:1;index:idx_calobj_cal_recur_end,priority:1;index:idx_calobj_cal_overrides,priority:1;not null" json:"calendar_id"`
+	Path          string     `gorm:"size:255;not null;index:idx_calobj_cal_path,priority:2" json:"path"`
 	UID           string     `gorm:"index;size:255;not null" json:"uid"` // iCalendar UID
 	ETag          string     `gorm:"size:64;not null" json:"etag"`
 	ComponentType string     `gorm:"size:20;not null;index:idx_calobj_cal_comp,priority:2" json:"component_type"` // VEVENT, VTODO

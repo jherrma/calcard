@@ -52,6 +52,23 @@ func (uc *ContactImportUseCase) Execute(ctx context.Context, userID uint, addres
 		Total: len(vcards),
 	}
 
+	// The book's contacts, read ONCE (identity columns only) and indexed by
+	// vCard UID and path, instead of a UID and a path lookup per card (#268).
+	// The index is kept as if every planned write had happened; contacts are
+	// stored in batches (contactImportBatch).
+	keys, err := uc.addressBookRepo.ListObjectKeys(ctx, addressBookID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch contacts: %w", err)
+	}
+	batch := &contactImportBatch{uc: uc, ctx: ctx, addressBookID: addressBookID, result: result,
+		byUID: make(map[string]*addressbook.AddressObject, len(keys)), paths: make(map[string]bool, len(keys))}
+	for i := range keys {
+		if _, seen := batch.byUID[keys[i].UID]; !seen {
+			batch.byUID[keys[i].UID] = &keys[i]
+		}
+		batch.paths[keys[i].Path] = true
+	}
+
 	for i, vcardData := range vcards {
 		vcardData = strings.TrimSpace(vcardData)
 		if vcardData == "" {
@@ -91,9 +108,10 @@ func (uc *ContactImportUseCase) Execute(ctx context.Context, userID uint, addres
 		// Look up by vCard UID (GetObjectByUID), not the internal DB UUID —
 		// they are different identifiers, so the old GetObjectByUUID(uid) never
 		// matched and every re-import duplicated.
-		existing, _ := uc.addressBookRepo.GetObjectByUID(ctx, addressBookID, uid)
+		existing := batch.existing(uid)
 		// A replaced contact keeps its path, so CardDAV clients see an update.
 		preferredPath := ""
+		var replace *addressbook.AddressObject
 
 		if existing != nil {
 			switch opts.DuplicateHandling {
@@ -101,17 +119,11 @@ func (uc *ContactImportUseCase) Execute(ctx context.Context, userID uint, addres
 				result.Skipped++
 				continue
 			case "replace":
-				// Delete by the existing object's internal UUID, not the vCard UID.
-				if err := uc.addressBookRepo.DeleteObjectByUUID(ctx, existing.UUID); err != nil {
-					result.Failed++
-					result.Errors = append(result.Errors, ImportError{
-						Index:   i,
-						UID:     uid,
-						Summary: fn,
-						Error:   fmt.Sprintf("failed to delete existing: %v", err),
-					})
-					continue
-				}
+				// Deleted (by its internal UUID, not the vCard UID) together
+				// with the create of its replacement.
+				replace = existing
+				delete(batch.byUID, uid)
+				delete(batch.paths, existing.Path)
 				preferredPath = existing.Path
 			case "duplicate":
 				// Generate new UID
@@ -131,6 +143,7 @@ func (uc *ContactImportUseCase) Execute(ctx context.Context, userID uint, addres
 				Summary: fn,
 				Error:   fmt.Sprintf("invalid vCard: %v", err),
 			})
+			batch.keep(replace)
 			continue
 		}
 
@@ -141,7 +154,7 @@ func (uc *ContactImportUseCase) Execute(ctx context.Context, userID uint, addres
 			UUID:          uuid.New().String(),
 			AddressBookID: addressBookID,
 			UID:           uid,
-			Path:          importObjectPath(uid, ".vcf", preferredPath, uc.pathTaken(ctx, addressBookID)),
+			Path:          importObjectPath(uid, ".vcf", preferredPath, func(p string) bool { return batch.paths[p] }),
 			ETag:          addressbook.NewETag(),
 			VCardData:     vcardData,
 			VCardVersion:  card.Value(vcard.FieldVersion),
@@ -149,34 +162,96 @@ func (uc *ContactImportUseCase) Execute(ctx context.Context, userID uint, addres
 		}
 		addressbook.ExtractDenormFieldsFromCard(card, obj)
 
-		if err := uc.addressBookRepo.CreateObject(ctx, obj); err != nil {
-			result.Failed++
-			result.Errors = append(result.Errors, ImportError{
-				Index:   i,
-				UID:     uid,
-				Summary: fn,
-				Error:   fmt.Sprintf("failed to create: %v", err),
-			})
-			continue
-		}
-
-		result.Imported++
+		batch.add(addressbook.ImportWrite{Replace: replace, Create: obj}, ImportError{Index: i, UID: uid, Summary: fn})
 	}
+	batch.flush()
+	sortImportErrors(result)
 
-	// Each CreateObject already advanced the address book's sync_token/ctag (and
-	// wrote a change-log row) inside its transaction. Do NOT re-Save the stale
-	// `ab` struct here — that would clobber those tokens and desync the change
-	// log from the address book row.
+	// ApplyImport advanced the address book's sync_token/ctag (and wrote the
+	// change-log rows) inside its transactions. Do NOT re-Save the stale `ab`
+	// struct here — that would clobber those tokens and desync the change log
+	// from the address book row.
 
 	return result, nil
 }
 
-// pathTaken reports whether a live contact in the book already uses a path.
-// A lookup error counts as free, which is no worse than before the check.
-func (uc *ContactImportUseCase) pathTaken(ctx context.Context, addressBookID uint) func(string) bool {
-	return func(path string) bool {
-		obj, err := uc.addressBookRepo.GetObjectByPath(ctx, addressBookID, path)
-		return err == nil && obj != nil
+// contactImportBatch is calendarImportBatch for contacts: writes stored in
+// transactions of importBatchSize through ApplyImport (#268, finding 7), a
+// failed batch retried contact by contact with DeleteObjectByUUID and
+// CreateObject so the result names each failure as before.
+type contactImportBatch struct {
+	uc            *ContactImportUseCase
+	ctx           context.Context
+	addressBookID uint
+	result        *ImportResult
+	byUID         map[string]*addressbook.AddressObject
+	paths         map[string]bool
+
+	writes []addressbook.ImportWrite
+	items  []ImportError
+}
+
+// existing returns the indexed contact with uid, storing the pending batch
+// first when that contact is in it.
+func (b *contactImportBatch) existing(uid string) *addressbook.AddressObject {
+	if obj := b.byUID[uid]; obj != nil && obj.ID == 0 {
+		b.flush()
+	}
+	return b.byUID[uid]
+}
+
+// keep puts back a contact whose replacement could not be encoded: it stays
+// in the book. (Before #268 it was deleted first and lost.)
+func (b *contactImportBatch) keep(obj *addressbook.AddressObject) {
+	if obj != nil {
+		b.byUID[obj.UID] = obj
+		b.paths[obj.Path] = true
+	}
+}
+
+func (b *contactImportBatch) add(w addressbook.ImportWrite, item ImportError) {
+	b.writes = append(b.writes, w)
+	b.items = append(b.items, item)
+	b.byUID[w.Create.UID] = w.Create
+	b.paths[w.Create.Path] = true
+	if len(b.writes) >= importBatchSize {
+		b.flush()
+	}
+}
+
+func (b *contactImportBatch) flush() {
+	if len(b.writes) == 0 {
+		return
+	}
+	writes, items := b.writes, b.items
+	b.writes, b.items = nil, nil
+	if err := b.uc.addressBookRepo.ApplyImport(b.ctx, b.addressBookID, writes); err == nil {
+		b.result.Imported += len(writes)
+		return
+	}
+	repo := b.uc.addressBookRepo
+	for i, w := range writes {
+		fail := func(msg string) {
+			b.result.Failed++
+			item := items[i]
+			item.Error = msg
+			b.result.Errors = append(b.result.Errors, item)
+			if b.byUID[w.Create.UID] == w.Create {
+				delete(b.byUID, w.Create.UID)
+			}
+		}
+		if w.Replace != nil {
+			if err := repo.DeleteObjectByUUID(b.ctx, w.Replace.UUID); err != nil {
+				fail(fmt.Sprintf("failed to delete existing: %v", err))
+				b.keep(w.Replace)
+				continue
+			}
+		}
+		if err := repo.CreateObject(b.ctx, w.Create); err != nil {
+			fail(fmt.Sprintf("failed to create: %v", err))
+			continue
+		}
+		b.result.Imported++
 	}
 }
 

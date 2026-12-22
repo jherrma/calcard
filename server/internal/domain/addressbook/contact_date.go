@@ -475,6 +475,7 @@ type BirthdaySync interface {
 	// source and the target of a move).
 	ContactChanged(ctx context.Context, contactUUID string, addressBookIDs ...uint)
 	// UsersChanged: rebuild the whole birthday calendar of these users (a
-	// share created or revoked, a book deleted, a setting changed).
+	// share created or revoked, a book deleted, a batch of contacts imported,
+	// a setting changed).
 	UsersChanged(ctx context.Context, userIDs ...uint)
 }

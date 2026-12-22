@@ -9,11 +9,17 @@ import (
 	"gorm.io/gorm"
 )
 
+// AddressObject is one contact (a vCard) of an address book.
+//
+// idx_addrobj_book_path (address_book_id, path) serves every lookup of a
+// contact by its DAV path (#268): GET, PUT, DELETE, each multiget href, the
+// sync-collection ETags and the import's path checks. Not unique, for the
+// reasons given on calendar.CalendarObject's idx_calobj_cal_path.
 type AddressObject struct {
 	ID            uint   `gorm:"primaryKey"`
 	UUID          string `gorm:"uniqueIndex;size:36;not null"`
-	AddressBookID uint   `gorm:"index;not null"`
-	Path          string `gorm:"size:255;not null"`
+	AddressBookID uint   `gorm:"index;not null;index:idx_addrobj_book_path,priority:1"`
+	Path          string `gorm:"size:255;not null;index:idx_addrobj_book_path,priority:2"`
 	UID           string `gorm:"index;size:255;not null"` // vCard UID
 	ETag          string `gorm:"size:64;not null"`
 	VCardData     string `gorm:"type:text;not null"`
@@ -30,6 +36,11 @@ type AddressObject struct {
 	UpdatedAt     time.Time
 	DeletedAt     gorm.DeletedAt `gorm:"index"`
 	AddressBook   AddressBook    `gorm:"foreignKey:AddressBookID"`
+	// HasPhoto is not stored: only a list read with WithPhotoPresenceOnly sets
+	// it, instead of injecting the PHOTO into VCardData, when the contact has a
+	// non-empty photo row (#268). Every other read leaves it false, whether the
+	// contact has a photo or not (WithSkipPhotoHydration too).
+	HasPhoto bool `gorm:"-"`
 }
 
 // PopulateDenormFieldsFromVCard parses VCardData and mirrors a small set of

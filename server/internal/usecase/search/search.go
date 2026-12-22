@@ -362,6 +362,9 @@ func (uc *UseCase) searchContacts(
 		return group, nil
 	}
 
+	// The list shows only whether a contact has a photo: no PHOTO is read
+	// and injected into each vCard for it (#268).
+	ctx = addressbook.WithPhotoPresenceOnly(ctx)
 	objs, err := uc.abRepo.SearchObjectsInBooks(ctx, ids, query, limit+1, offset)
 	if err != nil {
 		return group, err
