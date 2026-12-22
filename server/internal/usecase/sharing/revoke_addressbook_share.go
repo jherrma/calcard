@@ -34,12 +34,9 @@ func NewRevokeAddressBookShareUseCase(
 
 func (uc *RevokeAddressBookShareUseCase) Execute(ctx context.Context, requestingUserID, addressBookID uint, shareUUID string) error {
 	// 1. Verify ownership
-	ab, err := uc.addressBookRepo.GetByID(ctx, addressBookID)
-	if err != nil || ab == nil {
-		return fmt.Errorf("address book not found")
-	}
-	if ab.UserID != requestingUserID {
-		return fmt.Errorf("permission denied")
+	_, err := ownedAddressBook(ctx, uc.addressBookRepo, requestingUserID, addressBookID)
+	if err != nil {
+		return err
 	}
 
 	// 2. Get share
@@ -50,7 +47,7 @@ func (uc *RevokeAddressBookShareUseCase) Execute(ctx context.Context, requesting
 
 	// 3. Revoke
 	if err := uc.shareRepo.Revoke(ctx, share.ID); err != nil {
-		return err
+		return fmt.Errorf("failed to revoke share: %w", err)
 	}
 	if uc.birthdays != nil {
 		uc.birthdays.UsersChanged(ctx, share.SharedWithID)

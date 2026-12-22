@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -29,10 +30,13 @@ func (r *CalDAVCredentialRepository) Create(ctx context.Context, cred *user.CalD
 	return err
 }
 
-// GetByUUID retrieves a CalDAV credential by UUID
+// GetByUUID retrieves a live CalDAV credential by UUID. A miss is (nil, nil).
 func (r *CalDAVCredentialRepository) GetByUUID(ctx context.Context, uuid string) (*user.CalDAVCredential, error) {
 	var cred user.CalDAVCredential
 	if err := r.db.WithContext(ctx).Where("uuid = ? AND revoked_at IS NULL", uuid).First(&cred).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	return &cred, nil
@@ -42,7 +46,7 @@ func (r *CalDAVCredentialRepository) GetByUUID(ctx context.Context, uuid string)
 // The case is folded in Go, never in SQL: a credential's username can only be
 // lowercase letters (user.ValidateDAVCredentialUsername), so the lower-cased
 // input is its stored spelling whatever case a client sends.
-// A miss is gorm.ErrRecordNotFound.
+// A miss is (nil, nil), as for CardDAV credentials.
 func (r *CalDAVCredentialRepository) GetByUsername(ctx context.Context, username string) (*user.CalDAVCredential, error) {
 	username = strings.ToLower(strings.TrimSpace(username))
 	// Find, not First: a miss is expected here and must not log "record not found".
@@ -52,7 +56,7 @@ func (r *CalDAVCredentialRepository) GetByUsername(ctx context.Context, username
 		return nil, err
 	}
 	if len(creds) == 0 {
-		return nil, gorm.ErrRecordNotFound
+		return nil, nil
 	}
 	return &creds[0], nil
 }

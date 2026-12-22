@@ -37,8 +37,8 @@ func TestCalDAVCredentialRepo_RevokeReleasesUsername(t *testing.T) {
 
 	require.NoError(t, repo.Revoke(ctx, first.ID))
 	got, err := repo.GetByUsername(ctx, "shared-name")
-	assert.Error(t, err, "a revoked credential must not be found by its old name")
-	assert.Nil(t, got)
+	require.NoError(t, err, "a miss is not an error")
+	assert.Nil(t, got, "a revoked credential must not be found by its old name")
 
 	again := &user.CalDAVCredential{UUID: "c3", UserID: 1, Name: "again", Username: "shared-name", PasswordHash: "x", Permission: "read"}
 	require.NoError(t, repo.Create(ctx, again), "the revoked credential's username must be reusable")

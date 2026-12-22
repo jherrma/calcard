@@ -61,6 +61,5 @@ numeric user ids in collection JSON, #190), the two-UID CalDAV PUT 500 (#194).
 - CalDAV PUT does not add missing VTIMEZONEs and CalDAV PUT stores a card with VERSION
   2.1; `.vcf`/calendar import silently ignores VJOURNAL; `create_contact.go` still uses
   `uid + ".vcf"` for client-supplied UIDs.
-- The address-book share handlers answer a failed write (create, update, revoke) with
-  400 and the database's text; an unknown share is a 404 since #279. The last-calendar guard answers 400 (409 would fit better).
+- The last-calendar guard answers 400 (409 would fit better).
 - Data backfills in `data_migrations.go` use `LIKE` and match case differently per driver.

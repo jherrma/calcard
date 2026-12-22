@@ -117,7 +117,7 @@ Unified cross-resource search (#156):
 Application password management (for DAV client access):
 
 - `create.go`, `list.go`, `revoke.go` — App password CRUD.
-- `caldav_credential.go`, `carddav_credential.go` — CalDAV/CardDAV-specific credential management. Create validates the username with `user.ValidateDAVCredentialUsername` (lowercase letters `a`–`z` only, 3–50); a taken one answers "username '<name>' is already in use", which the handlers turn into a 409. The password only has a length rule, 8 to `user.MaxPasswordBytes` (72) bytes; over 72 is `user.ErrPasswordTooLong` (a 400), because bcrypt would refuse to hash it.
+- `caldav_credential.go`, `carddav_credential.go` — CalDAV/CardDAV-specific credential management. Create validates the username with `user.ValidateDAVCredentialUsername` (lowercase letters `a`–`z` only, 3–50); a taken one answers "username '<name>' is already in use", which the handlers turn into a 409. The password only has a length rule, 8 to `user.MaxPasswordBytes` (72) bytes; over 72 is `user.ErrPasswordTooLong` (a 400), because bcrypt would refuse to hash it. A server-side failure of create is `ErrDAVCredentialInternal`; revoke returns `ErrDAVCredentialNotFound` (404) or a server failure; the handlers log failures and answer a generic 500 (#310).
 
 ### [user/](user/)
 
@@ -133,7 +133,7 @@ User profile management:
 Calendar and address book sharing:
 
 - `create_calendar_share.go`, `list_calendar_shares.go`, `update_calendar_share.go`, `revoke_calendar_share.go` — Calendar sharing CRUD.
-- `create_addressbook_share.go`, `list_addressbook_shares.go`, `update_addressbook_share.go`, `revoke_addressbook_share.go` — Address book sharing CRUD. An unknown share id, or one of another book, is `ErrAddressBookShareNotFound` → 404 on update and revoke (#279); a failed share lookup is `ErrAddressBookShareLookup` → 500 (#281), never a 404; every other error is still a 400 with its message.
+- `create_addressbook_share.go`, `list_addressbook_shares.go`, `update_addressbook_share.go`, `revoke_addressbook_share.go` — Address book sharing CRUD. An unknown share id, or one of another book, is `ErrAddressBookShareNotFound` → 404 on update and revoke (#279); a book that is missing or not the caller's is `addressbook.ErrNotFound` → 404; a request the caller can correct is `ErrInvalidAddressBookShare` (`invalidSharef`, the bare message) → 400; anything else is a storage failure → logged 500 with a generic body (#281, #310).
 
 ### [importexport/](importexport/)
 

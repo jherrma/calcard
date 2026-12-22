@@ -114,6 +114,9 @@ func (h *CalendarShareHandler) Update(c fiber.Ctx) error {
 
 	var req sharing.UpdateCalendarShareInput
 	if err := c.Bind().JSON(&req); err != nil {
+		if err := h.updateUC.CheckShare(c.Context(), calendarID, shareUUID); err != nil {
+			return calendarSubresourceError(c, err)
+		}
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid_request"})
 	}
 

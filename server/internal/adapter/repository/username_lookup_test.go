@@ -129,13 +129,13 @@ func TestCalDAVCredentialRepoGetByUsername_AnyCase(t *testing.T) {
 	}
 
 	got, err := repo.GetByUsername(ctx, "calsyncx")
-	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	require.NoError(t, err, "a miss is not an error")
 	assert.Nil(t, got)
 
 	require.NoError(t, repo.Revoke(ctx, cred.ID))
 	got, err = repo.GetByUsername(ctx, "CALSYNC")
-	assert.ErrorIs(t, err, gorm.ErrRecordNotFound, "a revoked credential must not be found")
-	assert.Nil(t, got)
+	require.NoError(t, err)
+	assert.Nil(t, got, "a revoked credential must not be found")
 }
 
 // A mixed-case input finds the lowercase-stored credential it names, and only

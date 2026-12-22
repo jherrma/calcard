@@ -64,7 +64,10 @@ func (uc *CreateCalDAVCredentialUseCase) Execute(ctx context.Context, userID uin
 	}
 
 	// Check for existing username
-	existing, _ := uc.credRepo.GetByUsername(ctx, input.Username)
+	existing, err := uc.credRepo.GetByUsername(ctx, input.Username)
+	if err != nil {
+		return nil, fmt.Errorf("%w: username lookup: %w", ErrDAVCredentialInternal, err)
+	}
 	if existing != nil {
 		return nil, fmt.Errorf("username '%s' is already in use", input.Username)
 	}
@@ -90,7 +93,7 @@ func (uc *CreateCalDAVCredentialUseCase) Execute(ctx context.Context, userID uin
 	// Hash password
 	hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
 	if err != nil {
-		return nil, fmt.Errorf("failed to hash password: %w", err)
+		return nil, fmt.Errorf("%w: hash password: %w", ErrDAVCredentialInternal, err)
 	}
 
 	cred := &user.CalDAVCredential{
@@ -109,7 +112,7 @@ func (uc *CreateCalDAVCredentialUseCase) Execute(ctx context.Context, userID uin
 		if errors.Is(err, user.ErrCredentialUsernameTaken) {
 			return nil, fmt.Errorf("username '%s' is already in use", input.Username)
 		}
-		return nil, fmt.Errorf("failed to create credential: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrDAVCredentialInternal, err)
 	}
 
 	uc.logger.LogAppPasswordCreated(ctx, userID, name, input.IP, input.UserAgent) // Using generic app password event for now or create specific if needed
@@ -152,13 +155,13 @@ func NewRevokeCalDAVCredentialUseCase(credRepo user.CalDAVCredentialRepository, 
 
 // Execute revokes a CalDAV credential
 func (uc *RevokeCalDAVCredentialUseCase) Execute(ctx context.Context, userID uint, credUUID, ip, userAgent string) error {
+	// The repository answers (nil, nil) for an unknown or revoked id.
 	cred, err := uc.credRepo.GetByUUID(ctx, credUUID)
 	if err != nil {
-		return fmt.Errorf("credential not found")
+		return fmt.Errorf("failed to load credential: %w", err)
 	}
-
-	if cred.UserID != userID {
-		return fmt.Errorf("credential not found")
+	if cred == nil || cred.UserID != userID {
+		return ErrDAVCredentialNotFound
 	}
 
 	if err := uc.credRepo.Revoke(ctx, cred.ID); err != nil {

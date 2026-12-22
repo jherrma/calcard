@@ -36,7 +36,12 @@ func calendarError(c fiber.Ctx, err error) error {
 // logCalendarFailure records a server-side failure of a calendar request. The
 // client gets a generic 500; storage details belong in the log only.
 func logCalendarFailure(c fiber.Ctx, err error) {
-	slog.Error("calendar request failed",
+	logRequestFailure(c, "calendar request failed", err)
+}
+
+// logRequestFailure records the cause of a 500 whose body does not describe it.
+func logRequestFailure(c fiber.Ctx, msg string, err error) {
+	slog.Error(msg,
 		slog.String("method", c.Method()),
 		slog.String("path", c.Path()),
 		slog.Any("error", err),
@@ -102,6 +107,7 @@ func (h *CalendarHandler) List(c fiber.Ctx) error {
 
 	calendars, err := h.listUC.Execute(c.Context(), userID)
 	if err != nil {
+		logCalendarFailure(c, err)
 		return ErrorResponse(c, fiber.StatusInternalServerError, "Failed to list calendars")
 	}
 
