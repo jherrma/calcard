@@ -121,3 +121,24 @@ func TestPruneChangeLog(t *testing.T) {
 	require.NoError(t, err, "the newest old row survives")
 	assert.Len(t, abChanges, 2)
 }
+
+// TestPruneChangeLogKeepsTheCurrentTokenRow: the row of the collection's
+// current sync token stays even when it is not the newest old row (two
+// writers committing out of order leave the token of the earlier row on the
+// collection); a client holding that token still gets the later change.
+func TestPruneChangeLogKeepsTheCurrentTokenRow(t *testing.T) {
+	db := perfDB(t)
+	ctx := context.Background()
+	repo := repository.NewCalendarRepository(db)
+	cal, tokens := calendarLog(t, db, repo, "outoforder", 3)
+	age(t, db, &calendar.SyncChangeLog{}, tokens...)
+	require.NoError(t, db.Model(&calendar.Calendar{}).Where("id = ?", cal.ID).Update("sync_token", tokens[2]).Error)
+
+	n, err := repo.PruneChangeLog(ctx, pruneOld.Add(24*time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), n, "all but the current token's row and the newest one")
+	changes, err := repo.GetChangesSinceToken(ctx, cal.ID, tokens[2])
+	require.NoError(t, err)
+	require.Len(t, changes, 1)
+	assert.Equal(t, tokens[3], changes[0].SyncToken)
+}

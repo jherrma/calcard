@@ -43,6 +43,33 @@ func TestBackgroundServicesWiring(t *testing.T) {
 	})
 }
 
+// TestSyncLogPruneIsWired (#268): a retention builds the change-log pruning job
+// and the server runs it, also when it is the only job; 0 builds none.
+func TestSyncLogPruneIsWired(t *testing.T) {
+	build := func(retention time.Duration) *Server {
+		cfg := &config.Config{
+			DataDir:  t.TempDir(),
+			Database: config.DatabaseConfig{Driver: "sqlite", Name: "bg"},
+			Sync:     config.SyncConfig{ChangeLogRetention: retention},
+		}
+		db, err := database.New(cfg)
+		require.NoError(t, err)
+		require.NoError(t, db.Migrate(database.Models()...))
+		t.Cleanup(func() { _ = db.Close() })
+		return New(cfg, db)
+	}
+	assert.Nil(t, build(0).services.SyncLogPrune)
+
+	s := build(24 * time.Hour)
+	require.NotNil(t, s.services.SyncLogPrune)
+	require.Nil(t, s.services.AlarmAckCleanup)
+	s.startBackground()
+	require.NotNil(t, s.bgDone, "the pruning job alone starts the background context")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s.stopBackgroundAndWait(ctx)
+}
+
 func TestStartBackgroundRunsCleanupWithSubscriptionsOff(t *testing.T) {
 	s := newBackgroundTestServer(t,
 		config.AlarmConfig{CleanupInterval: time.Hour, AckRetention: 720 * time.Hour},

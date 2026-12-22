@@ -59,6 +59,27 @@ func TestPhotoPresenceListing(t *testing.T) {
 	}
 }
 
+// TestPhotoPresencePastOneChunk: a listing longer than one IN list (500 ids)
+// marks the photos of every contact.
+func TestPhotoPresencePastOneChunk(t *testing.T) {
+	db := perfDB(t)
+	abID := seedPerfAddressBook(t, db, 501)
+	var ids []uint
+	require.NoError(t, db.Model(&addressbook.AddressObject{}).Where("address_book_id = ?", abID).Pluck("id", &ids).Error)
+	photos := make([]addressbook.ContactPhoto, 0, len(ids))
+	for _, id := range ids {
+		photos = append(photos, addressbook.ContactPhoto{AddressObjectID: id, PhotoData: "aGVsbG8=", PhotoType: "JPEG"})
+	}
+	require.NoError(t, db.CreateInBatches(photos, 500).Error)
+
+	objs, _, err := repository.NewAddressBookRepository(db).ListObjects(addressbook.WithPhotoPresenceOnly(context.Background()), abID, -1, 0, "", "")
+	require.NoError(t, err)
+	require.Len(t, objs, 501)
+	for _, o := range objs {
+		require.True(t, o.HasPhoto, o.UID)
+	}
+}
+
 // TestUpdateObjectKeepsUnchangedPhotoRow (#268, finding 8): an edit that does
 // not touch the photo writes no photo row; a changed photo still is.
 func TestUpdateObjectKeepsUnchangedPhotoRow(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"github.com/jherrma/caldav-server/internal/domain/calendar"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // TestCalendarApplyImport (#268, finding 7): a batch replaces and creates in
@@ -107,4 +108,43 @@ func TestAddressBookApplyImport(t *testing.T) {
 	require.Error(t, repo.ApplyImport(ctx, ab.ID, []addressbook.ImportWrite{{Create: b}, {Create: clash}}))
 	assert.Zero(t, b.ID)
 	assert.Contains(t, b.VCardData, "PHOTO", "a failed batch hands the card back with its photo")
+}
+
+// TestApplyImportInsertsInBulk (#268, finding 7): a batch is stored with
+// multi-row INSERTs, so 60 objects take as many INSERT statements as 3.
+func TestApplyImportInsertsInBulk(t *testing.T) {
+	db := perfDB(t)
+	ctx := context.Background()
+	cals := repository.NewCalendarRepository(db)
+	books := repository.NewAddressBookRepository(db)
+	cal, _ := calendarLog(t, db, cals, "bulk", 0)
+	ab := &addressbook.AddressBook{UUID: "bulk-ab", UserID: 1, Path: "bulk-ab", Name: "ab"}
+	require.NoError(t, books.Create(ctx, ab))
+
+	inserts, next := 0, 0
+	require.NoError(t, db.Callback().Create().After("gorm:create").Register("perf268:inserts", func(*gorm.DB) { inserts++ }))
+	importBoth := func(n int) (calInserts, bookInserts int) {
+		var events []calendar.ImportWrite
+		var cards []addressbook.ImportWrite
+		for i := 0; i < n; i++ {
+			next++
+			id := fmt.Sprintf("bulk-%d", next)
+			o := &calendar.CalendarObject{UUID: id, Path: id + ".ics", UID: id, ETag: "e", ICalData: perfEvent(next)}
+			require.NoError(t, o.PopulateDenormFieldsFromICal())
+			events = append(events, calendar.ImportWrite{Create: o})
+			card := "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:" + id + "\r\nFN:x\r\nPHOTO;ENCODING=b;TYPE=JPEG:aGVsbG8=\r\nEND:VCARD\r\n"
+			cards = append(cards, addressbook.ImportWrite{Create: &addressbook.AddressObject{UUID: id, Path: id + ".vcf", UID: id, ETag: "e", VCardData: card, VCardVersion: "3.0"}})
+		}
+		inserts = 0
+		require.NoError(t, cals.ApplyImport(ctx, cal.ID, events))
+		calInserts, inserts = inserts, 0
+		require.NoError(t, books.ApplyImport(ctx, ab.ID, cards))
+		return calInserts, inserts
+	}
+	cal3, book3 := importBoth(3)
+	cal60, book60 := importBoth(60)
+	assert.Positive(t, cal3)
+	assert.Equal(t, cal3, cal60, "calendar objects and change-log rows")
+	assert.Positive(t, book3)
+	assert.Equal(t, book3, book60, "contacts, photos and change-log rows")
 }
