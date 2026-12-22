@@ -160,7 +160,8 @@ func forEachOccurrence(cal *ical.Calendar, start, end time.Time, fn func(Occurre
 }
 
 // WalkUpcoming visits the occurrences of obj that end after from, for GET
-// /events/upcoming: every override that replaced a beat (in document order,
+// /events/upcoming and MCP get_events without an end (a zero from is the
+// beginning of the series): every override that replaced a beat (in document order,
 // wherever it moved the beat) and up to count generated occurrences per master,
 // earliest first. The caller ranks them together.
 //

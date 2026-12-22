@@ -511,6 +511,9 @@ func (r *CalendarRepository) GetCalendarObjectByUID(ctx context.Context, calenda
 // feeds the REST event list and the MCP event tools, which would otherwise show
 // a task with a DTSTART as an event. DAV reads go through GetCalendarObjects
 // and still see every object.
+//
+// A zero start or end leaves that side unbounded (#293). A zero end used to be
+// bound as year 1, which no event starts before, so the answer was empty.
 func (r *CalendarRepository) ListEvents(ctx context.Context, calendarID uint, start, end time.Time) ([]*calendar.CalendarObject, error) {
 	var objects []*calendar.CalendarObject
 	// For recurring masters, end_time holds only the FIRST occurrence's end;
@@ -521,12 +524,17 @@ func (r *CalendarRepository) ListEvents(ctx context.Context, calendarID uint, st
 	// TEXT columns compared lexicographically, so a bound carrying a non-UTC
 	// offset shifts the window by that offset. Callers currently pass RFC 3339
 	// with a Z, which is UTC by luck rather than by contract.
-	err := r.db.WithContext(ctx).
+	query := r.db.WithContext(ctx).
 		Where("calendar_id = ?", calendarID).
 		Where("component_type = ?", calendar.ComponentEvent).
-		Where("start_time < ? AND COALESCE(recurrence_end_time, end_time) > ?", end.UTC(), start.UTC()).
-		Order("start_time ASC, created_at ASC").
-		Find(&objects).Error
+		Where("start_time IS NOT NULL")
+	if !end.IsZero() {
+		query = query.Where("start_time < ?", end.UTC())
+	}
+	if !start.IsZero() {
+		query = query.Where("COALESCE(recurrence_end_time, end_time) > ?", start.UTC())
+	}
+	err := query.Order("start_time ASC, created_at ASC").Find(&objects).Error
 	return objects, err
 }
 

@@ -71,15 +71,18 @@ func (s *Server) registerCalendarTools() {
 	s.register(Tool{
 		Name: "get_events",
 		Description: "List events in one calendar. Recurring series are expanded into their " +
-			"individual occurrences within the window. Without start/end the whole calendar is " +
-			"returned, which can be large — pass a window whenever the question has one. Tasks " +
+			"individual occurrences within the window. start and end are optional and independent: " +
+			"leaving one out leaves that side open, leaving out both reads the whole calendar. " +
+			"At most 200 occurrences are returned, the earliest first; truncated is true when " +
+			"there are more, which is always so for a series that never ends when end is left out. " +
+			"Pass a window whenever the question has one; for what comes next pass start. Tasks " +
 			"are never returned: a task list (kind tasks) has no events, use list_tasks.",
 		InputSchema: json.RawMessage(`{
   "type": "object",
   "properties": {
     "calendar_id": {"type": "string", "description": "Calendar UUID from list_calendars"},
-    "start": {"type": "string", "description": "Window start, RFC 3339 (e.g. 2026-03-01T00:00:00Z) or YYYY-MM-DD"},
-    "end": {"type": "string", "description": "Window end, RFC 3339 or YYYY-MM-DD"}
+    "start": {"type": "string", "description": "Window start, RFC 3339 (e.g. 2026-03-01T00:00:00Z) or YYYY-MM-DD. Omit for no lower limit"},
+    "end": {"type": "string", "description": "Window end (exclusive), RFC 3339 or YYYY-MM-DD. Omit for no upper limit"}
   },
   "required": ["calendar_id"],
   "additionalProperties": false
@@ -260,20 +263,13 @@ func (s *Server) toolGetEvents(cc *callContext, args json.RawMessage) (*toolCall
 		return errorResult("end must not be before start."), nil
 	}
 
-	instances, err := s.deps.EventList.Execute(cc.ctx, eventuc.ListEventsInput{
+	instances, truncated, err := s.deps.EventList.ExecuteFirst(cc.ctx, eventuc.ListEventsInput{
 		CalendarID: calID,
 		Start:      start,
 		End:        end,
-		Expand:     true,
-	})
+	}, maxEventResults)
 	if err != nil {
 		return toolInternalError("get_events", err), nil
-	}
-
-	truncated := false
-	if len(instances) > maxEventResults {
-		instances = instances[:maxEventResults]
-		truncated = true
 	}
 
 	views := make([]eventView, 0, len(instances))
@@ -287,7 +283,7 @@ func (s *Server) toolGetEvents(cc *callContext, args json.RawMessage) (*toolCall
 	}
 	if truncated {
 		out["truncated"] = true
-		out["note"] = "More events exist than were returned; narrow the window with start/end."
+		out["note"] = "More events exist than were returned (the earliest come first); pass a later start or a narrower window for the rest."
 	}
 	return jsonText(out)
 }

@@ -216,6 +216,36 @@ def test_search_events(t, e2e, st, mc):
         t.fail("list_calendars must include the calendar")
 
 
+def test_get_events_open_window(t, e2e, u1, st):
+    """get_events without start and/or end leaves that side open (#293)"""
+    t.need(st, "mc_session")
+    cal = u1.mk_calendar(e2e.uniq("mcp-window"))["uuid"]
+    u1.mk_event(cal, "Late", "2032-03-01T09:00:00Z", "2032-03-01T10:00:00Z")
+    u1.mk_event(cal, "Early", "2001-03-01T09:00:00Z", "2001-03-01T10:00:00Z")
+    for window, want in (({}, ["Early", "Late"]), ({"start": "2030-01-01"}, ["Late"]),
+                         ({"end": "2030-01-01T00:00:00Z"}, ["Early"])):
+        _, err, payload = mcp_tool(e2e, st, "get_events", {"calendar_id": cal, **window})
+        if t.eq(err, False, f"get_events {window}: {payload[:200]}"):
+            t.eq([ev["title"] for ev in pj(payload, "events") or []], want, f"get_events with the window {window}")
+            t.eq(pj(payload, "truncated"), None, f"nothing was cut from {window}")
+
+
+def test_get_events_endless_series(t, e2e, u1, st):
+    """get_events without an end cuts an endless series at 200, earliest first (#293)"""
+    t.need(st, "mc_session")
+    cal = u1.mk_calendar(e2e.uniq("mcp-endless"))["uuid"]
+    u1.mk_event(cal, "Daily", "2030-01-01T08:00:00Z", "2030-01-01T08:15:00Z", recurrence={"frequency": "DAILY"})
+    u1.mk_event(cal, "Single", "2030-01-02T09:00:00Z", "2030-01-02T10:00:00Z")
+    for window, want in (({}, ["Daily", "Daily", "Single", "Daily"]),
+                         ({"start": "2030-01-02"}, ["Daily", "Single", "Daily", "Daily"])):
+        _, err, payload = mcp_tool(e2e, st, "get_events", {"calendar_id": cal, **window})
+        if t.eq(err, False, f"get_events {window}: {payload[:200]}"):
+            titles = [ev["title"] for ev in pj(payload, "events") or []]
+            t.eq(len(titles), 200, f"occurrences returned for {window}")
+            t.eq(titles[:4], want, f"the earliest events of both objects for {window}")
+            t.eq(pj(payload, "truncated"), True, f"the cut is reported for {window}")
+
+
 def test_free_slots(t, e2e, st):
     """find_free_slots skips the busy time"""
     t.need(st, "mc_event_id")
