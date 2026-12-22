@@ -1,10 +1,14 @@
 package server
 
 import (
-	"bytes"
+	"bufio"
 	"context"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/jherrma/caldav-server/internal/config"
 	"github.com/stretchr/testify/assert"
@@ -23,11 +27,32 @@ func TestDefaultBodyLimit(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Shutdown(context.Background()) })
 
+	// A raw connection, not http.Post: the server answers 413 as soon as it
+	// has read the headers and closes the connection while the body is still
+	// being written, so net/http's client often reports "connection reset by
+	// peer" instead of the response. Here the body is written in its own
+	// goroutine (its write error ignored) and the answer read independently.
 	post := func(size int64) int {
 		t.Helper()
-		resp, err := http.Post("http://"+addr+"/api/v1/auth/login", "application/json", bytes.NewReader(make([]byte, size)))
+		conn, err := net.Dial("tcp", addr)
 		require.NoError(t, err)
-		defer resp.Body.Close()
+		defer conn.Close()
+		require.NoError(t, conn.SetDeadline(time.Now().Add(30*time.Second)))
+
+		_, err = fmt.Fprintf(conn, "POST /api/v1/auth/login HTTP/1.1\r\nHost: %s\r\n"+
+			"Content-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", addr, size)
+		require.NoError(t, err)
+		written := make(chan struct{})
+		go func() {
+			defer close(written)
+			_, _ = io.CopyN(conn, zeroReader{}, size)
+		}()
+
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		_ = conn.Close() // unblocks a writer the server stopped reading from
+		<-written
 		return resp.StatusCode
 	}
 
@@ -35,4 +60,12 @@ func TestDefaultBodyLimit(t *testing.T) {
 		"one byte over the default cap is refused")
 	assert.NotEqual(t, http.StatusRequestEntityTooLarge, post(config.DefaultMaxRequestSize),
 		"a body of exactly the cap is accepted (and then refused as bad JSON)")
+}
+
+// zeroReader is an endless source of zero bytes.
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
 }
