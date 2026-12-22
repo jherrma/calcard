@@ -46,6 +46,7 @@
   <EventDetailDialog
     :visible="showDetailDialog"
     :event="selectedEvent"
+    :editable="!!selectedEvent && isCalendarEditable(selectedEvent.calendar_id)"
     @update:visible="showDetailDialog = $event"
     @edit="handleEditFromDetail"
     @delete="handleDeleteFromDetail"
@@ -265,9 +266,10 @@ const findCalendar = (calendarId: number | string) =>
 
 const getCalendarColor = (calendarId: number) => findCalendar(calendarId)?.color || '#3b82f6';
 
-// Whether the user may edit events in a calendar. Read-only calendars are
-// read-only shares and subscriptions (story 100); dragging an event in either
-// produces a 403 and a toast, having already animated the move.
+// Whether the user may edit events in a calendar: dragging, resizing and the
+// detail dialog's Edit and Delete. Read-only calendars are read-only shares,
+// subscriptions (story 100) and the generated birthday calendar (#254); the
+// server refuses every event write in them.
 const isCalendarEditable = (calendarId: number) => {
   const calendar = findCalendar(calendarId);
   if (!calendar) return false;

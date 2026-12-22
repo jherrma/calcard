@@ -8,6 +8,7 @@ import CalendarPage from './index.vue';
 import { useCalendarStore } from '~/stores/calendars';
 import { usePreferencesStore, PREF_FIRST_DAY_OF_WEEK, PREF_TIME_FORMAT } from '~/stores/preferences';
 import CalendarSidebar from '~/components/calendar/CalendarSidebar.vue';
+import EventDetailDialog from '~/components/calendar/EventDetailDialog.vue';
 import ShareDialog from '~/components/sharing/ShareDialog.vue';
 import type { Calendar, CalendarEvent } from '~/types/calendar';
 
@@ -417,6 +418,24 @@ describe('the generated Birthdays calendar (#254)', () => {
     const editable = (vm.calendarOptions.events as { title: string; editable: boolean }[])
       .map((e) => [e.title, e.editable]);
     expect(editable).toEqual([['mine', true], ['birthday', false]]);
+  });
+
+  it.each<[string, Partial<Calendar>, boolean]>([
+    ['an own calendar', {}, true],
+    ['a read-write share', { shared: true, permission: 'read-write' }, true],
+    ['a read-only share', { shared: true, permission: 'read' }, false],
+    ['a subscribed calendar', { subscribed: true }, false],
+    ['the Birthdays calendar', { generated: true }, false],
+  ])('offers editing an event of %s only where the server takes it', async (_name, extra, editable) => {
+    const { wrapper, vm, store } = await mountPage();
+    store.calendars = [cal('2', extra)];
+    store.events = [event('e', 2)];
+
+    const click = vm.calendarOptions.eventClick as (arg: unknown) => void;
+    click({ event: { extendedProps: { eventId: 'e' } } });
+    await nextTick();
+
+    expect(wrapper.getComponent(EventDetailDialog).props()).toMatchObject({ visible: true, editable });
   });
 
   it('opens the share dialog with the public link only', async () => {
