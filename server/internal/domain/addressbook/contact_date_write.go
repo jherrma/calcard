@@ -16,13 +16,6 @@ const (
 	appleOtherLabel       = "_$!<Other>!$_"
 )
 
-// removeDatesExcept deletes every date property of card — BDAY, ANNIVERSARY
-// and X-ABDATE — that is not in keep, together with the X-ABLabel of a group
-// that held nothing but removed dates.
-func removeDatesExcept(card vcard.Card, keep map[*vcard.Field]bool) {
-	RemoveFieldsExcept(card, keep, vcard.FieldBirthday, vcard.FieldAnniversary, FieldAppleDate)
-}
-
 // SetBirthday makes value the card's only BDAY, or removes the birthday when
 // value is empty. Every stored BDAY goes, grouped ones included, with its
 // parameters (an X-APPLE-OMIT-YEAR describes the old value only) and with the
@@ -158,17 +151,34 @@ func formatDateValue(d ContactDate, version string, params vcard.Params) string 
 
 // WriteContactDates makes dates the dates of card. A date the card already
 // holds (SameDate) keeps its property and label untouched, so writing back what
-// ParseContactDates returned changes no date line; every other date property is
-// removed, also one that does not parse, and every other date is added: the
+// ParseContactDates returned changes no date line; every other date it returned
+// is removed, and every other date of the list is added: the
 // birthday (the first one) becomes BDAY; an anniversary
 // becomes ANNIVERSARY in vCard 4.0 and Apple's labelled X-ABDATE in 3.0 (Apple
 // Contacts reads no ANNIVERSARY there); any other date becomes a grouped
 // itemN.X-ABDATE with itemN.X-ABLabel. A date that is not yearly carries
 // X-CALCARD-YEARLY=FALSE, a date with its own reminder X-CALCARD-REMINDER.
 // ParseContactDates reads back exactly these dates.
+//
+// A date line that does not parse was never listed, so its absence from dates
+// says nothing: it stays (#274). For the birthday that means the BDAY lines go
+// only when dates bring another birthday or leave out the one that was listed.
 func WriteContactDates(card vcard.Card, dates []ContactDate) {
 	stored := storedDates(card)
+	listed := map[*vcard.Field]bool{}
+	birthdayListed := false
+	for _, s := range stored {
+		listed[s.field] = true
+		birthdayListed = birthdayListed || s.row.IsBirthday()
+	}
 	keep := map[*vcard.Field]bool{}
+	for _, name := range []string{vcard.FieldAnniversary, FieldAppleDate} {
+		for _, f := range card[name] {
+			if !listed[f] {
+				keep[f] = true
+			}
+		}
+	}
 	birthdayDone := false
 	var added []ContactDate
 next:
@@ -182,7 +192,12 @@ next:
 		}
 		added = append(added, d)
 	}
-	removeDatesExcept(card, keep)
+	if birthdayDone || (!birthdayListed && !slices.ContainsFunc(added, ContactDate.IsBirthday)) {
+		for _, f := range card[vcard.FieldBirthday] {
+			keep[f] = true
+		}
+	}
+	RemoveFieldsExcept(card, keep, vcard.FieldBirthday, vcard.FieldAnniversary, FieldAppleDate)
 	version := card.Value(vcard.FieldVersion)
 	item := 0
 	for _, d := range added {

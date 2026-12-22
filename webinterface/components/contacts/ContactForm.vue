@@ -282,6 +282,9 @@
       />
     </div>
 
+    <!-- Anniversaries and labelled dates (#274) -->
+    <ContactsContactDatesField v-model="dateRows" :errors="dateErrors" />
+
     <!-- Notes -->
     <div class="flex flex-col gap-1">
       <label class="text-sm font-semibold text-surface-700 dark:text-surface-300">Notes</label>
@@ -368,6 +371,11 @@ const birthdayDate = ref<Date | null>(
   initialBirthday ? new Date(initialBirthday + 'T00:00:00') : null
 );
 
+// The dates beside the birthday (#274).
+const dateRows = ref<ContactDateRow[]>(
+  (props.contact ? contactDatesBesideBirthday(props.contact) : []).map((d, i) => contactDateRow(i, d))
+);
+
 // The existing contact's photo sits behind Bearer auth, so fetch it via the
 // authenticated client and preview the resulting blob URL rather than the raw
 // (relative) photo_url, which an <img> can't authenticate against.
@@ -441,6 +449,7 @@ const setPrimaryPhone = (index: number) => {
 
 // Validation
 const errors = reactive<Record<string, string>>({});
+const dateErrors = ref<Record<number, string>>({});
 
 const validate = (): boolean => {
   Object.keys(errors).forEach(k => delete errors[k]);
@@ -453,7 +462,13 @@ const validate = (): boolean => {
     errors.addressBook = 'Please select an address book';
   }
 
-  return Object.keys(errors).length === 0;
+  dateErrors.value = {};
+  for (const row of dateRows.value) {
+    const error = isBlankContactDateRow(row) ? undefined : contactDateRowError(row);
+    if (error) dateErrors.value[row.key] = error;
+  }
+
+  return Object.keys(errors).length === 0 && Object.keys(dateErrors.value).length === 0;
 };
 
 const formatBirthday = (): string => {
@@ -495,6 +510,10 @@ const handleSubmit = () => {
   const birthday = formatBirthday();
   if (birthday !== initialBirthdayValue) {
     data.birthday = birthday;
+  }
+  const dates = changedContactDates(props.contact, dateRows.value, data.birthday !== undefined);
+  if (dates) {
+    data.dates = dates;
   }
 
   emit('submit', data, selectedPhoto.value || undefined, photoRemoved.value);

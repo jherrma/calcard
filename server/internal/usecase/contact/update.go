@@ -50,8 +50,9 @@ func (uc *UpdateUseCase) Execute(ctx context.Context, addressBookID uint, contac
 	}
 	// Validated against the stored dates: one sent back as it was read is
 	// never refused (#254).
+	stored := addressbook.ParseContactDatesFromVCard(obj.VCardData)
 	if input.Dates != nil {
-		if _, err := ToDomainDates(*input.Dates, addressbook.ParseContactDatesFromVCard(obj.VCardData)); err != nil {
+		if _, err := ToDomainDates(*input.Dates, stored); err != nil {
 			return nil, err
 		}
 	}
@@ -111,11 +112,12 @@ func (uc *UpdateUseCase) Execute(ctx context.Context, addressBookID uint, contac
 	// The dates are rewritten only when the request carries them, so a
 	// client's ANNIVERSARY / X-ABDATE lines survive any other edit byte for
 	// byte (#254). A dates list is the whole list: without a Birthday entry
-	// it removes the birthday unless the request also sends one.
+	// it removes the birthday unless the request also sends one. A BDAY that
+	// is no date was never listed, so the list does not remove it (#274).
 	currentContact.Dates = nil
 	if input.Dates != nil {
 		currentContact.Dates = append([]contact.ContactDate{}, *input.Dates...)
-		if input.Birthday == nil {
+		if _, listed := addressbook.BirthdayOf(stored); listed && input.Birthday == nil {
 			currentContact.Birthday = ""
 		}
 	}

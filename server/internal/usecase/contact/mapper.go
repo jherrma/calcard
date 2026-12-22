@@ -119,7 +119,7 @@ func applyContactToCard(card vcard.Card, c *contact.Contact) {
 	if c.Dates != nil {
 		rows, _ := ToDomainDates(c.Dates, stored)
 		addressbook.WriteContactDates(card, rows)
-		if _, ok := addressbook.BirthdayOf(rows); !ok {
+		if _, ok := addressbook.BirthdayOf(rows); !ok && c.Birthday != card.PreferredValue(vcard.FieldBirthday) {
 			addressbook.SetBirthday(card, c.Birthday, oldBirthday.Reminder)
 		}
 	} else if c.Birthday != card.PreferredValue(vcard.FieldBirthday) {

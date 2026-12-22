@@ -128,7 +128,7 @@ dates: one sent back as it was read keeps its lines byte for byte (label include
 DAV client stored (a second date labelled "birthday", a label over 100 characters, more than 50 dates); only changed
 and new entries are validated (`contactuc.ToDomainDates`), after the 404 for an unknown contact. Editing a date labelled
 "birthday" that is not the birthday needs its `kind: "other"`, else it becomes the birthday (a 400 next to one). A date line that does not parse is not listed and
-goes with the next `dates` write. A REST edit without `dates` keeps
+stays through a `dates` write (#274); an unreadable BDAY goes only when a birthday is written or the `birthday` field is sent empty. A REST edit without `dates` keeps
 every date line and, when the birthday did not change, every BDAY byte for byte; a changed or emptied `birthday`
 replaces or removes every BDAY, grouped ones included, with their parameters (`addressbook.SetBirthday`), except that a
 changed birthday keeps its own `X-CALCARD-REMINDER`, so the reminder fires for the new date. In `dates` the reminder is
