@@ -129,7 +129,7 @@ func (uc *UpcomingUseCase) Execute(ctx context.Context, in UpcomingInput) (*Upco
 		return nil, fmt.Errorf("list contact dates: %w", err)
 	}
 	for _, r := range rows {
-		if in.BirthdaysOnly && !r.IsBirthday() {
+		if in.BirthdaysOnly && !r.IsBirthday {
 			continue
 		}
 		next, ok := NextOccurrence(r.ContactDate, today)
@@ -138,7 +138,7 @@ func (uc *UpcomingUseCase) Execute(ctx context.Context, in UpcomingInput) (*Upco
 		}
 		d := UpcomingDate{
 			ContactID: r.ContactUUID, Name: r.FormattedName, AddressBookID: r.AddressBookUUID,
-			AddressBookName: r.AddressBookName, Label: r.Label, IsBirthday: r.IsBirthday(),
+			AddressBookName: r.AddressBookName, Label: r.Label, IsBirthday: r.IsBirthday,
 			Date: r.DateString(), Next: next, DaysUntil: int(next.Sub(today).Hours() / 24),
 		}
 		if r.Yearly || r.Year == nil {

@@ -189,8 +189,8 @@ const contactId = route.params.id as string;
 const abIdParam = route.query.ab as string;
 
 const contact = ref<Contact | null>(null);
-// Every date but the birthday, which has its own section (#254).
-const otherDates = computed(() => (contact.value?.dates ?? []).filter(d => d.label !== 'Birthday'));
+// Every date the birthday section does not show (#254).
+const otherDates = computed(() => (contact.value ? contactDatesBesideBirthday(contact.value) : []));
 const isLoading = ref(true);
 const loadError = ref<string | null>(null);
 const numericAbId = ref<number | null>(null);

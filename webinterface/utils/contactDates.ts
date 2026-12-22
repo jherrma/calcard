@@ -2,7 +2,7 @@
  * Display helpers for contact dates (#254): the dashboard widget and the
  * settings page. Pure functions; auto-imported from `utils/`.
  */
-import type { UpcomingContactDate } from '~/types/contacts';
+import type { Contact, ContactDate, UpcomingContactDate } from '~/types/contacts';
 
 /** "Today", "Tomorrow" or "In N days". */
 export function contactDateRelative(daysUntil: number): string {
@@ -26,4 +26,14 @@ export function contactDateShort(isoDate: string, locale?: string): string {
   const [y, m, d] = isoDate.split('-').map(Number);
   if (!y || !m || !d) return isoDate;
   return new Date(y, m - 1, d).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
+}
+
+/**
+ * The dates the contact page lists beside its birthday section: all but the
+ * birthday. A birthday the server found in a labelled date of a contact without
+ * a BDAY is not in `contact.birthday`, so that section does not show it and it
+ * stays in the list. `is_birthday` decides, never the label.
+ */
+export function contactDatesBesideBirthday(contact: Pick<Contact, 'birthday' | 'dates'>): ContactDate[] {
+  return (contact.dates ?? []).filter(d => !(d.is_birthday && contact.birthday));
 }

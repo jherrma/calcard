@@ -85,7 +85,7 @@ func TestParseContactDates(t *testing.T) {
 		"END:VCARD\r\n")
 	dates := ParseContactDates(card)
 	require.Len(t, dates, 5)
-	assert.Equal(t, ContactDate{Label: LabelBirthday, Month: 5, Day: 1, Yearly: true}, dates[0])
+	assert.Equal(t, ContactDate{Label: LabelBirthday, IsBirthday: true, Month: 5, Day: 1, Yearly: true}, dates[0])
 	assert.Equal(t, LabelAnniversary, dates[1].Label)
 	assert.Equal(t, 2010, *dates[1].Year)
 	assert.Equal(t, LabelAnniversary, dates[2].Label)
@@ -110,6 +110,29 @@ func TestParseContactDatesTruncatesLongLabel(t *testing.T) {
 	assert.Equal(t, strings.Repeat("b", MaxLabelRunes), dates[1].Label, "a label of exactly the limit is kept")
 }
 
+// The birthday is a flag set from the property (#254): the BDAY, else the
+// first X-ABDATE labelled "birthday" in any case; never two.
+func TestParseContactDatesIsBirthday(t *testing.T) {
+	parse := func(lines string) []ContactDate {
+		return ParseContactDates(decodeCard(t, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:X\r\n"+lines+"END:VCARD\r\n"))
+	}
+	flags := func(dates []ContactDate) []bool {
+		out := []bool{}
+		for _, d := range dates {
+			out = append(out, d.IsBirthday)
+		}
+		return out
+	}
+	const custom = "item1.X-ABDATE:1991-02-02\r\nitem1.X-ABLabel:birthday\r\n" +
+		"item2.X-ABDATE:1992-02-02\r\nitem2.X-ABLabel:BIRTHDAY\r\n"
+
+	assert.Equal(t, []bool{true, false, false}, flags(parse("BDAY:1990-01-01\r\n"+custom)), "a BDAY is the birthday")
+	assert.Equal(t, []bool{true, false}, flags(parse(custom)), "without a BDAY the first labelled one is")
+	assert.Equal(t, []bool{true, false}, flags(parse("BDAY:foo\r\n"+custom)), "a BDAY that is no date does not count")
+	assert.Equal(t, []bool{true}, flags(parse("item1.X-ABDATE:1991-02-02\r\nitem1.X-ABLabel:_$!<Birthday>!$_\r\n")))
+	assert.Equal(t, []bool{false, false}, flags(parse("ANNIVERSARY:1990-01-01\r\nitem1.X-ABDATE:1991-02-02\r\nitem1.X-ABLabel:Birthday party\r\n")))
+}
+
 func TestParseContactDatesInvalidBirthday(t *testing.T) {
 	for _, v := range []string{"foo", "2023-13-40", ""} {
 		card := decodeCard(t, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:X\r\nBDAY:"+v+"\r\nEND:VCARD\r\n")
@@ -121,7 +144,7 @@ func TestParseContactDatesInvalidBirthday(t *testing.T) {
 
 func TestWriteContactDatesRoundTrip(t *testing.T) {
 	dates := []ContactDate{
-		{Label: LabelBirthday, Month: 3, Day: 12, Year: intp(1994), Yearly: true, Reminder: string(ReminderNone)},
+		{Label: LabelBirthday, IsBirthday: true, Month: 3, Day: 12, Year: intp(1994), Yearly: true, Reminder: string(ReminderNone)},
 		{Label: LabelAnniversary, Month: 6, Day: 1, Yearly: true},
 		{Label: "Wedding anniversary", Month: 9, Day: 9, Year: intp(2027), Yearly: false},
 		{Label: LabelOther, Month: 2, Day: 29, Yearly: true},

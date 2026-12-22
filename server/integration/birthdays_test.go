@@ -662,7 +662,7 @@ func TestMCPContactDates(t *testing.T) {
 	require.False(t, isErr, "%v", listed)
 	mcpDates := listed["contacts"].([]any)[0].(map[string]any)["dates"].([]any)
 	require.Len(t, mcpDates, 2)
-	assert.Equal(t, map[string]any{"label": "Wedding anniversary", "date": ann, "yearly": true, "reminder": "day_before_0900"}, mcpDates[1])
+	assert.Equal(t, map[string]any{"label": "Wedding anniversary", "date": ann, "is_birthday": false, "yearly": true, "reminder": "day_before_0900"}, mcpDates[1])
 
 	// The reader sees the other dates on request; birthdays only by default.
 	out, isErr := mcpTool(t, readerMCP, "list_upcoming_birthdays", map[string]any{"days": 10, "include_other_dates": true})

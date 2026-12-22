@@ -38,8 +38,8 @@ func FromDomainDates(rows []addressbook.ContactDate) []contact.ContactDate {
 	}
 	out := make([]contact.ContactDate, 0, len(rows))
 	for _, r := range rows {
-		yearly := r.Yearly
-		d := contact.ContactDate{Label: r.Label, Date: r.DateString(), Yearly: &yearly}
+		yearly, isBirthday := r.Yearly, r.IsBirthday
+		d := contact.ContactDate{Label: r.Label, Date: r.DateString(), IsBirthday: &isBirthday, Yearly: &yearly}
 		if r.Reminder != "" {
 			rem := r.Reminder
 			d.Reminder = &rem
@@ -49,10 +49,20 @@ func FromDomainDates(rows []addressbook.ContactDate) []contact.ContactDate {
 	return out
 }
 
+// isBirthdayEntry reports whether d is meant as the birthday: what its
+// is_birthday says, else its label.
+func isBirthdayEntry(d contact.ContactDate) bool {
+	if d.IsBirthday != nil {
+		return *d.IsBirthday
+	}
+	return addressbook.IsBirthdayLabel(d.Label)
+}
+
 // ToDomainDates validates the API's dates and converts them: a label of 1 to
 // 100 characters without control characters ("birthday" and "anniversary" in
 // any case are the built-in labels), a date YYYY-MM-DD, YYYYMMDD, --MM-DD or
-// --MMDD that exists (Feb 29 only in a leap year or without a year), a
+// --MMDD that exists (Feb 29 only in a leap year or without a year), is_birthday
+// true only with the label Birthday (absent, the label decides), a
 // reminder from the reminder options or null, at most one birthday and at
 // most MaxContactDates dates. Errors are ErrInvalidInput.
 func ToDomainDates(in []contact.ContactDate) ([]addressbook.ContactDate, error) {
@@ -71,8 +81,11 @@ func ToDomainDates(in []contact.ContactDate) ([]addressbook.ContactDate, error) 
 		case strings.IndexFunc(label, unicode.IsControl) >= 0:
 			return nil, invalidf("dates[%d]: label must not contain control characters", i)
 		}
+		isBirthday := isBirthdayEntry(d)
 		switch {
-		case strings.EqualFold(label, addressbook.LabelBirthday):
+		case isBirthday && !addressbook.IsBirthdayLabel(label):
+			return nil, invalidf("dates[%d]: is_birthday needs the label Birthday", i)
+		case isBirthday:
 			label = addressbook.LabelBirthday
 			birthdays++
 		case strings.EqualFold(label, addressbook.LabelAnniversary):
@@ -87,7 +100,7 @@ func ToDomainDates(in []contact.ContactDate) ([]addressbook.ContactDate, error) 
 		if !ok || strings.ContainsAny(d.Date, "Tt") {
 			return nil, invalidf("dates[%d]: date must be YYYY-MM-DD or --MM-DD", i)
 		}
-		row := addressbook.ContactDate{Label: label, Month: m, Day: day, Year: year, Yearly: true}
+		row := addressbook.ContactDate{Label: label, IsBirthday: isBirthday, Month: m, Day: day, Year: year, Yearly: true}
 		if d.Yearly != nil && !*d.Yearly && year != nil {
 			row.Yearly = false
 		}

@@ -44,10 +44,10 @@ func TestContactToolsDates(t *testing.T) {
 	id := contact["id"].(string)
 	assert.Equal(t, "1990-05-17", contact["birthday"], "a Birthday entry is the birthday")
 	want := []map[string]interface{}{
-		{"label": "Birthday", "date": "1990-05-17", "yearly": true, "reminder": nil},
-		{"label": "Wedding anniversary", "date": "2015-06-20", "yearly": true, "reminder": "day_before_0900"},
-		{"label": "Anniversary", "date": "--01-01", "yearly": true, "reminder": nil},
-		{"label": "Graduation", "date": "2012-07-01", "yearly": false, "reminder": nil},
+		{"label": "Birthday", "date": "1990-05-17", "is_birthday": true, "yearly": true, "reminder": nil},
+		{"label": "Wedding anniversary", "date": "2015-06-20", "is_birthday": false, "yearly": true, "reminder": "day_before_0900"},
+		{"label": "Anniversary", "date": "--01-01", "is_birthday": false, "yearly": true, "reminder": nil},
+		{"label": "Graduation", "date": "2012-07-01", "is_birthday": false, "yearly": false, "reminder": nil},
 	}
 	assert.Equal(t, want, contactDatesOf(t, contact))
 
@@ -76,7 +76,7 @@ func TestContactToolsDates(t *testing.T) {
 	})
 	require.False(t, isErr, "%v", updated)
 	assert.Equal(t, []map[string]interface{}{
-		{"label": "Anniversary", "date": "2015-06-20", "yearly": true, "reminder": "none"},
+		{"label": "Anniversary", "date": "2015-06-20", "is_birthday": false, "yearly": true, "reminder": "none"},
 	}, contactDatesOf(t, updated["contact"]))
 	assert.Nil(t, updated["contact"].(map[string]interface{})["birthday"])
 
@@ -88,7 +88,7 @@ func TestContactToolsDates(t *testing.T) {
 	})
 	require.False(t, isErr, "%v", updated)
 	assert.Equal(t, []map[string]interface{}{
-		{"label": "Birthday", "date": "--03-04", "yearly": true, "reminder": nil},
+		{"label": "Birthday", "date": "--03-04", "is_birthday": true, "yearly": true, "reminder": nil},
 	}, contactDatesOf(t, updated["contact"]))
 
 	// [] removes every date.

@@ -38,7 +38,7 @@ func TestTitle(t *testing.T) {
 func TestBuildEventsWindowAndFeb29(t *testing.T) {
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	rows := []addressbook.DatedContact{
-		{ContactDate: addressbook.ContactDate{Label: addressbook.LabelBirthday, Month: 2, Day: 29, Year: intp(2000)}, ContactUUID: "c1", FormattedName: "Jane"},
+		{ContactDate: addressbook.ContactDate{Label: addressbook.LabelBirthday, IsBirthday: true, Month: 2, Day: 29, Year: intp(2000)}, ContactUUID: "c1", FormattedName: "Jane"},
 		{ContactDate: addressbook.ContactDate{Label: "Anniversary", Month: 7, Day: 1}, ContactUUID: "c2", FormattedName: "Never"},
 	}
 	objs, err := birthday.BuildEvents(rows, addressbook.ReminderSameDay0900, now)

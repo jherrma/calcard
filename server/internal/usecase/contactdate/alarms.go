@@ -81,7 +81,7 @@ func (s *AlarmSource) ContactDateAlarms(ctx context.Context, userID uint, from, 
 	// the vCard keeps its order; the first one's ordinal is 0.
 	seen := map[string]int{}
 	for _, r := range rows {
-		if r.IsBirthday() {
+		if r.IsBirthday {
 			continue
 		}
 		base := fmt.Sprintf("contact-date|%s|%s|%s", r.ContactUUID, r.Label, r.DateString())

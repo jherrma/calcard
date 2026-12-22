@@ -106,8 +106,12 @@ Access is the event routes' (`adapter/http/calendar_access.go`): the list and cr
 
 **Contact dates.** `domain/addressbook/contact_date.go` parses BDAY ("Birthday", the first that parses),
 ANNIVERSARY and Apple's grouped `itemN.X-ABDATE` + `itemN.X-ABLabel` (`_$!<Anniversary>!$_` → "Anniversary",
-no label → "Other"; a label is cut to 255 characters, the column size) into `contact_dates` (`address_object_id`, `address_book_id`, `label`, `month`, `day`,
+no label → "Other"; a label is cut to 255 characters, the column size) into `contact_dates` (`address_object_id`, `address_book_id`, `label`, `is_birthday`, `month`, `day`,
 `year` NULL without one, `yearly`, `reminder`; index `idx_contact_dates_book_md (address_book_id, month, day)`).
+`is_birthday` marks the contact's birthday, at most one row: the BDAY, or in a contact without one the first
+X-ABDATE labelled "birthday" in any case. It alone decides what a birthday is (calendar, alarms, widget, MCP, REST
+`is_birthday`); the label is text. REST/MCP input may leave `is_birthday` out, then the label `Birthday` (any case)
+decides; `true` with another label is a 400.
 No year: `--MMDD`/`--MM-DD`, `0000`, `1604`, or the year `X-APPLE-OMIT-YEAR` names; 1900 is a year. Date-times
 are reduced to their date; anything else gives no row and never fails a save. `X-CALCARD-YEARLY=FALSE` marks a
 one-off date, `X-CALCARD-REMINDER` a date's own reminder. The rows are rebuilt by `AddressBookRepository`

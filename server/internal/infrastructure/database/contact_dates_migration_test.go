@@ -117,6 +117,8 @@ func TestBackfillContactDates(t *testing.T) {
 	first := rows()
 	require.Len(t, first, 3)
 	assert.Equal(t, addressbook.LabelBirthday, first[0].Label)
+	assert.True(t, first[0].IsBirthday)
+	assert.False(t, first[1].IsBirthday)
 	assert.Equal(t, 1994, *first[0].Year)
 	assert.Equal(t, "Wedding anniversary", first[1].Label)
 	assert.Equal(t, contacts[2].ID, first[2].AddressObjectID)

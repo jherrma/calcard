@@ -114,6 +114,8 @@ export interface ContactDate {
   label: string;
   /** `YYYY-MM-DD`, or `--MM-DD` without a year. */
   date: string;
+  /** The contact's birthday, at most one of its dates. Always set in an answer; the label is only text. */
+  is_birthday?: boolean;
   /** Recurs every year (always true without a year). */
   yearly?: boolean;
   /** The date's own reminder, or null for the user's default. */

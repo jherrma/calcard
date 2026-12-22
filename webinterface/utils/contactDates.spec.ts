@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contactDateDetail, contactDateRelative, contactDateShort } from './contactDates';
+import { contactDateDetail, contactDatesBesideBirthday, contactDateRelative, contactDateShort } from './contactDates';
 
 describe('contact dates (#254)', () => {
   it('says when', () => {
@@ -18,5 +18,14 @@ describe('contact dates (#254)', () => {
   it('formats the date without shifting it', () => {
     expect(contactDateShort('2026-03-12', 'en-US')).toBe('Mar 12');
     expect(contactDateShort('garbage', 'en-US')).toBe('garbage');
+  });
+
+  it('lists the dates the birthday section does not show', () => {
+    const bday = { label: 'Birthday', date: '1990-01-01', is_birthday: true };
+    const custom = { label: 'Birthday', date: '1991-02-02', is_birthday: false };
+    expect(contactDatesBesideBirthday({ birthday: '1990-01-01', dates: [bday, custom] })).toEqual([custom]);
+    // No BDAY: the labelled birthday is only in `dates`.
+    expect(contactDatesBesideBirthday({ dates: [bday] })).toEqual([bday]);
+    expect(contactDatesBesideBirthday({})).toEqual([]);
   });
 });

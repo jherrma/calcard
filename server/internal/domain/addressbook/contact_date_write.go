@@ -94,7 +94,7 @@ func formatDateValue(d ContactDate, version string, params vcard.Params) string 
 }
 
 // WriteContactDates replaces every date property of card with dates. The
-// birthday (label "Birthday", the first one) becomes BDAY; "Anniversary"
+// birthday (IsBirthday, the first one) becomes BDAY; "Anniversary"
 // becomes ANNIVERSARY in vCard 4.0 and Apple's labelled X-ABDATE in 3.0 (Apple
 // Contacts reads no ANNIVERSARY there); any other label becomes a grouped
 // itemN.X-ABDATE with itemN.X-ABLabel. A date that is not yearly carries
@@ -116,7 +116,7 @@ func WriteContactDates(card vcard.Card, dates []ContactDate) {
 		}
 		label := strings.TrimSpace(d.Label)
 		switch {
-		case strings.EqualFold(label, LabelBirthday) && !birthdayDone:
+		case d.IsBirthday && !birthdayDone:
 			birthdayDone = true
 			card.Add(vcard.FieldBirthday, &vcard.Field{Value: value, Params: params})
 		case strings.EqualFold(label, LabelAnniversary) && version == "4.0":

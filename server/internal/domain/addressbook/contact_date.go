@@ -101,9 +101,13 @@ type ContactDate struct {
 	AddressObjectID uint   `gorm:"index;not null"`
 	AddressBookID   uint   `gorm:"not null;index:idx_contact_dates_book_md,priority:1"`
 	Label           string `gorm:"size:255;not null"`
-	Month           int    `gorm:"not null;index:idx_contact_dates_book_md,priority:2"`
-	Day             int    `gorm:"not null;index:idx_contact_dates_book_md,priority:3"`
-	Year            *int
+	// IsBirthday marks the contact's birthday, at most one row per contact.
+	// The parser sets it from the property (see ParseContactDates); the label
+	// is only text and never decides it afterwards.
+	IsBirthday bool `gorm:"not null;default:false"`
+	Month      int  `gorm:"not null;index:idx_contact_dates_book_md,priority:2"`
+	Day        int  `gorm:"not null;index:idx_contact_dates_book_md,priority:3"`
+	Year       *int
 	// Yearly is false only for a date marked X-CALCARD-YEARLY=FALSE that has
 	// a year: a one-off date. A date without a year is always yearly.
 	// No GORM default on purpose: a default makes GORM skip a false value
@@ -117,9 +121,6 @@ type ContactDate struct {
 // TableName is contact_dates.
 func (ContactDate) TableName() string { return "contact_dates" }
 
-// IsBirthday reports whether the row is the contact's birthday.
-func (d ContactDate) IsBirthday() bool { return d.Label == LabelBirthday }
-
 // DateString renders the date as the API shows it: YYYY-MM-DD with a year,
 // --MM-DD without one.
 func (d ContactDate) DateString() string {
@@ -131,7 +132,7 @@ func (d ContactDate) DateString() string {
 
 // SameDate reports whether two rows hold the same label, date and settings.
 func (d ContactDate) SameDate(o ContactDate) bool {
-	if d.Label != o.Label || d.Month != o.Month || d.Day != o.Day || d.Yearly != o.Yearly || d.Reminder != o.Reminder {
+	if d.Label != o.Label || d.IsBirthday != o.IsBirthday || d.Month != o.Month || d.Day != o.Day || d.Yearly != o.Yearly || d.Reminder != o.Reminder {
 		return false
 	}
 	if (d.Year == nil) != (o.Year == nil) {
@@ -284,14 +285,17 @@ func groupLabel(card vcard.Card, group string) string {
 
 // ParseContactDates returns the dates of card in a fixed order: the birthday
 // (the first BDAY that parses), then every ANNIVERSARY, then every X-ABDATE
-// with its group's X-ABLabel. Values that do not parse are skipped. Only the
-// birthday is ever labelled "Birthday": an X-ABDATE labelled so is "Birthday"
-// in the user's own words and stays a contact date like the others, so a
-// contact has at most one birthday row.
+// with its group's X-ABLabel. Values that do not parse are skipped.
+//
+// At most one row is the birthday (IsBirthday): the BDAY, or, in a contact
+// without one, the first X-ABDATE labelled "birthday" in any case. Any other
+// date labelled so stays a contact date like the others.
 func ParseContactDates(card vcard.Card) []ContactDate {
 	var out []ContactDate
+	hasBirthday := false
 	for _, f := range card[vcard.FieldBirthday] {
 		if row, ok := fieldDate(f, LabelBirthday); ok {
+			row.IsBirthday, hasBirthday = true, true
 			out = append(out, row)
 			break
 		}
@@ -303,16 +307,26 @@ func ParseContactDates(card vcard.Card) []ContactDate {
 	}
 	for _, f := range card[FieldAppleDate] {
 		label := AppleLabelText(groupLabel(card, f.Group))
-		if label == LabelBirthday {
+		if label == LabelBirthday && hasBirthday {
 			// Keep the one-birthday rule: a custom date the user labelled
 			// "Birthday" is listed as an anniversary-style date of its own.
 			label = LabelBirthday + " (date)"
 		}
 		if row, ok := fieldDate(f, truncateLabel(label)); ok {
+			if !hasBirthday && IsBirthdayLabel(label) {
+				row.IsBirthday, hasBirthday = true, true
+			}
 			out = append(out, row)
 		}
 	}
 	return out
+}
+
+// IsBirthdayLabel reports whether label names the birthday, "Birthday" in any
+// case. Only the parser and the validation of an API write use it, to set
+// ContactDate.IsBirthday; everything else reads that flag.
+func IsBirthdayLabel(label string) bool {
+	return strings.EqualFold(strings.TrimSpace(label), LabelBirthday)
 }
 
 // MaxLabelRunes is the most characters a stored date label has: the column is
@@ -357,7 +371,7 @@ func SameDates(a, b []ContactDate) bool {
 // BirthdayOf returns the birthday among dates, if any.
 func BirthdayOf(dates []ContactDate) (ContactDate, bool) {
 	for _, d := range dates {
-		if d.IsBirthday() {
+		if d.IsBirthday {
 			return d, true
 		}
 	}
