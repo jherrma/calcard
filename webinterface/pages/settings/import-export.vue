@@ -62,12 +62,9 @@
               <div v-if="calFile" class="mt-4 space-y-4">
                 <div>
                   <label class="block text-sm font-medium text-surface-700 dark:text-surface-300 mb-1">Import to Calendar</label>
-                  <!-- Event calendars only (#170): .ics import here is about
-                       events, and the server skips every event of a file
-                       imported into a task list. -->
                   <Select
                     v-model="selectedCalendar"
-                    :options="calendarStore.eventCalendars"
+                    :options="importCalendars"
                     option-label="name"
                     placeholder="Select a calendar"
                     class="w-full"
@@ -312,6 +309,11 @@ const calDragOver = ref(false);
 const selectedCalendar = ref<Calendar | null>(null);
 const calDuplicateAction = ref('skip');
 const calImporting = ref(false);
+// What the server imports events into: the user's own calendars, without the
+// subscribed and the generated birthday one (400, #254) and without task lists,
+// which skip every event of a file (#170). A calendar shared with the user is a
+// 404, read-write or not.
+const importCalendars = computed(() => calendarStore.writableCalendars.filter((c: Calendar) => !c.shared));
 
 // Import: Contacts
 const vcfFileInput = ref<HTMLInputElement | null>(null);

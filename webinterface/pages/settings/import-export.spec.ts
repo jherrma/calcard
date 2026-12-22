@@ -112,6 +112,25 @@ describe('import/export selectors never offer a task list (#170)', () => {
     expect(optionNames(selects[0]!)).toEqual(['Personal', 'Old mixed']);
   });
 
+  // The server answers an import into any of these with 400 or 404; all of them
+  // can be exported (#254).
+  it('offers only calendars the server imports into, and exports every event calendar', async () => {
+    const { wrapper, vm } = await mountPage([
+      calendar(1, { name: 'Personal', kind: 'events' }),
+      calendar(2, { name: 'Birthdays', kind: 'events', generated: true }),
+      calendar(3, { name: 'Holidays', kind: 'both', subscribed: true }),
+      calendar(4, { name: 'Read-only share', kind: 'events', shared: true, permission: 'read' }),
+      calendar(5, { name: 'Read-write share', kind: 'events', shared: true, permission: 'read-write' }),
+    ]);
+    vm.calFile = new File(['BEGIN:VCALENDAR'], 'events.ics');
+    await nextTick();
+
+    const selects = calendarSelects(wrapper);
+    expect(selects).toHaveLength(2);
+    expect(optionNames(selects[0]!)).toEqual(['Personal']);
+    expect(optionNames(selects[1]!)).toEqual(['Personal', 'Birthdays', 'Holidays', 'Read-only share', 'Read-write share']);
+  });
+
   it('offers nothing to a user who only has task lists', async () => {
     const { wrapper, vm } = await mountPage([
       calendar(1, { name: 'Tasks', kind: 'tasks' }),
