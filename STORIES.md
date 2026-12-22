@@ -115,7 +115,7 @@ and the real-client DAV interop under **#68** (Thunderbird, Apple, DAVx5/Tasks.o
 for the user: whether the "050 PWA & Push Notifications" rows should point at #169 (in-app reminders) and #171
 (installability).
 
-## #268 backend performance (auth, path lookups, sync, import): in review
+## #268 backend performance (auth, path lookups, sync, import): Done (2026-12-22)
 
 The DAV hot paths no longer grow with data size or request count: successful Basic-auth bcrypt checks are
 cached for five minutes (revocation and password changes still apply on the next request), object lookups by
@@ -124,8 +124,9 @@ ETags in one query, a request resolves its collection once (a share with one joi
 iCalendar bodies, VEVENT time-range queries are pre-filtered in SQL, old change-log rows are pruned
 (`sync.change_log_retention`, default 90 days), imports store 200 items per transaction, and the calendar and
 contact lists drop their per-row COUNTs and photo blobs. Covered by unit, query-count, integration (SQLite and
-PostgreSQL) tests and benchmarks. Left as cleanups: the contact update still parses its vCard several times, and
-the REST event/task routes still load the calendar and object more than once (constant, indexed).
+PostgreSQL) tests; the benchmarks only measure (PR #276). Follow-up **#282**: the contact update still parses its
+vCard several times, the REST event/task routes still load the calendar and object more than once (constant,
+indexed), and the single-column change-log indexes are now redundant.
 
 ## #159 upcoming events: Done (2026-12-19)
 
