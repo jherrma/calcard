@@ -13,7 +13,10 @@
     </p>
     <ul class="space-y-3">
       <li v-for="book in sharedBooks" :key="book.UUID" class="flex items-center gap-3">
+        <!-- The switch keeps its own state once clicked; the key rebuilds it
+             from the stored setting after a refused change. -->
         <InputSwitch
+          :key="refusals[book.UUID] ?? 0"
           :model-value="book.show_in_birthday_calendar !== false"
           :input-id="`bday-book-${book.UUID}`"
           :disabled="toggling === book.UUID"
@@ -38,6 +41,8 @@ const toast = useAppToast();
 
 const sharedBooks = computed(() => contactsStore.addressBooks.filter((ab: AddressBook) => ab.shared));
 const toggling = ref<string | null>(null);
+/** Refused changes per book, by UUID. */
+const refusals = ref<Record<string, number>>({});
 
 async function toggle(book: AddressBook, show: boolean) {
   toggling.value = book.UUID;
@@ -45,6 +50,7 @@ async function toggle(book: AddressBook, show: boolean) {
     await contactsStore.setBirthdayCalendarVisibility(book.UUID, show);
     toast.success(show ? `Birthdays from "${book.Name}" are shown` : `Birthdays from "${book.Name}" are hidden`);
   } catch (e: any) {
+    refusals.value[book.UUID] = (refusals.value[book.UUID] ?? 0) + 1;
     toast.error(e?.data?.error || 'Failed to change the birthday calendar');
   } finally {
     toggling.value = null;

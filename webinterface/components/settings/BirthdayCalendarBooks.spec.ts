@@ -74,12 +74,19 @@ describe('BirthdayCalendarBooks (#254)', () => {
   });
 
   it('keeps the stored setting and says why when the change is refused', async () => {
-    const { wrapper, flip, stored } = await mountBooks();
+    const { wrapper, checked, flip, stored } = await mountBooks();
     apiMock.mockRejectedValue(Object.assign(new Error('404'), { data: { error: 'Address book not found' } }));
 
-    await flip();
-
-    expect(stored()).toBe(true);
+    // Twice: the switch goes back after every refusal, not only the first.
+    for (let i = 0; i < 2; i++) {
+      await flip();
+      expect(apiMock).toHaveBeenLastCalledWith('/api/v1/addressbooks/theirs/birthday-calendar', {
+        method: 'PUT',
+        body: { show_in_birthday_calendar: false },
+      });
+      expect(stored()).toBe(true);
+      expect(checked()).toBe(true);
+    }
     expect(toastSpies.error).toHaveBeenCalledWith('Address book not found');
     expect(toastSpies.success).not.toHaveBeenCalled();
     wrapper.unmount();
