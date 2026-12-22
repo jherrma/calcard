@@ -9,10 +9,11 @@ describe('contact dates (#254)', () => {
   });
 
   it('shows the age only when the year is known', () => {
-    expect(contactDateDetail({ label: 'Birthday', is_birthday: true, years: 32 })).toBe('Birthday · turns 32');
-    expect(contactDateDetail({ label: 'Birthday', is_birthday: true, years: null })).toBe('Birthday');
-    expect(contactDateDetail({ label: 'Wedding anniversary', is_birthday: false, years: 1 })).toBe('Wedding anniversary · 1 year');
-    expect(contactDateDetail({ label: 'Anniversary', is_birthday: false, years: 10 })).toBe('Anniversary · 10 years');
+    expect(contactDateDetail({ label: 'Birthday', kind: 'birthday', years: 32 })).toBe('Birthday · turns 32');
+    expect(contactDateDetail({ label: 'Birthday', kind: 'birthday', years: null })).toBe('Birthday');
+    expect(contactDateDetail({ label: 'Birthday', kind: 'other', years: 32 })).toBe('Birthday · 32 years');
+    expect(contactDateDetail({ label: 'Wedding anniversary', kind: 'other', years: 1 })).toBe('Wedding anniversary · 1 year');
+    expect(contactDateDetail({ label: 'Anniversary', kind: 'anniversary', years: 10 })).toBe('Anniversary · 10 years');
   });
 
   it('formats the date without shifting it', () => {
@@ -21,11 +22,9 @@ describe('contact dates (#254)', () => {
   });
 
   it('lists the dates the birthday section does not show', () => {
-    const bday = { label: 'Birthday', date: '1990-01-01', is_birthday: true };
-    const custom = { label: 'Birthday', date: '1991-02-02', is_birthday: false };
-    expect(contactDatesBesideBirthday({ birthday: '1990-01-01', dates: [bday, custom] })).toEqual([custom]);
-    // No BDAY: the labelled birthday is only in `dates`.
-    expect(contactDatesBesideBirthday({ dates: [bday] })).toEqual([bday]);
+    const bday = { label: 'Birthday', date: '1990-01-01', kind: 'birthday' as const };
+    const custom = { label: 'Birthday', date: '1991-02-02', kind: 'other' as const };
+    expect(contactDatesBesideBirthday({ dates: [bday, custom] })).toEqual([custom]);
     expect(contactDatesBesideBirthday({})).toEqual([]);
   });
 });

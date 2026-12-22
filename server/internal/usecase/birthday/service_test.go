@@ -38,8 +38,8 @@ func TestTitle(t *testing.T) {
 func TestBuildEventsWindowAndFeb29(t *testing.T) {
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	rows := []addressbook.DatedContact{
-		{ContactDate: addressbook.ContactDate{Label: addressbook.LabelBirthday, IsBirthday: true, Month: 2, Day: 29, Year: intp(2000)}, ContactUUID: "c1", FormattedName: "Jane"},
-		{ContactDate: addressbook.ContactDate{Label: "Anniversary", Month: 7, Day: 1}, ContactUUID: "c2", FormattedName: "Never"},
+		{ContactDate: addressbook.ContactDate{Kind: addressbook.KindBirthday, Label: addressbook.LabelBirthday, Month: 2, Day: 29, Year: intp(2000)}, ContactUUID: "c1", FormattedName: "Jane"},
+		{ContactDate: addressbook.ContactDate{Kind: addressbook.KindAnniversary, Label: "Anniversary", Month: 7, Day: 1}, ContactUUID: "c2", FormattedName: "Never"},
 	}
 	objs, err := birthday.BuildEvents(rows, addressbook.ReminderSameDay0900, now)
 	require.NoError(t, err)
@@ -85,7 +85,7 @@ func TestBuildEventsWindowEndsAreInclusive(t *testing.T) {
 	now := time.Date(2026, 6, 15, 23, 59, 0, 0, time.UTC)
 	years := func(month, day int) []int {
 		objs, err := birthday.BuildEvents([]addressbook.DatedContact{{ContactUUID: "c1", FormattedName: "Jane",
-			ContactDate: addressbook.ContactDate{Label: addressbook.LabelBirthday, IsBirthday: true, Month: month, Day: day}}},
+			ContactDate: addressbook.ContactDate{Kind: addressbook.KindBirthday, Label: addressbook.LabelBirthday, Month: month, Day: day}}},
 			addressbook.ReminderNone, now)
 		require.NoError(t, err)
 		out := []int{}

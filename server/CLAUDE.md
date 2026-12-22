@@ -106,12 +106,14 @@ Access is the event routes' (`adapter/http/calendar_access.go`): the list and cr
 
 **Contact dates.** `domain/addressbook/contact_date.go` parses BDAY ("Birthday", the first that parses),
 ANNIVERSARY and Apple's grouped `itemN.X-ABDATE` + `itemN.X-ABLabel` (`_$!<Anniversary>!$_` → "Anniversary",
-no label → "Other"; a label is cut to 255 characters, the column size) into `contact_dates` (`address_object_id`, `address_book_id`, `label`, `is_birthday`, `month`, `day`,
+no label → "Other"; a label is cut to 255 characters, the column size) into `contact_dates` (`address_object_id`, `address_book_id`, `label`, `kind`, `month`, `day`,
 `year` NULL without one, `yearly`, `reminder`; index `idx_contact_dates_book_md (address_book_id, month, day)`).
-`is_birthday` marks the contact's birthday, at most one row: the BDAY, or in a contact without one the first
-X-ABDATE labelled "birthday" in any case. It alone decides what a birthday is (calendar, alarms, widget, MCP, REST
-`is_birthday`); the label is text. REST/MCP input may leave `is_birthday` out, then the label `Birthday` (any case)
-decides; `true` with another label is a 400.
+`kind` (`addressbook.DateKind`) is `birthday` (the BDAY only, at most one row), `anniversary` (ANNIVERSARY, or an
+X-ABDATE labelled Anniversary in any case) or `other` (every other X-ABDATE, also one labelled "Birthday" or "Wedding
+anniversary"). It alone decides what a date is (calendar, alarms, widget, MCP, REST `kind`); the label is text.
+REST/MCP input may leave `kind` out, then the label `Birthday` or `Anniversary` (any case) decides and any other label is
+`other`. 400: an unknown kind, `birthday` or `anniversary` with another label, `other` with the label Anniversary (it
+would read back as an anniversary). `other` with the label Birthday is an ordinary date; `birthday` is written as BDAY.
 No year: `--MMDD`/`--MM-DD`, `0000`, `1604`, or the year `X-APPLE-OMIT-YEAR` names; 1900 is a year. Date-times
 are reduced to their date; anything else gives no row and never fails a save. `X-CALCARD-YEARLY=FALSE` marks a
 one-off date (REST/MCP `yearly: false`), except on the birthday, which is always yearly: `yearly` and the parameter are
@@ -123,7 +125,7 @@ the one-shot data migration `backfillContactDates` derives them for old rows. RE
 dates: one sent back as it was read keeps its lines byte for byte (label included) and is never refused, whatever a
 DAV client stored (a second date labelled "birthday", a label over 100 characters, more than 50 dates); only changed
 and new entries are validated (`contactuc.ToDomainDates`), after the 404 for an unknown contact. Editing a date labelled
-"birthday" that is not the birthday needs its `is_birthday: false`. A date line that does not parse is not listed and
+"birthday" that is not the birthday needs its `kind: "other"`, else it becomes the birthday (a 400 next to one). A date line that does not parse is not listed and
 goes with the next `dates` write. A REST edit without `dates` keeps
 every date line and, when the birthday did not change, every BDAY byte for byte; a changed or emptied `birthday`
 replaces or removes every BDAY, grouped ones included, with their parameters (`addressbook.SetBirthday`). MCP has the same `dates`: every contact output

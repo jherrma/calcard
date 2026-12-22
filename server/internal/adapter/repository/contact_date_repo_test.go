@@ -224,29 +224,31 @@ func TestListBirthdaysForUser(t *testing.T) {
 	assert.Equal(t, []uint{alice, bob, carol}, active)
 }
 
-// is_birthday decides what a birthday is, not the label (#254): a second date
-// labelled "birthday" is none, and a labelled X-ABDATE is one in a contact
-// without a BDAY, for the calendar's query and for the delete notification.
-func TestBirthdayRowsAreChosenByFlag(t *testing.T) {
+// The kind decides what a birthday is, not the label (#254): a date labelled
+// "birthday" is none, next to a BDAY or without one, for the calendar's query and
+// for the delete notification.
+func TestBirthdayRowsAreChosenByKind(t *testing.T) {
 	f := newContactDateFixture(t)
 	ctx := context.Background()
 	alice := f.user("alice")
 	book := f.book(alice, "alice")
-	f.contact(book.ID, "Twice", "BDAY:1990-01-02\r\nitem1.X-ABDATE:1990-03-03\r\nitem1.X-ABLabel:birthday\r\n")
+	twice := f.contact(book.ID, "Twice", "BDAY:1990-01-02\r\nitem1.X-ABDATE:1990-03-03\r\nitem1.X-ABLabel:birthday\r\n")
 	labelled := f.contact(book.ID, "Labelled", "item1.X-ABDATE:1990-04-04\r\nitem1.X-ABLabel:birthday\r\n")
 
 	got, err := f.dates.ListBirthdaysForUser(ctx, alice, "")
 	require.NoError(t, err)
 	days := []string{}
 	for _, d := range got {
-		assert.True(t, d.IsBirthday)
+		assert.Equal(t, addressbook.KindBirthday, d.Kind)
 		days = append(days, d.FormattedName+" "+d.DateString())
 	}
-	assert.ElementsMatch(t, []string{"Twice 1990-01-02", "Labelled 1990-04-04"}, days)
+	assert.ElementsMatch(t, []string{"Twice 1990-01-02"}, days)
 
 	f.sync.reset()
 	require.NoError(t, f.repo.DeleteObjectByUUID(ctx, labelled.UUID))
-	assert.Equal(t, []string{labelled.UUID}, f.sync.contacts)
+	assert.Empty(t, f.sync.contacts, "no birthday went")
+	require.NoError(t, f.repo.DeleteObjectByUUID(ctx, twice.UUID))
+	assert.Equal(t, []string{twice.UUID}, f.sync.contacts)
 }
 
 // Deleting an account takes its shared contacts out of the readers' birthday

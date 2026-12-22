@@ -111,7 +111,7 @@ func seedFullAddressBook(t *testing.T, db *gorm.DB, owner *user.User, name strin
 		require.NoError(t, db.Create(contact).Error)
 		require.NoError(t, db.Create(&addressbook.ContactPhoto{AddressObjectID: contact.ID, PhotoData: "AA==", PhotoType: "JPEG"}).Error)
 		require.NoError(t, db.Create(&addressbook.ContactDate{AddressObjectID: contact.ID, AddressBookID: book.ID,
-			Label: addressbook.LabelBirthday, IsBirthday: true, Month: 3, Day: 12, Yearly: true}).Error)
+			Kind: addressbook.KindBirthday, Label: addressbook.LabelBirthday, Month: 3, Day: 12, Yearly: true}).Error)
 		if deleted {
 			require.NoError(t, db.Delete(contact).Error)
 		}

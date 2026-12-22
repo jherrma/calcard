@@ -32,7 +32,7 @@ type Contact struct {
 	URLs      []URL     `json:"urls,omitempty"`
 
 	// Dates (#254) is every date of the contact, the birthday included
-	// (is_birthday), in the order the vCard holds them. On a write, a non-nil
+	// (kind "birthday"), in the order the vCard holds them. On a write, a non-nil
 	// Dates replaces every date of the contact; a birthday entry in it wins
 	// over the Birthday field. Nil leaves the dates other than the birthday
 	// untouched.
@@ -82,10 +82,10 @@ type ContactDate struct {
 	Label string `json:"label"`
 	// Date is YYYY-MM-DD, or --MM-DD for a date without a year.
 	Date string `json:"date"`
-	// IsBirthday marks the contact's birthday, at most one of its dates.
-	// Always present in an answer; absent on input, a date labelled
-	// "Birthday" (any case) is the birthday.
-	IsBirthday *bool `json:"is_birthday,omitempty"`
+	// Kind is "birthday" (at most one of the dates), "anniversary" or "other".
+	// Always present in an answer; absent on input, the label "Birthday" or
+	// "Anniversary" (any case) names the kind and any other label is "other".
+	Kind string `json:"kind,omitempty"`
 	// Yearly is whether the date recurs every year. Always present in an
 	// answer; absent on input means yearly. The birthday and a date without a
 	// year are always yearly: false is ignored there.

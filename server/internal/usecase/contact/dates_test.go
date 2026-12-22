@@ -18,15 +18,18 @@ func boolp(b bool) *bool    { return &b }
 
 func TestToDomainDatesValidation(t *testing.T) {
 	bad := map[string][]contact.ContactDate{
-		"label is required":           {{Label: " ", Date: "2000-01-01"}},
-		"date must be":                {{Label: "X", Date: "2023-02-29"}},
-		"date must be ":               {{Label: "X", Date: "2023-01-01T10:00:00Z"}},
-		"reminder must be one of":     {{Label: "X", Date: "2000-01-01", Reminder: strp("weekly")}},
-		"only one birthday":           {{Label: "Birthday", Date: "2000-01-01"}, {Label: "birthday", Date: "2001-01-01"}},
-		"is_birthday needs the label": {{Label: "Geburtstag", Date: "2000-01-01", IsBirthday: boolp(true)}},
-		"must not contain control":    {{Label: "a\tb", Date: "2000-01-01"}},
-		"at most 100 characters":      {{Label: strings.Repeat("x", 101), Date: "2000-01-01"}},
-		"dates[1]: date must be YYY":  {{Label: "A", Date: "--01-01"}, {Label: "B", Date: "foo"}},
+		"label is required":                                {{Label: " ", Date: "2000-01-01"}},
+		"date must be":                                     {{Label: "X", Date: "2023-02-29"}},
+		"date must be ":                                    {{Label: "X", Date: "2023-01-01T10:00:00Z"}},
+		"reminder must be one of":                          {{Label: "X", Date: "2000-01-01", Reminder: strp("weekly")}},
+		"only one birthday":                                {{Label: "Birthday", Date: "2000-01-01"}, {Label: "birthday", Date: "2001-01-01"}},
+		"kind birthday needs the label Birthday":           {{Label: "Geburtstag", Date: "2000-01-01", Kind: "birthday"}},
+		"kind anniversary needs the label Anniversary":     {{Label: "Wedding anniversary", Date: "2000-01-01", Kind: "anniversary"}},
+		"the label Anniversary needs the kind anniversary": {{Label: "anniversary", Date: "2000-01-01", Kind: "other"}},
+		"kind must be one of birthday, anniversary, other": {{Label: "X", Date: "2000-01-01", Kind: "Other"}},
+		"must not contain control":                         {{Label: "a\tb", Date: "2000-01-01"}},
+		"at most 100 characters":                           {{Label: strings.Repeat("x", 101), Date: "2000-01-01"}},
+		"dates[1]: date must be YYY":                       {{Label: "A", Date: "--01-01"}, {Label: "B", Date: "foo"}},
 	}
 	for want, in := range bad {
 		_, err := ToDomainDates(in, nil)
@@ -42,8 +45,8 @@ func TestToDomainDatesValidation(t *testing.T) {
 	}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "Birthday", rows[0].Label)
-	assert.True(t, rows[0].IsBirthday)
-	assert.False(t, rows[1].IsBirthday)
+	assert.Equal(t, []addressbook.DateKind{"birthday", "anniversary", "other"},
+		[]addressbook.DateKind{rows[0].Kind, rows[1].Kind, rows[2].Kind}, "without a kind the label decides")
 	assert.Equal(t, "Anniversary", rows[1].Label)
 	assert.True(t, rows[1].Yearly, "a date without a year is always yearly")
 	assert.False(t, rows[2].Yearly)
@@ -65,7 +68,7 @@ func TestContactDatesRESTRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, out.Dates, 3)
 	assert.Equal(t, "1994-03-12", out.Birthday)
-	assert.Equal(t, contact.ContactDate{Label: "Birthday", Date: "1994-03-12", IsBirthday: boolp(true), Yearly: boolp(true)}, out.Dates[0])
+	assert.Equal(t, contact.ContactDate{Label: "Birthday", Date: "1994-03-12", Kind: "birthday", Yearly: boolp(true)}, out.Dates[0])
 	byLabel := map[string]contact.ContactDate{}
 	for _, d := range out.Dates {
 		byLabel[d.Label] = d
@@ -152,24 +155,19 @@ func TestBirthdayIgnoresYearly(t *testing.T) {
 	require.Len(t, read.Dates, 1)
 	assert.True(t, *read.Dates[0].Yearly)
 
-	for label, lines := range map[string]string{
-		"Birthday": "BDAY;X-APPLE-OMIT-YEAR=1604:1994-03-12\r\n",
-		"birthday": "item1.X-ABDATE:1994-03-12\r\nitem1.X-ABLABEL:birthday\r\n",
-	} {
-		stored := "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:u\r\nFN:A\r\n" + lines + "END:VCARD\r\n"
-		patched, err := PatchVCard(stored, &contact.Contact{UID: "u", FormattedName: "A", Dates: []contact.ContactDate{
-			{Label: label, Date: "1994-03-12", Yearly: boolp(false)},
-		}})
-		require.NoError(t, err)
-		assert.Equal(t, dateLines(stored), dateLines(patched))
-	}
+	stored := vcardWith("BDAY;X-APPLE-OMIT-YEAR=1604:1994-03-12\r\n")
+	patched, err := PatchVCard(stored, &contact.Contact{UID: "u", FormattedName: "A", Dates: []contact.ContactDate{
+		{Label: "Birthday", Date: "1994-03-12", Yearly: boolp(false)},
+	}})
+	require.NoError(t, err)
+	assert.Equal(t, dateLines(stored), dateLines(patched))
 }
 
-// withoutFlag drops is_birthday, as a client that does not know it sends.
-func withoutFlag(dates []contact.ContactDate) []contact.ContactDate {
+// withoutKind drops the kind, as a client that does not know it sends.
+func withoutKind(dates []contact.ContactDate) []contact.ContactDate {
 	out := append([]contact.ContactDate{}, dates...)
 	for i := range out {
-		out[i].IsBirthday = nil
+		out[i].Kind = ""
 	}
 	return out
 }
@@ -191,7 +189,7 @@ func dateLines(vcardData string) []string {
 }
 
 // Whatever dates a DAV client stored, the list the API returned can be sent
-// back without a refusal, with or without is_birthday, and changes no date line
+// back without a refusal, with or without the kinds, and changes no date line
 // (#254).
 func TestStoredDatesCanAlwaysBeSentBack(t *testing.T) {
 	many := ""
@@ -203,7 +201,10 @@ func TestStoredDatesCanAlwaysBeSentBack(t *testing.T) {
 		"BDAY and a date labelled birthday": "BDAY:1990-01-01\r\n" + custom,
 		"BDAY and a date labelled Birthday": "BDAY:1990-01-01\r\n" + strings.Replace(custom, "birthday", "Birthday", 1),
 		"two birthdays on the same day":     "BDAY:1991-02-02\r\n" + strings.Replace(custom, "birthday", "Birthday", 1),
+		"one labelled birthday, no BDAY":    custom,
 		"only labelled birthdays":           custom + "item2.X-ABDATE:1992-02-02\r\nitem2.X-ABLABEL:BIRTHDAY\r\n",
+		"a one-off date labelled birthday":  strings.Replace(custom, "X-ABDATE", "X-ABDATE;X-CALCARD-YEARLY=FALSE", 1),
+		"a custom anniversary label":        "item1.X-ABDATE:2010-01-01\r\nitem1.X-ABLABEL:Wedding anniversary\r\n",
 		"built-in labels in other forms": "ANNIVERSARY:2010-01-01\r\nitem1.X-ABDATE:2011-01-01\r\nitem1.X-ABLABEL:anniversary\r\n" +
 			"item2.X-ABDATE:2012-01-01\r\nitem3.X-ABDATE:2013-01-01\r\nitem3.X-ABLABEL:other\r\n",
 		"a long label":                    "item1.X-ABDATE:2010-01-01\r\nitem1.X-ABLABEL:" + strings.Repeat("x", 300) + "\r\n",
@@ -220,7 +221,7 @@ func TestStoredDatesCanAlwaysBeSentBack(t *testing.T) {
 			read, err := ToContact(stored)
 			require.NoError(t, err)
 			require.NotEmpty(t, read.Dates)
-			for _, dates := range [][]contact.ContactDate{read.Dates, withoutFlag(read.Dates)} {
+			for _, dates := range [][]contact.ContactDate{read.Dates, withoutKind(read.Dates)} {
 				_, err := ToDomainDates(dates, addressbook.ParseContactDatesFromVCard(stored))
 				require.NoError(t, err)
 				again := *read
@@ -257,19 +258,44 @@ func TestStoredDatesCanBeEdited(t *testing.T) {
 		require.NoError(t, err)
 		out := []string{}
 		for _, d := range reread.Dates {
-			out = append(out, fmt.Sprintf("%s %s %t", d.Label, d.Date, *d.IsBirthday))
+			out = append(out, d.Label+" "+d.Date+" "+d.Kind)
 		}
 		return out, nil
 	}
 
-	got, err := edit(func(d []contact.ContactDate) { d[0].Date = "1980-01-01"; d[0].IsBirthday, d[1].IsBirthday = nil, nil })
+	got, err := edit(func(d []contact.ContactDate) { d[0].Date = "1980-01-01"; d[0].Kind, d[1].Kind = "", "" })
 	require.NoError(t, err, "the edited entry is the birthday, the unchanged one is not")
-	assert.Equal(t, []string{"Birthday 1980-01-01 true", "birthday 1991-02-02 false", long + " 1992-02-02 false"}, got)
+	assert.Equal(t, []string{"Birthday 1980-01-01 birthday", "birthday 1991-02-02 other", long + " 1992-02-02 other"}, got)
 
 	got, err = edit(func(d []contact.ContactDate) { d[1].Date, d[2].Date = "1981-01-01", "1982-01-01" })
 	require.NoError(t, err)
-	assert.Equal(t, []string{"Birthday 1990-01-01 true", "birthday 1981-01-01 false", long + " 1982-01-01 false"}, got)
+	assert.Equal(t, []string{"Birthday 1990-01-01 birthday", "birthday 1981-01-01 other", long + " 1982-01-01 other"}, got)
 
-	_, err = edit(func(d []contact.ContactDate) { d[1].Date, d[1].IsBirthday = "1981-01-01", nil })
-	require.ErrorIs(t, err, ErrInvalidInput, "a changed date labelled birthday next to the birthday needs is_birthday: false")
+	_, err = edit(func(d []contact.ContactDate) { d[1].Date, d[1].Kind = "1981-01-01", "" })
+	require.ErrorIs(t, err, ErrInvalidInput, "a changed date labelled birthday next to the birthday needs its kind")
+}
+
+// What a write of one date labelled Birthday does to a contact whose phone
+// stored "Birthday" as a labelled date, without a BDAY (#254): the unchanged
+// entry stays what it is, the kind birthday makes it the BDAY, and other keeps
+// an edited one an ordinary date.
+func TestKindOfADateLabelledBirthday(t *testing.T) {
+	const labelled = "item1.X-ABDATE:1991-02-02\r\nitem1.X-ABLABEL:Birthday\r\n"
+	for name, c := range map[string]struct {
+		date, kind, want string
+	}{
+		"unchanged, no kind":  {"1991-02-02", "", labelled},
+		"unchanged, other":    {"1991-02-02", "other", labelled},
+		"unchanged, birthday": {"1991-02-02", "birthday", "BDAY:1991-02-02\r\n"},
+		"other day, no kind":  {"1991-03-03", "", "BDAY:1991-03-03\r\n"},
+		"other day, other":    {"1991-03-03", "other", strings.Replace(labelled, "02-02", "03-03", 1)},
+		"other day, birthday": {"1991-03-03", "birthday", "BDAY:1991-03-03\r\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			patched, err := PatchVCard(vcardWith(labelled), &contact.Contact{UID: "u", FormattedName: "A",
+				Dates: []contact.ContactDate{{Label: "Birthday", Date: c.date, Kind: c.kind}}})
+			require.NoError(t, err)
+			assert.Equal(t, dateLines(vcardWith(c.want)), dateLines(patched))
+		})
+	}
 }

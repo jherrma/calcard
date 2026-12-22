@@ -11,7 +11,7 @@ import type { UpcomingContactDate } from '~/types/contacts';
 function date(over: Partial<UpcomingContactDate>): UpcomingContactDate {
   return {
     contact_id: 'c1', name: 'John Doe', address_book_id: 'ab', address_book_name: 'Friends',
-    label: 'Birthday', is_birthday: true, date: '1994-03-12', next_occurrence: '2026-03-12',
+    label: 'Birthday', kind: 'birthday', date: '1994-03-12', next_occurrence: '2026-03-12',
     years: 32, days_until: 0, ...over,
   };
 }
@@ -23,7 +23,7 @@ describe('UpcomingDatesCard (#254)', () => {
         days: 30,
         dates: [
           date({}),
-          date({ contact_id: 'c2', name: 'Jane Roe', label: 'Wedding anniversary', is_birthday: false, years: 10, days_until: 1, next_occurrence: '2026-03-13' }),
+          date({ contact_id: 'c2', name: 'Jane Roe', label: 'Wedding anniversary', kind: 'other', years: 10, days_until: 1, next_occurrence: '2026-03-13' }),
           date({ contact_id: 'c3', name: 'No Year', date: '--03-20', years: null, days_until: 8, next_occurrence: '2026-03-20' }),
         ],
       },
@@ -42,7 +42,7 @@ describe('UpcomingDatesCard (#254)', () => {
 
   // Two dates with the same label and day on one contact are supported.
   it('leaves no row behind when a list with twin dates is replaced', async () => {
-    const twin = { contact_id: 'c2', name: 'Twin', label: 'Party', is_birthday: false };
+    const twin = { contact_id: 'c2', name: 'Twin', label: 'Party', kind: 'other' as const };
     const other = date({ contact_id: 'c3', name: 'Other' });
     const wrapper = mount(UpcomingDatesCard, { props: { days: 30, dates: [date(twin), date(twin), other] } });
     const names = () => wrapper.findAll('li').map(li => li.get('span span').text());

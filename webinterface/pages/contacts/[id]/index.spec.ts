@@ -8,7 +8,7 @@ import { mountForm } from '~/test/support/forms';
 import type { ContactDate } from '~/types/contacts';
 
 // SCOPE (#254): the contact page lists every date besides the birthday, told
-// apart by `is_birthday` and not by the label, which is shown as written.
+// apart by `kind` and not by the label, which is shown as written.
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
 mockNuxtImport('useApi', () => () => apiMock);
@@ -33,16 +33,16 @@ async function showContact(birthday: string | undefined, dates: ContactDate[]) {
 describe('contact page dates (#254)', () => {
   it('lists the birthday once and the other dates with their labels', async () => {
     const section = await showContact('1994-03-12', [
-      { label: 'Birthday', date: '1994-03-12', is_birthday: true },
-      { label: 'birthday', date: '1995-04-13', is_birthday: false },
-      { label: 'Wedding anniversary', date: '--06-01', is_birthday: false },
+      { label: 'Birthday', date: '1994-03-12', kind: 'birthday' },
+      { label: 'birthday', date: '1995-04-13', kind: 'other' },
+      { label: 'Wedding anniversary', date: '--06-01', kind: 'other' },
     ]);
     expect(section('Birthday')).toEqual(['1994-03-12']);
     expect(section('Dates')).toEqual(['birthday: 1995-04-13', 'Wedding anniversary: --06-01']);
   });
 
   it('shows no Dates section when the birthday is the only date', async () => {
-    const section = await showContact('1994-03-12', [{ label: 'Birthday', date: '1994-03-12', is_birthday: true }]);
+    const section = await showContact('1994-03-12', [{ label: 'Birthday', date: '1994-03-12', kind: 'birthday' }]);
     expect(section('Birthday')).toEqual(['1994-03-12']);
     expect(section('Dates')).toBeNull();
   });

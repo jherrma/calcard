@@ -275,7 +275,7 @@ async function flush() {
 describe('dashboard upcoming dates (#254)', () => {
   const john: UpcomingContactDate = {
     contact_id: 'c-1', name: 'John Doe', address_book_id: 'ab-uuid', address_book_name: 'Friends', label: 'Birthday',
-    is_birthday: true, date: '1994-03-12', next_occurrence: '2026-03-12', years: 32, days_until: 0,
+    kind: 'birthday', date: '1994-03-12', next_occurrence: '2026-03-12', years: 32, days_until: 0,
   };
 
   async function mountWithDates(books: AddressBook[]) {

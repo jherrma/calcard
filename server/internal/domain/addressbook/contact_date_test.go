@@ -85,7 +85,7 @@ func TestParseContactDates(t *testing.T) {
 		"END:VCARD\r\n")
 	dates := ParseContactDates(card)
 	require.Len(t, dates, 5)
-	assert.Equal(t, ContactDate{Label: LabelBirthday, IsBirthday: true, Month: 5, Day: 1, Yearly: true}, dates[0])
+	assert.Equal(t, ContactDate{Kind: KindBirthday, Label: LabelBirthday, Month: 5, Day: 1, Yearly: true}, dates[0])
 	assert.Equal(t, LabelAnniversary, dates[1].Label)
 	assert.Equal(t, 2010, *dates[1].Year)
 	assert.Equal(t, LabelAnniversary, dates[2].Label)
@@ -110,27 +110,32 @@ func TestParseContactDatesTruncatesLongLabel(t *testing.T) {
 	assert.Equal(t, strings.Repeat("b", MaxLabelRunes), dates[1].Label, "a label of exactly the limit is kept")
 }
 
-// The birthday is a flag set from the property (#254): the BDAY, else the
-// first X-ABDATE labelled "birthday" in any case; never two.
-func TestParseContactDatesIsBirthday(t *testing.T) {
-	parse := func(lines string) []ContactDate {
-		return ParseContactDates(decodeCard(t, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:X\r\n"+lines+"END:VCARD\r\n"))
-	}
-	flags := func(dates []ContactDate) []bool {
-		out := []bool{}
-		for _, d := range dates {
-			out = append(out, d.IsBirthday)
+// The kind comes from the property (#254): only a BDAY is a birthday, an
+// ANNIVERSARY or an X-ABDATE labelled Anniversary an anniversary, any other
+// X-ABDATE is "other", whatever its label says.
+func TestParseContactDatesKind(t *testing.T) {
+	labelled := func(label string) string { return "item1.X-ABDATE:1991-02-02\r\nitem1.X-ABLabel:" + label + "\r\n" }
+	for lines, want := range map[string][]string{
+		"BDAY:1990-01-01\r\n":                                {"birthday Birthday"},
+		"BDAY:1990-01-01\r\n" + labelled("birthday"):         {"birthday Birthday", "other birthday"},
+		"BDAY:foo\r\n" + labelled("Birthday"):                {"other Birthday"},
+		"BDAY:foo\r\nBDAY:1990-01-01\r\nBDAY:1991-01-01\r\n": {"birthday Birthday"},
+		labelled("Birthday"):                                 {"other Birthday"},
+		labelled("_$!<Birthday>!$_"):                         {"other Birthday"},
+		"ANNIVERSARY:1990-01-01\r\n":                         {"anniversary Anniversary"},
+		labelled("_$!<Anniversary>!$_"):                      {"anniversary Anniversary"},
+		labelled("Anniversary"):                              {"anniversary Anniversary"},
+		labelled("anniversary"):                              {"anniversary anniversary"},
+		labelled("Wedding anniversary"):                      {"other Wedding anniversary"},
+		labelled("_$!<Other>!$_"):                            {"other Other"},
+		"X-ABDATE:1991-02-02\r\n":                            {"other Other"},
+	} {
+		got := []string{}
+		for _, d := range ParseContactDates(decodeCard(t, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:X\r\n"+lines+"END:VCARD\r\n")) {
+			got = append(got, string(d.Kind)+" "+d.Label)
 		}
-		return out
+		assert.Equal(t, want, got, lines)
 	}
-	const custom = "item1.X-ABDATE:1991-02-02\r\nitem1.X-ABLabel:birthday\r\n" +
-		"item2.X-ABDATE:1992-02-02\r\nitem2.X-ABLabel:BIRTHDAY\r\n"
-
-	assert.Equal(t, []bool{true, false, false}, flags(parse("BDAY:1990-01-01\r\n"+custom)), "a BDAY is the birthday")
-	assert.Equal(t, []bool{true, false}, flags(parse(custom)), "without a BDAY the first labelled one is")
-	assert.Equal(t, []bool{true, false}, flags(parse("BDAY:foo\r\n"+custom)), "a BDAY that is no date does not count")
-	assert.Equal(t, []bool{true}, flags(parse("item1.X-ABDATE:1991-02-02\r\nitem1.X-ABLabel:_$!<Birthday>!$_\r\n")))
-	assert.Equal(t, []bool{false, false}, flags(parse("ANNIVERSARY:1990-01-01\r\nitem1.X-ABDATE:1991-02-02\r\nitem1.X-ABLabel:Birthday party\r\n")))
 }
 
 // A label is shown and written back as the user wrote it, "Birthday" on a date
@@ -141,7 +146,7 @@ func TestCustomBirthdayLabelIsKept(t *testing.T) {
 	dates := ParseContactDates(card)
 	require.Len(t, dates, 2)
 	assert.Equal(t, "Birthday", dates[1].Label)
-	assert.False(t, dates[1].IsBirthday)
+	assert.Equal(t, KindOther, dates[1].Kind)
 
 	WriteContactDates(card, dates)
 	assert.Equal(t, "1990-01-01", card.Value(vcard.FieldBirthday))
@@ -150,16 +155,16 @@ func TestCustomBirthdayLabelIsKept(t *testing.T) {
 	assert.Equal(t, dates, ParseContactDates(card))
 }
 
-// A birthday recurs every year, also when the vCard marks it a one-off (#254).
+// A birthday recurs every year, also when the vCard marks it a one-off; a date
+// labelled "birthday" is no birthday and may be one (#254).
 func TestBirthdayIsAlwaysYearly(t *testing.T) {
-	for _, lines := range []string{
-		"BDAY;X-CALCARD-YEARLY=FALSE:1990-01-01\r\n",
-		"item1.X-ABDATE;X-CALCARD-YEARLY=FALSE:1990-01-01\r\nitem1.X-ABLabel:birthday\r\n",
+	for lines, want := range map[string]bool{
+		"BDAY;X-CALCARD-YEARLY=FALSE:1990-01-01\r\n":                                       true,
+		"item1.X-ABDATE;X-CALCARD-YEARLY=FALSE:1990-01-01\r\nitem1.X-ABLabel:birthday\r\n": false,
 	} {
 		dates := ParseContactDates(decodeCard(t, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:X\r\n"+lines+"END:VCARD\r\n"))
 		require.Len(t, dates, 1)
-		assert.True(t, dates[0].IsBirthday)
-		assert.True(t, dates[0].Yearly, lines)
+		assert.Equal(t, want, dates[0].Yearly, lines)
 	}
 }
 
@@ -174,10 +179,10 @@ func TestParseContactDatesInvalidBirthday(t *testing.T) {
 
 func TestWriteContactDatesRoundTrip(t *testing.T) {
 	dates := []ContactDate{
-		{Label: LabelBirthday, IsBirthday: true, Month: 3, Day: 12, Year: intp(1994), Yearly: true, Reminder: string(ReminderNone)},
-		{Label: LabelAnniversary, Month: 6, Day: 1, Yearly: true},
-		{Label: "Wedding anniversary", Month: 9, Day: 9, Year: intp(2027), Yearly: false},
-		{Label: LabelOther, Month: 2, Day: 29, Yearly: true},
+		{Kind: KindBirthday, Label: LabelBirthday, Month: 3, Day: 12, Year: intp(1994), Yearly: true, Reminder: string(ReminderNone)},
+		{Kind: KindAnniversary, Label: LabelAnniversary, Month: 6, Day: 1, Yearly: true},
+		{Kind: KindOther, Label: "Wedding anniversary", Month: 9, Day: 9, Year: intp(2027), Yearly: false},
+		{Kind: KindOther, Label: LabelOther, Month: 2, Day: 29, Yearly: true},
 	}
 	for _, version := range []string{"3.0", "4.0"} {
 		card := decodeCard(t, "BEGIN:VCARD\r\nVERSION:"+version+"\r\nFN:X\r\n"+
@@ -225,20 +230,20 @@ func TestReminderOptionTrigger(t *testing.T) {
 // SameDates guards the rewrite of the stored rows, so it must see every field
 // that the parser derives.
 func TestSameDates(t *testing.T) {
-	base := ContactDate{Label: "Birthday", IsBirthday: true, Month: 3, Day: 12, Year: intp(1994), Yearly: true}
+	base := ContactDate{Kind: KindBirthday, Label: "Birthday", Month: 3, Day: 12, Year: intp(1994), Yearly: true}
 	same := base
 	same.ID, same.AddressObjectID, same.Year = 7, 8, intp(1994)
 	assert.True(t, SameDates([]ContactDate{base}, []ContactDate{same}), "ids do not count")
 	assert.False(t, SameDates([]ContactDate{base}, nil))
 	for name, change := range map[string]func(*ContactDate){
-		"label":       func(d *ContactDate) { d.Label = "birthday" },
-		"is_birthday": func(d *ContactDate) { d.IsBirthday = false },
-		"month":       func(d *ContactDate) { d.Month = 4 },
-		"day":         func(d *ContactDate) { d.Day = 13 },
-		"year":        func(d *ContactDate) { d.Year = intp(1995) },
-		"no year":     func(d *ContactDate) { d.Year = nil },
-		"yearly":      func(d *ContactDate) { d.Yearly = false },
-		"reminder":    func(d *ContactDate) { d.Reminder = string(ReminderNone) },
+		"label":    func(d *ContactDate) { d.Label = "birthday" },
+		"kind":     func(d *ContactDate) { d.Kind = KindOther },
+		"month":    func(d *ContactDate) { d.Month = 4 },
+		"day":      func(d *ContactDate) { d.Day = 13 },
+		"year":     func(d *ContactDate) { d.Year = intp(1995) },
+		"no year":  func(d *ContactDate) { d.Year = nil },
+		"yearly":   func(d *ContactDate) { d.Yearly = false },
+		"reminder": func(d *ContactDate) { d.Reminder = string(ReminderNone) },
 	} {
 		other := base
 		change(&other)

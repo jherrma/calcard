@@ -198,7 +198,7 @@ func TestListUpcomingBirthdays_IncludeOtherDates(t *testing.T) {
 		AddressBookID   string `json:"address_book_id"`
 		AddressBookName string `json:"address_book_name"`
 		Label           string `json:"label"`
-		IsBirthday      bool   `json:"is_birthday"`
+		Kind            string `json:"kind"`
 		Date            string `json:"date"`
 		NextOccurrence  string `json:"next_occurrence"`
 		Years           *int   `json:"years"`
@@ -221,12 +221,13 @@ func TestListUpcomingBirthdays_IncludeOtherDates(t *testing.T) {
 	require.Equal(t, 3, out.Count)
 	six := 26
 	assert.Equal(t, dateItem{ContactID: ann, Name: "Ann", AddressBookID: own.UUID, AddressBookName: "Mine",
-		Label: "Anniversary", Date: "2000-03-07", NextOccurrence: "2026-03-07", Years: &six, DaysUntil: 3}, out.Dates[0])
+		Label: "Anniversary", Kind: "anniversary", Date: "2000-03-07", NextOccurrence: "2026-03-07", Years: &six, DaysUntil: 3}, out.Dates[0])
 	assert.Equal(t, "Name day", out.Dates[1].Label)
+	assert.Equal(t, "other", out.Dates[1].Kind)
 	assert.Equal(t, shared.UUID, out.Dates[1].AddressBookID)
 	assert.Nil(t, out.Dates[1].Years, "no year: no years")
 	assert.Equal(t, "Birthday", out.Dates[2].Label)
-	assert.True(t, out.Dates[2].IsBirthday)
+	assert.Equal(t, "birthday", out.Dates[2].Kind)
 	assert.Equal(t, 36, *out.Dates[2].Years)
 
 	// The other parameters still apply.

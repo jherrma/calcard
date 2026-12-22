@@ -3,6 +3,7 @@ package contact
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -38,8 +39,8 @@ func FromDomainDates(rows []addressbook.ContactDate) []contact.ContactDate {
 	}
 	out := make([]contact.ContactDate, 0, len(rows))
 	for _, r := range rows {
-		yearly, isBirthday := r.Yearly, r.IsBirthday
-		d := contact.ContactDate{Label: r.Label, Date: r.DateString(), IsBirthday: &isBirthday, Yearly: &yearly}
+		yearly := r.Yearly
+		d := contact.ContactDate{Label: r.Label, Date: r.DateString(), Kind: string(r.Kind), Yearly: &yearly}
 		if r.Reminder != "" {
 			rem := r.Reminder
 			d.Reminder = &rem
@@ -49,17 +50,30 @@ func FromDomainDates(rows []addressbook.ContactDate) []contact.ContactDate {
 	return out
 }
 
-// isBirthdayEntry reports whether d is meant as the birthday: what its
-// is_birthday says, else its label.
-func isBirthdayEntry(d contact.ContactDate) bool {
-	if d.IsBirthday != nil {
-		return *d.IsBirthday
+// entryKind is the kind of a new or changed entry with the (trimmed) label: the
+// one it names, else the one its label means. The vCard must read back as the
+// same kind, so a birthday needs the label Birthday, and the label Anniversary
+// belongs to anniversaries alone; Birthday may label an "other" date.
+func entryKind(d contact.ContactDate, label string) (addressbook.DateKind, error) {
+	byLabel := addressbook.KindForLabel(label)
+	switch kind := addressbook.DateKind(d.Kind); {
+	case d.Kind == "":
+		return byLabel, nil
+	case !slices.Contains(addressbook.DateKinds(), d.Kind):
+		return "", fmt.Errorf("kind must be one of %s", strings.Join(addressbook.DateKinds(), ", "))
+	case kind == addressbook.KindBirthday && byLabel != kind:
+		return "", errors.New("kind birthday needs the label Birthday")
+	case kind == addressbook.KindAnniversary && byLabel != kind:
+		return "", errors.New("kind anniversary needs the label Anniversary")
+	case kind == addressbook.KindOther && byLabel == addressbook.KindAnniversary:
+		return "", errors.New("the label Anniversary needs the kind anniversary")
+	default:
+		return kind, nil
 	}
-	return addressbook.IsBirthdayLabel(d.Label)
 }
 
 // takeStored returns the first unused stored date that d repeats — the label,
-// date, yearly and reminder the API showed for it, and is_birthday when d sends
+// date, yearly and reminder the API showed for it, and the kind when d sends
 // one — and marks it used.
 func takeStored(d contact.ContactDate, stored []addressbook.ContactDate, used []bool) (addressbook.ContactDate, bool) {
 	m, day, year, ok := addressbook.ParseDateValue(d.Date, "")
@@ -72,11 +86,11 @@ func takeStored(d contact.ContactDate, stored []addressbook.ContactDate, used []
 		want.Reminder = strings.TrimSpace(*d.Reminder)
 	}
 	for i, s := range stored {
-		if d.IsBirthday != nil && *d.IsBirthday != s.IsBirthday {
+		if d.Kind != "" && d.Kind != string(s.Kind) {
 			continue
 		}
 		same := want
-		if same.IsBirthday = s.IsBirthday; s.IsBirthday {
+		if same.Kind = s.Kind; s.IsBirthday() {
 			same.Yearly = true // yearly is ignored on a birthday
 		}
 		if !used[i] && s.SameDate(same) {
@@ -91,7 +105,7 @@ func takeStored(d contact.ContactDate, stored []addressbook.ContactDate, used []
 // 100 characters without control characters ("birthday" and "anniversary" in
 // any case are the built-in labels), a date YYYY-MM-DD, YYYYMMDD, --MM-DD or
 // --MMDD that exists (Feb 29 only in a leap year or without a year),
-// is_birthday true only with the label Birthday (absent, the label decides), a
+// a kind that fits the label (entryKind; absent, the label decides), a
 // reminder from the reminder options or null (yearly is ignored on the birthday,
 // which always recurs), at most one birthday and at
 // most MaxContactDates dates. Errors are ErrInvalidInput.
@@ -112,7 +126,7 @@ func ToDomainDates(in []contact.ContactDate, stored []addressbook.ContactDate) (
 	repeated := make([]bool, len(in))
 	birthdays := 0
 	for i, d := range in {
-		if out[i], repeated[i] = takeStored(d, stored, used); out[i].IsBirthday {
+		if out[i], repeated[i] = takeStored(d, stored, used); out[i].IsBirthday() {
 			birthdays++
 		}
 	}
@@ -134,14 +148,15 @@ func ToDomainDates(in []contact.ContactDate, stored []addressbook.ContactDate) (
 		case strings.IndexFunc(label, unicode.IsControl) >= 0:
 			return nil, invalidf("dates[%d]: label must not contain control characters", i)
 		}
-		isBirthday := isBirthdayEntry(d)
+		kind, err := entryKind(d, label)
+		if err != nil {
+			return nil, invalidf("dates[%d]: %s", i, err)
+		}
 		switch {
-		case isBirthday && !addressbook.IsBirthdayLabel(label):
-			return nil, invalidf("dates[%d]: is_birthday needs the label Birthday", i)
-		case isBirthday:
+		case kind == addressbook.KindBirthday:
 			label = addressbook.LabelBirthday
 			birthdays++
-		case strings.EqualFold(label, addressbook.LabelAnniversary):
+		case kind == addressbook.KindAnniversary:
 			label = addressbook.LabelAnniversary
 		case strings.EqualFold(label, addressbook.LabelOther):
 			label = addressbook.LabelOther
@@ -153,8 +168,8 @@ func ToDomainDates(in []contact.ContactDate, stored []addressbook.ContactDate) (
 		if !ok || strings.ContainsAny(d.Date, "Tt") {
 			return nil, invalidf("dates[%d]: date must be YYYY-MM-DD or --MM-DD", i)
 		}
-		row := addressbook.ContactDate{Label: label, IsBirthday: isBirthday, Month: m, Day: day, Year: year, Yearly: true}
-		if d.Yearly != nil && !*d.Yearly && year != nil && !isBirthday { // a birthday is always yearly
+		row := addressbook.ContactDate{Kind: kind, Label: label, Month: m, Day: day, Year: year, Yearly: true}
+		if d.Yearly != nil && !*d.Yearly && year != nil && kind != addressbook.KindBirthday { // a birthday is always yearly
 			row.Yearly = false
 		}
 		if d.Reminder != nil {

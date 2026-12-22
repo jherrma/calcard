@@ -15,9 +15,9 @@ export function contactDateRelative(daysUntil: number): string {
  * The second line of an entry: the label and, only when the year is known,
  * the age ("turns 32") for a birthday or the number of years otherwise.
  */
-export function contactDateDetail(d: Pick<UpcomingContactDate, 'label' | 'is_birthday' | 'years'>): string {
+export function contactDateDetail(d: Pick<UpcomingContactDate, 'label' | 'kind' | 'years'>): string {
   if (d.years === null || d.years === undefined) return d.label;
-  if (d.is_birthday) return `${d.label} · turns ${d.years}`;
+  if (d.kind === 'birthday') return `${d.label} · turns ${d.years}`;
   return `${d.label} · ${d.years} ${d.years === 1 ? 'year' : 'years'}`;
 }
 
@@ -30,10 +30,9 @@ export function contactDateShort(isoDate: string, locale?: string): string {
 
 /**
  * The dates the contact page lists beside its birthday section: all but the
- * birthday. A birthday the server found in a labelled date of a contact without
- * a BDAY is not in `contact.birthday`, so that section does not show it and it
- * stays in the list. `is_birthday` decides, never the label.
+ * birthday. `kind` decides, never the label: a date labelled "Birthday" that is
+ * not the vCard's BDAY is an ordinary date.
  */
-export function contactDatesBesideBirthday(contact: Pick<Contact, 'birthday' | 'dates'>): ContactDate[] {
-  return (contact.dates ?? []).filter(d => !(d.is_birthday && contact.birthday));
+export function contactDatesBesideBirthday(contact: Pick<Contact, 'dates'>): ContactDate[] {
+  return (contact.dates ?? []).filter(d => d.kind !== 'birthday');
 }

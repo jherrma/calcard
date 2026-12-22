@@ -20,7 +20,7 @@ from harness.xml import lp
 
 DESCRIPTION = "birthday calendar (REST, CalDAV, feed), shared books, /contact-dates/upcoming, MCP list_upcoming_birthdays"
 
-ITEM_KEYS = {"contact_id", "name", "address_book_id", "address_book_name", "label", "is_birthday", "date",
+ITEM_KEYS = {"contact_id", "name", "address_book_id", "address_book_name", "label", "kind", "date",
              "next_occurrence", "years", "days_until"}
 
 
@@ -221,12 +221,12 @@ def test_upcoming(t, e2e, bd):
         t.eq(j.get("until"), str(date.fromisoformat(j["today"]) + timedelta(days=9)), "until = today + days")
         t.true(all(set(d) == ITEM_KEYS for d in j["dates"]), "every item carries every key", r)
         # Leo's Feb 29 may fall into the nine days; the others always do.
-        got = [(d["name"], d["label"], d["is_birthday"], d["next_occurrence"], d["years"], d["address_book_id"])
+        got = [(d["name"], d["label"], d["kind"], d["next_occurrence"], d["years"], d["address_book_id"])
                for d in j["dates"] if d["name"] != "Leo Leap"]
         t.eq(got, [
-            ("Ada Example", "Birthday", True, str(bd.soon), bd.soon.year - 1990, bd.book),
-            ("Ada Example", "Wedding anniversary", False, str(bd.later), bd.later.year - 2015, bd.book),
-            ("Noel Yearless", "Birthday", True, str(bd.later), None, bd.book),
+            ("Ada Example", "Birthday", "birthday", str(bd.soon), bd.soon.year - 1990, bd.book),
+            ("Ada Example", "Wedding anniversary", "other", str(bd.later), bd.later.year - 2015, bd.book),
+            ("Noel Yearless", "Birthday", "birthday", str(bd.later), None, bd.book),
         ], f"the dates of {u.key}")
         t.eq([d["days_until"] for d in j["dates"]], sorted(d["days_until"] for d in j["dates"]), "sorted by days until")
     r = bd.owner.api("GET", "/contact-dates/upcoming?days=366&limit=1")

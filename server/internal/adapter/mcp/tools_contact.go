@@ -156,7 +156,7 @@ func (s *Server) registerContactTools() {
         "properties": {
           "label": {"type": "string", "description": "Birthday, Anniversary, Other or your own text (1 to 100 characters); at most one Birthday"},
           "date": {"type": "string", "description": "YYYY-MM-DD, or --MM-DD when the year is unknown"},
-          "is_birthday": {"type": "boolean", "description": "Whether this is the contact's birthday; absent, the label Birthday decides. Send back what the contact tools returned"},
+          "kind": {"type": "string", "enum": ["birthday", "anniversary", "other"], "description": "What the date is; absent, the label Birthday or Anniversary decides, any other label is other. birthday and anniversary need the label of that name; a date labelled Birthday that is not the birthday is other. Send back what the contact tools returned"},
           "yearly": {"type": "boolean", "description": "Whether the date recurs every year; default true, always true for the birthday and without a year"},
           "reminder": {"type": ["string", "null"], "enum": ["none", "same_day_0900", "same_day_0600", "day_before_0900", null], "description": "This date's own reminder; null or absent for the user's default"}
         },
@@ -196,7 +196,7 @@ func (s *Server) registerContactTools() {
         "properties": {
           "label": {"type": "string", "description": "Birthday, Anniversary, Other or your own text (1 to 100 characters); at most one Birthday"},
           "date": {"type": "string", "description": "YYYY-MM-DD, or --MM-DD when the year is unknown"},
-          "is_birthday": {"type": "boolean", "description": "Whether this is the contact's birthday; absent, the label Birthday decides. Send back what the contact tools returned"},
+          "kind": {"type": "string", "enum": ["birthday", "anniversary", "other"], "description": "What the date is; absent, the label Birthday or Anniversary decides, any other label is other. birthday and anniversary need the label of that name; a date labelled Birthday that is not the birthday is other. Send back what the contact tools returned"},
           "yearly": {"type": "boolean", "description": "Whether the date recurs every year; default true, always true for the birthday and without a year"},
           "reminder": {"type": ["string", "null"], "enum": ["none", "same_day_0900", "same_day_0600", "day_before_0900", null], "description": "This date's own reminder; null or absent for the user's default"}
         },

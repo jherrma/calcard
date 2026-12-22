@@ -34,7 +34,7 @@
           @click="$emit('select', d)"
         >
           <i
-            :class="[d.is_birthday ? 'pi pi-gift' : 'pi pi-heart', 'text-sm text-primary-500 flex-shrink-0']"
+            :class="[d.kind === 'birthday' ? 'pi pi-gift' : 'pi pi-heart', 'text-sm text-primary-500 flex-shrink-0']"
             aria-hidden="true"
           />
           <span class="flex-1 min-w-0">

@@ -102,13 +102,16 @@ func TestContactDateAlarms(t *testing.T) {
 
 	// A day_before_0900 reminder fires inside the window although its date is
 	// the day after `until` (here in the next month).
-	add("Edge", "item1.X-ABDATE;X-CALCARD-REMINDER=day_before_0900:2012-10-01\r\nitem1.X-ABLabel:Edge day\r\n")
+	add("Edge", "item1.X-ABDATE;X-CALCARD-REMINDER=day_before_0900:2012-10-01\r\nitem1.X-ABLabel:Edge day\r\n"+
+		"item2.X-ABDATE;X-CALCARD-REMINDER=same_day_0900:2012-09-30\r\nitem2.X-ABLabel:Birthday\r\n")
 	edgeUntil := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
 	got, err = src.ContactDateAlarms(ctx, u.ID, edgeUntil.Add(-24*time.Hour), edgeUntil)
 	require.NoError(t, err)
 	edge := labelled(got, "Edge day")
 	assert.Equal(t, time.Date(2026, 9, 30, 7, 0, 0, 0, time.UTC), edge.TriggerAt)
 	assert.Equal(t, "2026-10-01", edge.ContactDate.Date)
+	assert.Equal(t, "2026-09-30", labelled(got, "Birthday").ContactDate.Date,
+		"only a BDAY has its reminder in the birthday calendar, not a date labelled so")
 
 	// Two dates with the same label and date on one contact are two alarms
 	// with distinct keys, and the keys survive a regeneration of the rows.

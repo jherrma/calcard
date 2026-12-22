@@ -33,6 +33,37 @@ const (
 	LabelOther = "Other"
 )
 
+// DateKind says what a contact date is (column contact_dates.kind). The parser
+// derives it from the vCard property (ParseContactDates) and it alone decides
+// what a date means; the label is the text shown.
+type DateKind string
+
+const (
+	// KindBirthday is the contact's BDAY, at most one date per contact.
+	KindBirthday DateKind = "birthday"
+	// KindAnniversary is an ANNIVERSARY, or an X-ABDATE labelled Anniversary.
+	KindAnniversary DateKind = "anniversary"
+	// KindOther is every other X-ABDATE, one labelled "Birthday" included.
+	KindOther DateKind = "other"
+)
+
+// DateKinds lists every DateKind.
+func DateKinds() []string {
+	return []string{string(KindBirthday), string(KindAnniversary), string(KindOther)}
+}
+
+// KindForLabel is the kind an API write means when it names none: the one of
+// the built-in label "Birthday" or "Anniversary" in any case, else KindOther.
+func KindForLabel(label string) DateKind {
+	switch label = strings.TrimSpace(label); {
+	case strings.EqualFold(label, LabelBirthday):
+		return KindBirthday
+	case strings.EqualFold(label, LabelAnniversary):
+		return KindAnniversary
+	}
+	return KindOther
+}
+
 // vCard property and parameter names of the contact dates.
 const (
 	FieldAppleDate  = "X-ABDATE"
@@ -100,13 +131,12 @@ type ContactDate struct {
 	AddressObjectID uint   `gorm:"index;not null"`
 	AddressBookID   uint   `gorm:"not null;index:idx_contact_dates_book_md,priority:1"`
 	Label           string `gorm:"size:255;not null"`
-	// IsBirthday marks the contact's birthday, at most one row per contact.
-	// The parser sets it from the property (see ParseContactDates); the label
-	// is only text and never decides it afterwards.
-	IsBirthday bool `gorm:"not null;default:false"`
-	Month      int  `gorm:"not null;index:idx_contact_dates_book_md,priority:2"`
-	Day        int  `gorm:"not null;index:idx_contact_dates_book_md,priority:3"`
-	Year       *int
+	// Kind is what the date is, one of the DateKinds; at most one row per
+	// contact is the birthday.
+	Kind  DateKind `gorm:"size:16;not null"`
+	Month int      `gorm:"not null;index:idx_contact_dates_book_md,priority:2"`
+	Day   int      `gorm:"not null;index:idx_contact_dates_book_md,priority:3"`
+	Year  *int
 	// Yearly is false only for a date marked X-CALCARD-YEARLY=FALSE that has
 	// a year: a one-off date. A date without a year is always yearly, and so
 	// is the birthday.
@@ -121,10 +151,8 @@ type ContactDate struct {
 // TableName is contact_dates.
 func (ContactDate) TableName() string { return "contact_dates" }
 
-// markBirthday makes the row the birthday. A birthday recurs every year,
-// whatever X-CALCARD-YEARLY says: the birthday calendar has no one-off
-// birthdays, and the widget and MCP must agree with it (#254).
-func (d *ContactDate) markBirthday() { d.IsBirthday, d.Yearly = true, true }
+// IsBirthday reports whether the date is the contact's birthday.
+func (d ContactDate) IsBirthday() bool { return d.Kind == KindBirthday }
 
 // DateString renders the date as the API shows it: YYYY-MM-DD with a year,
 // --MM-DD without one.
@@ -135,9 +163,9 @@ func (d ContactDate) DateString() string {
 	return fmt.Sprintf("%04d-%02d-%02d", *d.Year, d.Month, d.Day)
 }
 
-// SameDate reports whether two rows hold the same label, date and settings.
+// SameDate reports whether two rows hold the same kind, label, date and settings.
 func (d ContactDate) SameDate(o ContactDate) bool {
-	if d.Label != o.Label || d.IsBirthday != o.IsBirthday || d.Month != o.Month || d.Day != o.Day || d.Yearly != o.Yearly || d.Reminder != o.Reminder {
+	if d.Label != o.Label || d.Kind != o.Kind || d.Month != o.Month || d.Day != o.Day || d.Yearly != o.Yearly || d.Reminder != o.Reminder {
 		return false
 	}
 	if (d.Year == nil) != (o.Year == nil) {
@@ -242,8 +270,10 @@ func AgeIn(year *int, occurrenceYear int) *int {
 }
 
 // fieldDate parses one date property with its parameters into a row (without
-// ids). ok is false when the value is not a date (or VALUE=text).
-func fieldDate(f *vcard.Field, label string) (ContactDate, bool) {
+// ids). A birthday recurs every year, whatever X-CALCARD-YEARLY says: the
+// birthday calendar has no one-off birthdays, and the widget and MCP must agree
+// with it (#254). ok is false when the value is not a date (or VALUE=text).
+func fieldDate(f *vcard.Field, kind DateKind, label string) (ContactDate, bool) {
 	if f == nil || strings.EqualFold(f.Params.Get(vcard.ParamValue), "text") {
 		return ContactDate{}, false
 	}
@@ -251,8 +281,8 @@ func fieldDate(f *vcard.Field, label string) (ContactDate, bool) {
 	if !ok {
 		return ContactDate{}, false
 	}
-	row := ContactDate{Label: label, Month: m, Day: d, Year: y, Yearly: true}
-	if y != nil && strings.EqualFold(strings.TrimSpace(f.Params.Get(ParamYearly)), "false") {
+	row := ContactDate{Kind: kind, Label: label, Month: m, Day: d, Year: y, Yearly: true}
+	if kind != KindBirthday && y != nil && strings.EqualFold(strings.TrimSpace(f.Params.Get(ParamYearly)), "false") {
 		row.Yearly = false
 	}
 	if r := strings.ToLower(strings.TrimSpace(f.Params.Get(ParamReminder))); ValidReminderOption(r) {
@@ -294,10 +324,9 @@ func groupLabel(card vcard.Card, group string) string {
 // (the first BDAY that parses), then every ANNIVERSARY, then every X-ABDATE
 // with its group's X-ABLabel. Values that do not parse are skipped.
 //
-// At most one row is the birthday (IsBirthday): the BDAY, or, in a contact
-// without one, the first X-ABDATE labelled "birthday" in any case. Any other
-// date labelled so stays a contact date like the others, with its label as
-// written.
+// Only a BDAY is the birthday (KindBirthday). An ANNIVERSARY and an X-ABDATE
+// labelled "Anniversary" in any case are KindAnniversary; every other X-ABDATE is
+// KindOther, one labelled "Birthday" too, with its label as written.
 func ParseContactDates(card vcard.Card) []ContactDate {
 	var out []ContactDate
 	for _, s := range storedDates(card) {
@@ -315,38 +344,28 @@ type storedDate struct {
 // storedDates is ParseContactDates with the property of each date.
 func storedDates(card vcard.Card) []storedDate {
 	var out []storedDate
-	hasBirthday := false
 	for _, f := range card[vcard.FieldBirthday] {
-		if row, ok := fieldDate(f, LabelBirthday); ok {
-			row.markBirthday()
-			hasBirthday = true
+		if row, ok := fieldDate(f, KindBirthday, LabelBirthday); ok {
 			out = append(out, storedDate{f, row})
 			break
 		}
 	}
 	for _, f := range card[vcard.FieldAnniversary] {
-		if row, ok := fieldDate(f, LabelAnniversary); ok {
+		if row, ok := fieldDate(f, KindAnniversary, LabelAnniversary); ok {
 			out = append(out, storedDate{f, row})
 		}
 	}
 	for _, f := range card[FieldAppleDate] {
 		label := AppleLabelText(groupLabel(card, f.Group))
-		if row, ok := fieldDate(f, truncateLabel(label)); ok {
-			if !hasBirthday && IsBirthdayLabel(label) {
-				row.markBirthday()
-				hasBirthday = true
-			}
+		kind := KindOther
+		if strings.EqualFold(label, LabelAnniversary) {
+			kind = KindAnniversary
+		}
+		if row, ok := fieldDate(f, kind, truncateLabel(label)); ok {
 			out = append(out, storedDate{f, row})
 		}
 	}
 	return out
-}
-
-// IsBirthdayLabel reports whether label names the birthday, "Birthday" in any
-// case. Only the parser and the validation of an API write use it, to set
-// ContactDate.IsBirthday; everything else reads that flag.
-func IsBirthdayLabel(label string) bool {
-	return strings.EqualFold(strings.TrimSpace(label), LabelBirthday)
 }
 
 // MaxLabelRunes is the most characters a stored date label has: the column is
@@ -392,7 +411,7 @@ func SameDates(a, b []ContactDate) bool {
 // BirthdayOf returns the birthday among dates, if any.
 func BirthdayOf(dates []ContactDate) (ContactDate, bool) {
 	for _, d := range dates {
-		if d.IsBirthday {
+		if d.IsBirthday() {
 			return d, true
 		}
 	}

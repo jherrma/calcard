@@ -116,6 +116,7 @@ func TestBirthdayFormsFromCardDAV(t *testing.T) {
 		{"BDAY:2023-02-29", nil},
 		{"BDAY:", nil},
 		{"ANNIVERSARY:2010-06-12", nil},
+		{"item1.X-ABDATE:1990-05-01\r\nitem1.X-ABLABEL:Birthday", nil}, // only BDAY is the birthday
 	}
 	var people []person
 	for i, f := range forms {
@@ -430,11 +431,11 @@ func TestStoredContactDatesOverTheWire(t *testing.T) {
 	id := contactIDByName(t, token, abUUID, "Twice")
 	contactURL := "/addressbooks/" + abUUID + "/contacts/" + id
 	type date struct {
-		Label      string  `json:"label"`
-		Date       string  `json:"date"`
-		IsBirthday bool    `json:"is_birthday"`
-		Yearly     bool    `json:"yearly"`
-		Reminder   *string `json:"reminder"`
+		Label    string  `json:"label"`
+		Date     string  `json:"date"`
+		Kind     string  `json:"kind"`
+		Yearly   bool    `json:"yearly"`
+		Reminder *string `json:"reminder"`
 	}
 	read := func() []date {
 		t.Helper()
@@ -447,10 +448,10 @@ func TestStoredContactDatesOverTheWire(t *testing.T) {
 	none := "none"
 	dates := read()
 	assert.Equal(t, []date{
-		{Label: "Birthday", Date: "1990-05-05", IsBirthday: true, Yearly: true}, // always yearly
-		{Label: "birthday", Date: "1991-06-06", Yearly: true},
-		{Label: "Anniversary", Date: "2010-07-07", Yearly: true, Reminder: &none},
-		{Label: "Name day \u00e4", Date: "--08-08", Yearly: true},
+		{Label: "Birthday", Date: "1990-05-05", Kind: "birthday", Yearly: true}, // always yearly
+		{Label: "birthday", Date: "1991-06-06", Kind: "other", Yearly: true},
+		{Label: "Anniversary", Date: "2010-07-07", Kind: "anniversary", Yearly: true, Reminder: &none},
+		{Label: "Name day \u00e4", Date: "--08-08", Kind: "other", Yearly: true},
 	}, dates)
 	cal := birthdayCalendarOf(t, token)
 	assert.Equal(t, wantEvents(person{"Twice", 5, 5, 1990}), birthdayEvents(t, token, cal.UUID), "one birthday")
@@ -475,7 +476,7 @@ func TestStoredContactDatesOverTheWire(t *testing.T) {
 	assert.Equal(t, dates, read())
 	assert.Equal(t, stored, dateLines(), "no date line changed")
 
-	// The same over MCP, from a client that does not know is_birthday: the
+	// The same over MCP, from a client that does not know kind: the
 	// second date labelled "birthday" is still the stored one, not a refusal.
 	unflagged := []map[string]any{}
 	for _, d := range dates {

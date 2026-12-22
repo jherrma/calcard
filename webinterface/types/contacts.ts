@@ -108,14 +108,17 @@ export interface Contact {
 /** Reminder choices for contact dates (#254); also the user preferences `birthday_reminder` and `contact_date_reminder`. */
 export type ContactDateReminder = 'none' | 'same_day_0900' | 'same_day_0600' | 'day_before_0900';
 
+/** What a contact date is: the vCard's BDAY, its anniversary, or any other date. */
+export type ContactDateKind = 'birthday' | 'anniversary' | 'other';
+
 /** One date of a contact (#254). */
 export interface ContactDate {
   /** "Birthday", "Anniversary", "Other" or the user's own text. */
   label: string;
   /** `YYYY-MM-DD`, or `--MM-DD` without a year. */
   date: string;
-  /** The contact's birthday, at most one of its dates. Always set in an answer; the label is only text. */
-  is_birthday?: boolean;
+  /** Always set in an answer, "birthday" for at most one date; the label is only text. */
+  kind?: ContactDateKind;
   /** Recurs every year (always true for the birthday and without a year). */
   yearly?: boolean;
   /** The date's own reminder, or null for the user's default. */
@@ -129,7 +132,7 @@ export interface UpcomingContactDate {
   address_book_id: string;
   address_book_name: string;
   label: string;
-  is_birthday: boolean;
+  kind: ContactDateKind;
   /** The stored date: `YYYY-MM-DD` or `--MM-DD`. */
   date: string;
   /** `YYYY-MM-DD`, today included. Feb 29 falls on Feb 28 in other years. */

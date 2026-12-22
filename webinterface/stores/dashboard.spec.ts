@@ -748,7 +748,7 @@ describe('upcoming contact dates (#254)', () => {
   it('loads the next 30 days through the raw-JSON route', async () => {
     const dates = [{
       contact_id: 'c1', name: 'John', address_book_id: 'ab', address_book_name: 'B', label: 'Birthday',
-      is_birthday: true, date: '1994-07-31', next_occurrence: '2026-07-31', years: 32, days_until: 1,
+      kind: 'birthday' as const, date: '1994-07-31', next_occurrence: '2026-07-31', years: 32, days_until: 1,
     }];
     apiMock.mockResolvedValue({ dates, count: 1, today: '2026-07-30', until: '2026-08-29', truncated: false });
     const store = useDashboardStore();
@@ -765,7 +765,7 @@ describe('upcoming contact dates (#254)', () => {
     const store = useDashboardStore();
     const loaded = [{
       contact_id: 'c1', name: 'John', address_book_id: 'ab', address_book_name: 'B', label: 'Birthday',
-      is_birthday: true, date: '1994-07-31', next_occurrence: '2026-07-31', years: 32, days_until: 1,
+      kind: 'birthday' as const, date: '1994-07-31', next_occurrence: '2026-07-31', years: 32, days_until: 1,
     }];
     store.upcomingDates = loaded;
     apiMock.mockRejectedValue(new Error('boom'));

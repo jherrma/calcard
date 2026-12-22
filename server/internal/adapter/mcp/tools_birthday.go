@@ -33,7 +33,7 @@ var listUpcomingBirthdaysTool = Tool{
 		"next occurrence, the age they turn (null when the year is unknown) and days until it. " +
 		"A Feb 29 birthday falls on Feb 28 in other years. With include_other_dates the answer is " +
 		"\"dates\" instead of \"birthdays\" and also holds the contacts' other dates (anniversaries " +
-		"and other labelled dates), each with its label, is_birthday, date, next occurrence, the years " +
+		"and other labelled dates), each with its label, kind (birthday, anniversary or other), date, next occurrence, the years " +
 		"completed (null when unknown or for a one-off date) and days until it.",
 	InputSchema: json.RawMessage(`{
   "type": "object",
@@ -56,7 +56,7 @@ type contactDateView struct {
 	AddressBookID   string `json:"address_book_id"`
 	AddressBookName string `json:"address_book_name"`
 	Label           string `json:"label"`
-	IsBirthday      bool   `json:"is_birthday"`
+	Kind            string `json:"kind"`
 	Date            string `json:"date"`
 	NextOccurrence  string `json:"next_occurrence"`
 	Years           *int   `json:"years"`
@@ -140,7 +140,7 @@ func (s *Server) toolListUpcomingBirthdays(cc *callContext, args json.RawMessage
 				AddressBookID:   d.AddressBookID,
 				AddressBookName: d.AddressBookName,
 				Label:           d.Label,
-				IsBirthday:      d.IsBirthday,
+				Kind:            string(d.Kind),
 				Date:            d.Date,
 				NextOccurrence:  d.Next.Format("2006-01-02"),
 				Years:           d.Years,

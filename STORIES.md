@@ -94,7 +94,7 @@ All backend stories are implemented.
 
 105 is **Partial**: everything in the #254 checklist is implemented and covered by unit, integration
 (SQLite and PostgreSQL), e2e and Vitest tests except the manual checks. Built: the `contact_dates` table (BDAY, ANNIVERSARY, Apple's
-labelled X-ABDATE; rebuilt on every address-object write; backfill marker `migration.backfill_contact_dates.v1`),
+labelled X-ABDATE, told apart by `kind`: birthday, anniversary, other; rebuilt on every address-object write; backfill marker `migration.backfill_contact_dates.v1`),
 REST `dates` on contacts, the generated read-only "Birthdays" calendar (rebuilt on contact writes, share and
 toggle changes, the `birthday_reminder` preference, at boot and daily), the reader-side
 `PUT /api/v1/addressbooks/:id/birthday-calendar`, the public feed fixes (`Cache-Control: private`, token redacted

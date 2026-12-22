@@ -42,7 +42,7 @@ func (r *ContactDateRepository) ListBirthdaysForUser(ctx context.Context, userID
 		Select("address_book_id").
 		Where("shared_with_id = ? AND hide_birthdays = ?", userID, false)
 	q := r.datedContacts(ctx).
-		Where("contact_dates.is_birthday = ?", true).
+		Where("contact_dates.kind = ?", addressbook.KindBirthday).
 		Where("address_books.user_id = ? OR address_books.id IN (?)", userID, shown)
 	if contactUUID != "" {
 		q = q.Where("address_objects.uuid = ?", contactUUID)

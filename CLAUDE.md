@@ -181,15 +181,17 @@ latest Go 1.26 patch release, matching the Dockerfile's `golang:1.26`.
   public link exists); `PATCH` may rename and recolour it. Its events: one all-day VEVENT per contact and year
   (one year back, two ahead), title `Name (32 years)`, `(1 year)`, `(0 years)` or just `Name` without a year,
   Feb 29 on Feb 28 in other years, one VALARM from the `birthday_reminder` preference
-- Contacts carry `dates`: `[{ label, date ("YYYY-MM-DD" | "--MM-DD"), is_birthday, yearly, reminder (null = default) }]`, the
-  birthday included (`is_birthday: true`, at most one; tell it by that, not by the label;
-  always `yearly: true`, a `false` sent for it is ignored). Sending `dates` replaces every date; omit it to leave them alone. An
+- Contacts carry `dates`: `[{ label, date ("YYYY-MM-DD" | "--MM-DD"), kind, yearly, reminder (null = default) }]`, the
+  birthday included. `kind` is `birthday` (the vCard's BDAY, at most one), `anniversary` or `other`; tell a date by it, not by
+  the label ("Birthday" may label an `other` date). Optional on input: absent, the label Birthday or Anniversary (any case)
+  picks it, else `other`; `birthday`/`anniversary` need the label of that name. The birthday is
+  always `yearly: true`, a `false` sent for it is ignored. Sending `dates` replaces every date; omit it to leave them alone. An
   entry sent back as it was read is kept as stored and never refused; a bad new or changed one is a 400 `{ "error": … }`
 - `GET /api/v1/addressbooks` items carry `show_in_birthday_calendar`; `PUT /api/v1/addressbooks/:uuid/birthday-calendar`
   `{ "show_in_birthday_calendar": bool }` → 200 the same body (raw JSON); only for a book shared with the caller
   (own book 400, not shared 404)
 - `GET /api/v1/contact-dates/upcoming?days=30&limit=100` → raw `{ "dates": [{ contact_id, name, address_book_id
-  (UUID), address_book_name, label, is_birthday, date, next_occurrence, years (null without a year), days_until }],
+  (UUID), address_book_name, label, kind, date, next_occurrence, years (null without a year), days_until }],
   "count", "today", "until", "truncated" }`; days 1..366, limit 1..500, else 400
 - Preferences `birthday_reminder` and `contact_date_reminder`: `same_day_0900` (default), `same_day_0600`,
   `day_before_0900`, `none`. `/alarms/upcoming` lists contact-date reminders with `object_type: "contact_date"`,

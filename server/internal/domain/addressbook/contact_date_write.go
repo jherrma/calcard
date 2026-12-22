@@ -115,9 +115,9 @@ func formatDateValue(d ContactDate, version string, params vcard.Params) string 
 // holds (SameDate) keeps its property and label untouched, so writing back what
 // ParseContactDates returned changes no date line; every other date property is
 // removed, also one that does not parse, and every other date is added: the
-// birthday (IsBirthday, the first one) becomes BDAY; "Anniversary"
+// birthday (the first one) becomes BDAY; an anniversary
 // becomes ANNIVERSARY in vCard 4.0 and Apple's labelled X-ABDATE in 3.0 (Apple
-// Contacts reads no ANNIVERSARY there); any other label becomes a grouped
+// Contacts reads no ANNIVERSARY there); any other date becomes a grouped
 // itemN.X-ABDATE with itemN.X-ABLabel. A date that is not yearly carries
 // X-CALCARD-YEARLY=FALSE, a date with its own reminder X-CALCARD-REMINDER.
 // ParseContactDates reads back exactly these dates.
@@ -131,7 +131,7 @@ next:
 		for _, s := range stored {
 			if !keep[s.field] && s.row.SameDate(d) {
 				keep[s.field] = true
-				birthdayDone = birthdayDone || d.IsBirthday
+				birthdayDone = birthdayDone || d.IsBirthday()
 				continue next
 			}
 		}
@@ -151,15 +151,15 @@ next:
 		}
 		label := strings.TrimSpace(d.Label)
 		switch {
-		case d.IsBirthday && !birthdayDone:
+		case d.IsBirthday() && !birthdayDone:
 			birthdayDone = true
 			card.Add(vcard.FieldBirthday, &vcard.Field{Value: value, Params: params})
-		case strings.EqualFold(label, LabelAnniversary) && version == "4.0":
+		case d.Kind == KindAnniversary && version == "4.0":
 			card.Add(vcard.FieldAnniversary, &vcard.Field{Value: value, Params: params})
 		default:
 			appleLabel := label
 			switch {
-			case strings.EqualFold(label, LabelAnniversary):
+			case d.Kind == KindAnniversary:
 				appleLabel = appleAnniversaryLabel
 			case strings.EqualFold(label, LabelOther):
 				appleLabel = appleOtherLabel

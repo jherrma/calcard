@@ -450,18 +450,20 @@ func TestBirthdayCalendar(t *testing.T) {
 		// The widget lists both, sorted, with the years only when known.
 		var widget struct {
 			Dates []struct {
-				Name       string `json:"name"`
-				Label      string `json:"label"`
-				IsBirthday bool   `json:"is_birthday"`
-				Date       string `json:"date"`
-				Years      *int   `json:"years"`
-				DaysUntil  int    `json:"days_until"`
+				Name      string `json:"name"`
+				Label     string `json:"label"`
+				Kind      string `json:"kind"`
+				Date      string `json:"date"`
+				Years     *int   `json:"years"`
+				DaysUntil int    `json:"days_until"`
 			} `json:"dates"`
 			Count int `json:"count"`
 		}
 		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/contact-dates/upcoming?days=30", token, nil, &widget))
 		require.Equal(t, 2, widget.Count, "the birthday and the wedding anniversary; the other is far off")
 		assert.Equal(t, "Birthday", widget.Dates[0].Label)
+		assert.Equal(t, "birthday", widget.Dates[0].Kind)
+		assert.Equal(t, "other", widget.Dates[1].Kind)
 		assert.Equal(t, age, *widget.Dates[0].Years)
 		assert.Equal(t, "Hochzeitstag", widget.Dates[1].Label)
 		assert.Equal(t, annDay.Year()-2010, *widget.Dates[1].Years)
@@ -681,7 +683,7 @@ func TestMCPContactDates(t *testing.T) {
 	require.False(t, isErr, "%v", listed)
 	mcpDates := listed["contacts"].([]any)[0].(map[string]any)["dates"].([]any)
 	require.Len(t, mcpDates, 2)
-	assert.Equal(t, map[string]any{"label": "Wedding anniversary", "date": ann, "is_birthday": false, "yearly": true, "reminder": "day_before_0900"}, mcpDates[1])
+	assert.Equal(t, map[string]any{"label": "Wedding anniversary", "date": ann, "kind": "other", "yearly": true, "reminder": "day_before_0900"}, mcpDates[1])
 
 	// The reader sees the other dates on request; birthdays only by default.
 	out, isErr := mcpTool(t, readerMCP, "list_upcoming_birthdays", map[string]any{"days": 10, "include_other_dates": true})
@@ -689,7 +691,7 @@ func TestMCPContactDates(t *testing.T) {
 	require.EqualValues(t, 1, out["count"])
 	d := out["dates"].([]any)[0].(map[string]any)
 	assert.Equal(t, "Wedding anniversary", d["label"])
-	assert.Equal(t, false, d["is_birthday"])
+	assert.Equal(t, "other", d["kind"])
 	assert.EqualValues(t, soon.Year()-2010, d["years"])
 	today, err := time.Parse("2006-01-02", out["today"].(string))
 	require.NoError(t, err)

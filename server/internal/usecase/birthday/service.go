@@ -299,7 +299,7 @@ func BuildEvents(rows []addressbook.DatedContact, option addressbook.ReminderOpt
 	from, to := Window(now)
 	var out []*calendar.CalendarObject
 	for _, row := range rows {
-		if !row.IsBirthday || row.ContactUUID == "" {
+		if !row.IsBirthday() || row.ContactUUID == "" {
 			continue
 		}
 		reminder := option

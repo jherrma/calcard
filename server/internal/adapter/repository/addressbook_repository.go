@@ -77,7 +77,7 @@ func replaceContactDates(tx *gorm.DB, obj *addressbook.AddressObject, oldName st
 func deleteContactDates(tx *gorm.DB, objectID uint) (bool, error) {
 	var n int64
 	if err := tx.Model(&addressbook.ContactDate{}).
-		Where("address_object_id = ? AND is_birthday = ?", objectID, true).
+		Where("address_object_id = ? AND kind = ?", objectID, addressbook.KindBirthday).
 		Count(&n).Error; err != nil {
 		return false, err
 	}

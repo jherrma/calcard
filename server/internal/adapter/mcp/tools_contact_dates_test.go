@@ -44,10 +44,10 @@ func TestContactToolsDates(t *testing.T) {
 	id := contact["id"].(string)
 	assert.Equal(t, "1990-05-17", contact["birthday"], "a Birthday entry is the birthday")
 	want := []map[string]interface{}{
-		{"label": "Birthday", "date": "1990-05-17", "is_birthday": true, "yearly": true, "reminder": nil},
-		{"label": "Wedding anniversary", "date": "2015-06-20", "is_birthday": false, "yearly": true, "reminder": "day_before_0900"},
-		{"label": "Anniversary", "date": "--01-01", "is_birthday": false, "yearly": true, "reminder": nil},
-		{"label": "Graduation", "date": "2012-07-01", "is_birthday": false, "yearly": false, "reminder": nil},
+		{"label": "Birthday", "date": "1990-05-17", "kind": "birthday", "yearly": true, "reminder": nil},
+		{"label": "Wedding anniversary", "date": "2015-06-20", "kind": "other", "yearly": true, "reminder": "day_before_0900"},
+		{"label": "Anniversary", "date": "--01-01", "kind": "anniversary", "yearly": true, "reminder": nil},
+		{"label": "Graduation", "date": "2012-07-01", "kind": "other", "yearly": false, "reminder": nil},
 	}
 	assert.Equal(t, want, contactDatesOf(t, contact))
 
@@ -76,7 +76,7 @@ func TestContactToolsDates(t *testing.T) {
 	})
 	require.False(t, isErr, "%v", updated)
 	assert.Equal(t, []map[string]interface{}{
-		{"label": "Anniversary", "date": "2015-06-20", "is_birthday": false, "yearly": true, "reminder": "none"},
+		{"label": "Anniversary", "date": "2015-06-20", "kind": "anniversary", "yearly": true, "reminder": "none"},
 	}, contactDatesOf(t, updated["contact"]))
 	assert.Nil(t, updated["contact"].(map[string]interface{})["birthday"])
 
@@ -88,7 +88,7 @@ func TestContactToolsDates(t *testing.T) {
 	})
 	require.False(t, isErr, "%v", updated)
 	assert.Equal(t, []map[string]interface{}{
-		{"label": "Birthday", "date": "--03-04", "is_birthday": true, "yearly": true, "reminder": nil},
+		{"label": "Birthday", "date": "--03-04", "kind": "birthday", "yearly": true, "reminder": nil},
 	}, contactDatesOf(t, updated["contact"]))
 
 	// [] removes every date.
@@ -122,6 +122,8 @@ func TestContactToolsDatesValidation(t *testing.T) {
 		{[]map[string]interface{}{{"label": strings.Repeat("x", 101), "date": "2000-01-01"}}, "dates[0]: label must be at most 100 characters"},
 		{[]map[string]interface{}{{"label": "a\nb", "date": "2000-01-01"}}, "dates[0]: label must not contain control characters"},
 		{[]map[string]interface{}{{"label": "Birthday", "date": "2000-01-01"}, {"label": "BIRTHDAY", "date": "2001-01-01"}}, "a contact can have only one birthday"},
+		{[]map[string]interface{}{{"label": "X", "date": "2000-01-01", "kind": "party"}}, "dates[0]: kind must be one of birthday, anniversary, other"},
+		{[]map[string]interface{}{{"label": "X", "date": "2000-01-01", "kind": "birthday"}}, "dates[0]: kind birthday needs the label Birthday"},
 		{[]map[string]interface{}{{"label": "X", "date": "2023-02-29"}}, "dates[0]: date must be YYYY-MM-DD or --MM-DD"},
 		{[]map[string]interface{}{{"label": "X", "date": "2000-01-01T10:00:00"}}, "dates[0]: date must be YYYY-MM-DD or --MM-DD"},
 		{[]map[string]interface{}{{"label": "X", "date": "2000-01-01", "reminder": "hourly"}}, "dates[0]: reminder must be one of none, same_day_0900, same_day_0600, day_before_0900"},
@@ -220,8 +222,8 @@ func TestContactToolsStoredDatesGoBack(t *testing.T) {
 	id := e.storeBirthday(e.newAddressBook(alice.ID, "Personal"), "Jane",
 		":1990-01-01\r\nitem1.X-ABDATE:1991-02-02\r\nitem1.X-ABLabel:birthday")
 	want := []map[string]interface{}{
-		{"label": "Birthday", "date": "1990-01-01", "is_birthday": true, "yearly": true, "reminder": nil},
-		{"label": "birthday", "date": "1991-02-02", "is_birthday": false, "yearly": true, "reminder": nil},
+		{"label": "Birthday", "date": "1990-01-01", "kind": "birthday", "yearly": true, "reminder": nil},
+		{"label": "birthday", "date": "1991-02-02", "kind": "other", "yearly": true, "reminder": nil},
 	}
 	read := contactDatesOf(t, readResourceJSON(t, e, alice.ID, "contacts://"+id))
 	require.Equal(t, want, read)
@@ -231,9 +233,9 @@ func TestContactToolsStoredDatesGoBack(t *testing.T) {
 	assert.Equal(t, want, contactDatesOf(t, updated["contact"]))
 
 	for _, d := range read {
-		delete(d, "is_birthday")
+		delete(d, "kind")
 	}
 	updated, isErr = e.call(alice.ID, "update_contact", map[string]interface{}{"contact_id": id, "dates": read})
-	require.False(t, isErr, "without is_birthday: %v", updated)
+	require.False(t, isErr, "without kind: %v", updated)
 	assert.Equal(t, want, contactDatesOf(t, updated["contact"]))
 }

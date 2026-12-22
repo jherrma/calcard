@@ -40,7 +40,7 @@ type UpcomingContactDateResponse struct {
 	AddressBookID   string `json:"address_book_id"`
 	AddressBookName string `json:"address_book_name"`
 	Label           string `json:"label"`
-	IsBirthday      bool   `json:"is_birthday"`
+	Kind            string `json:"kind"`
 	Date            string `json:"date"`
 	NextOccurrence  string `json:"next_occurrence"`
 	Years           *int   `json:"years"`
@@ -83,7 +83,7 @@ func (h *BirthdayHandler) Upcoming(c fiber.Ctx) error {
 	for _, d := range out.Dates {
 		dates = append(dates, UpcomingContactDateResponse{
 			ContactID: d.ContactID, Name: d.Name, AddressBookID: d.AddressBookID, AddressBookName: d.AddressBookName,
-			Label: d.Label, IsBirthday: d.IsBirthday, Date: d.Date, NextOccurrence: d.Next.Format("2006-01-02"),
+			Label: d.Label, Kind: string(d.Kind), Date: d.Date, NextOccurrence: d.Next.Format("2006-01-02"),
 			Years: d.Years, DaysUntil: d.DaysUntil,
 		})
 	}
