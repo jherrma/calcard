@@ -415,10 +415,13 @@ def test_ab_readonly(t, e2e, u1, u2, sh, st):
 
 
 def test_ab_revoke(t, e2e, u1, u2, sh, st):
-    """revoking the address-book share removes access"""
+    """revoking the address-book share removes access; the share id is a 404 from then on"""
     t.need(st, "ab_share")
     if not t.status(u1.api("DELETE", f"/addressbooks/{sh.ab_uuid}/shares/{st.ab_share}"), 204):
         return
+    t.status(u1.api("DELETE", f"/addressbooks/{sh.ab_uuid}/shares/{st.ab_share}"), 404, msg="revoking it again")
+    t.status(u1.api("PATCH", f"/addressbooks/{sh.ab_uuid}/shares/{st.ab_share}", json={"permission": "read"}), 404,
+             msg="updating a revoked share")
     t.not_contains(u2.api("GET", "/addressbooks/"), sh.ab_uuid)
     r = u2.dav("PROPFIND", u2.home_ab, depth=1, xml=PROPFIND_LIST)
     t.not_contains(r, sh.ab_uuid, "the book leaves the sharee's CardDAV home")

@@ -174,7 +174,9 @@ latest Go 1.27 patch release, matching the Dockerfile's `golang:1.27`.
 - Not found is a **404** on every verb (F05): an unknown contact (also for `DELETE` and the
   photo routes), and an address book that is unknown, another user's, or only shared with the
   caller on `GET`/`PATCH`/`DELETE`/`export` — these are owner-only, and a foreign book answers
-  byte-for-byte like an unknown one, checked before the body is parsed
+  byte-for-byte like an unknown one, checked before the body is parsed. The same goes for an
+  unknown `:share_id` on `PATCH`/`DELETE /addressbooks/:id/shares/:share_id` (#279):
+  `{"error":"share not found"}`, as on the calendar share routes
 
 ### API Response Shapes (Birthdays and contact dates, #254)
 
