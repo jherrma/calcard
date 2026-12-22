@@ -32,10 +32,6 @@ type Server struct {
 func New(cfg *config.Config, db database.Database) *Server {
 	// Honour the configured limits, falling back to safe defaults when unset
 	// (zero) so directly-constructed configs and tests keep working.
-	bodyLimit := int(cfg.Security.MaxRequestSize)
-	if bodyLimit <= 0 {
-		bodyLimit = int(config.DefaultMaxRequestSize)
-	}
 	reqTimeout := cfg.Security.RequestTimeout
 	if reqTimeout <= 0 {
 		reqTimeout = 30 * time.Second
@@ -46,7 +42,7 @@ func New(cfg *config.Config, db database.Database) *Server {
 		ReadTimeout:  reqTimeout,
 		WriteTimeout: reqTimeout,
 		IdleTimeout:  120 * time.Second,
-		BodyLimit:    bodyLimit,
+		BodyLimit:    int(cfg.Security.BodyLimit()),
 		RequestMethods: append(fiber.DefaultMethods,
 			"PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "LOCK", "UNLOCK", "REPORT", "MKCALENDAR",
 		),

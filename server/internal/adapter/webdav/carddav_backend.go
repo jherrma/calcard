@@ -23,6 +23,8 @@ type CardDAVBackend struct {
 	addressBookRepo addressbook.Repository
 	userRepo        user.UserRepository
 	shareRepo       sharing.AddressBookShareRepository
+	// maxResourceSize is the advertised max-resource-size; see WithMaxResourceSize.
+	maxResourceSize int64
 }
 
 func NewCardDAVBackend(addressBookRepo addressbook.Repository, userRepo user.UserRepository, shareRepo sharing.AddressBookShareRepository) *CardDAVBackend {
@@ -30,7 +32,16 @@ func NewCardDAVBackend(addressBookRepo addressbook.Repository, userRepo user.Use
 		addressBookRepo: addressBookRepo,
 		userRepo:        userRepo,
 		shareRepo:       shareRepo,
+		maxResourceSize: config.DefaultMaxRequestSize,
 	}
+}
+
+// WithMaxResourceSize sets the CARDDAV:max-resource-size every address book
+// advertises. Pass the request body cap the server enforces
+// (config.SecurityConfig.BodyLimit); without it the default cap is advertised.
+func (b *CardDAVBackend) WithMaxResourceSize(size int64) *CardDAVBackend {
+	b.maxResourceSize = size
+	return b
 }
 
 // CurrentUserPrincipal returns the path to the current user's principal resource.
@@ -587,10 +598,10 @@ func (b *CardDAVBackend) mapAddressBook(username string, ab *addressbook.Address
 		Name:        ab.Name,
 		Description: ab.Description,
 		// Advertise the limit the server actually enforces (the global request
-		// body cap, security.max_request_size, default 10MB). The previous 100KB
+		// body cap, security.max_request_size, see WithMaxResourceSize). The previous 100KB
 		// value was a fiction: emersion doesn't enforce it, so its only effect was
 		// to make spec-honoring clients pre-reject any contact with a normal photo.
-		MaxResourceSize: config.DefaultMaxRequestSize,
+		MaxResourceSize: b.maxResourceSize,
 		SupportedAddressData: []carddav.AddressDataType{
 			{ContentType: "text/vcard", Version: "3.0"},
 			{ContentType: "text/vcard", Version: "4.0"},
