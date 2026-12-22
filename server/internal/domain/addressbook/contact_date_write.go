@@ -19,8 +19,25 @@ const (
 // and X-ABDATE — that is not in keep, together with the X-ABLabel of a group
 // that held nothing but removed dates.
 func removeDatesExcept(card vcard.Card, keep map[*vcard.Field]bool) {
+	removeFieldsExcept(card, keep, vcard.FieldBirthday, vcard.FieldAnniversary, FieldAppleDate)
+}
+
+// SetBirthday makes value the card's only BDAY, or removes the birthday when
+// value is empty. Every stored BDAY goes, grouped ones included, with its
+// parameters (an X-APPLE-OMIT-YEAR describes the old value only) and with the
+// X-ABLabel of a group that held nothing else.
+func SetBirthday(card vcard.Card, value string) {
+	removeFieldsExcept(card, nil, vcard.FieldBirthday)
+	if value != "" {
+		card.SetValue(vcard.FieldBirthday, value)
+	}
+}
+
+// removeFieldsExcept deletes the named properties of card that are not in keep,
+// together with the X-ABLabel of a group that held nothing but removed ones.
+func removeFieldsExcept(card vcard.Card, keep map[*vcard.Field]bool, names ...string) {
 	groups := map[string]bool{}
-	for _, name := range []string{vcard.FieldBirthday, vcard.FieldAnniversary, FieldAppleDate} {
+	for _, name := range names {
 		var kept []*vcard.Field
 		for _, f := range card[name] {
 			if keep[f] {

@@ -95,7 +95,8 @@ func ToContact(vcardData string) (*contact.Contact, error) {
 	return c, nil
 }
 
-// managedVCardFields are exactly the properties applyContactToCard writes.
+// managedVCardFields are the properties applyContactToCard clears and writes
+// again. BDAY is not among them: it is written only when it changed (#254).
 // PatchVCard clears these before re-writing them, so a web-UI edit refreshes
 // the managed values while leaving every other property (CATEGORIES, X-*,
 // IMPP, grouped props, …) untouched. VERSION and UID are deliberately NOT
@@ -107,7 +108,6 @@ var managedVCardFields = []string{
 	vcard.FieldNickname,
 	vcard.FieldOrganization,
 	vcard.FieldTitle,
-	vcard.FieldBirthday,
 	vcard.FieldNote,
 	vcard.FieldEmail,
 	vcard.FieldTelephone,
@@ -120,26 +120,19 @@ var managedVCardFields = []string{
 // applyContactToCard writes the managed contact fields onto card, replacing any
 // existing managed values but preserving unmanaged properties already present.
 func applyContactToCard(card vcard.Card, c *contact.Contact) {
-	// The stored birthday, so an unchanged one keeps its parameters
-	// (X-APPLE-OMIT-YEAR, a reminder override, #254).
-	var oldBirthday *vcard.Field
-	for _, f := range card[vcard.FieldBirthday] {
-		if f.Group == "" {
-			oldBirthday = f
-			break
-		}
-	}
-
 	// A dates list is the contact's whole set of dates (#254), written against
 	// the stored ones so an unchanged date keeps its line. The Birthday field
 	// still applies when the list has no birthday. Validated by the use cases.
-	birthday := c.Birthday
+	// Without a list, a birthday that is still the one ToContact read leaves
+	// every BDAY line alone (group, parameters, further BDAYs).
 	if c.Dates != nil {
 		rows, _ := ToDomainDates(c.Dates, addressbook.ParseContactDates(card))
 		addressbook.WriteContactDates(card, rows)
-		if _, ok := addressbook.BirthdayOf(rows); ok {
-			birthday = ""
+		if _, ok := addressbook.BirthdayOf(rows); !ok {
+			addressbook.SetBirthday(card, c.Birthday)
 		}
+	} else if c.Birthday != card.PreferredValue(vcard.FieldBirthday) {
+		addressbook.SetBirthday(card, c.Birthday)
 	}
 
 	// Clear the managed fields before re-writing them, but only the plain
@@ -148,7 +141,7 @@ func applyContactToCard(card vcard.Card, c *contact.Contact) {
 	// them here would orphan the X-ABLabel, so they are left untouched.
 	for _, f := range managedVCardFields {
 		fields := card[f]
-		if len(fields) == 0 || (f == vcard.FieldBirthday && c.Dates != nil) {
+		if len(fields) == 0 {
 			continue
 		}
 		grouped := fields[:0:0]
@@ -190,13 +183,6 @@ func applyContactToCard(card vcard.Card, c *contact.Contact) {
 	}
 	if c.Title != "" {
 		card.SetValue(vcard.FieldTitle, c.Title)
-	}
-	if birthday != "" {
-		if c.Dates == nil && oldBirthday != nil && oldBirthday.Value == birthday {
-			card.Add(vcard.FieldBirthday, oldBirthday)
-		} else {
-			card.SetValue(vcard.FieldBirthday, birthday)
-		}
 	}
 	if c.Notes != "" {
 		card.SetValue(vcard.FieldNote, c.Notes)

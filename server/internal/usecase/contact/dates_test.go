@@ -83,18 +83,60 @@ func TestContactDatesRESTRoundTrip(t *testing.T) {
 }
 
 func TestPatchWithoutDatesKeepsForeignDateLines(t *testing.T) {
-	stored := "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:u\r\nFN:A\r\n" +
-		"BDAY;X-APPLE-OMIT-YEAR=1604;X-CALCARD-REMINDER=none:1604-05-01\r\n" +
-		"item1.X-ABDATE;type=pref:2015-08-01\r\nitem1.X-ABLabel:_$!<Anniversary>!$_\r\nEND:VCARD\r\n"
-	c, err := ToContact(stored)
-	require.NoError(t, err)
-	c.Dates = nil // what UpdateUseCase does when the request carries no dates
-	c.Notes = "edited"
-	patched, err := PatchVCard(stored, c)
-	require.NoError(t, err)
-	assert.Contains(t, patched, "BDAY;X-APPLE-OMIT-YEAR=1604;X-CALCARD-REMINDER=none:1604-05-01")
-	assert.Contains(t, patched, "item1.X-ABDATE;TYPE=pref:2015-08-01")
-	assert.Contains(t, patched, "item1.X-ABLABEL:_$!<Anniversary>!$_")
+	const anniversary = "item2.X-ABDATE;TYPE=pref:2015-08-01\r\nitem2.X-ABLABEL:_$!<Anniversary>!$_\r\n"
+	for name, birthday := range map[string]string{
+		"no birthday":                 "",
+		"plain":                       "BDAY;X-APPLE-OMIT-YEAR=1604;X-CALCARD-REMINDER=none:1604-05-01\r\n",
+		"grouped":                     "item1.BDAY;X-APPLE-OMIT-YEAR=1604;X-CALCARD-REMINDER=none:1604-05-01\r\n",
+		"grouped, another year":       "item1.BDAY;X-APPLE-OMIT-YEAR=1980:1980-05-01\r\nitem1.X-ABLABEL:Born\r\n",
+		"unreadable, then a date":     "BDAY:foo\r\nBDAY:1990-01-01\r\n",
+		"the preferred one is second": "BDAY:1990-01-01\r\nBDAY;TYPE=pref:1991-01-01\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			stored := vcardWith(birthday + anniversary)
+			c, err := ToContact(stored)
+			require.NoError(t, err)
+			c.Dates = nil // what UpdateUseCase does when the request carries no dates
+			c.Notes = "edited"
+			patched, err := PatchVCard(stored, c)
+			require.NoError(t, err)
+			assert.Contains(t, patched, "NOTE:edited")
+			assert.Equal(t, dateLines(stored), dateLines(patched))
+			assert.Equal(t, addressbook.ParseContactDatesFromVCard(stored), addressbook.ParseContactDatesFromVCard(patched))
+		})
+	}
+}
+
+// A changed birthday replaces every stored BDAY, grouped ones included, and an
+// empty one removes them: no parameter of the old value may describe the new
+// one (X-APPLE-OMIT-YEAR=1980 would hide the year of 1980-06-02), and no label
+// stays behind without its date (#254).
+func TestPatchWithAChangedBirthday(t *testing.T) {
+	const other = "item2.X-ABDATE:2015-08-01\r\nitem2.X-ABLABEL:Party\r\n"
+	for name, birthday := range map[string]string{
+		"plain":            "BDAY;X-APPLE-OMIT-YEAR=1980:1980-05-01\r\n",
+		"grouped":          "item1.BDAY;X-APPLE-OMIT-YEAR=1980:1980-05-01\r\nitem1.X-ABLABEL:Born\r\n",
+		"grouped and more": "item1.BDAY:1980-05-01\r\nBDAY:foo\r\nBDAY:1990-01-01\r\n",
+	} {
+		for value, want := range map[string]string{"1980-06-02": "BDAY:1980-06-02\r\n", "": ""} {
+			t.Run(name+" to "+value, func(t *testing.T) {
+				stored := vcardWith(birthday + other)
+				c, err := ToContact(stored)
+				require.NoError(t, err)
+				c.Dates, c.Birthday = nil, value
+				patched, err := PatchVCard(stored, c)
+				require.NoError(t, err)
+				assert.Equal(t, dateLines(vcardWith(want+other)), dateLines(patched))
+				reread, err := ToContact(patched)
+				require.NoError(t, err)
+				assert.Equal(t, value, reread.Birthday)
+			})
+		}
+	}
+}
+
+func vcardWith(lines string) string {
+	return "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:u\r\nFN:A\r\n" + lines + "END:VCARD\r\n"
 }
 
 // yearly is ignored on the birthday (#254): it is stored and answered as yearly,
