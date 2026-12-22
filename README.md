@@ -39,7 +39,7 @@ CalCard is a high-performance CalDAV and CardDAV server written in Go. It provid
 
 ### Prerequisites
 
-- Go 1.25+ or Docker
+- Go 1.27+ or Docker
 - A secure JWT secret (at least 32 characters)
 
 ### Running with Docker (single container, web UI included)

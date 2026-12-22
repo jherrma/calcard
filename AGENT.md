@@ -123,12 +123,12 @@ round-robin; each shard boots its own server, so tests must not depend on one an
 A last job, `ci-ok`, needs every other job and fails unless all of them succeeded: it is the one
 check branch protection requires, so add any new job to its `needs:` list. Actions are pinned to
 exact releases (as in `docker-publish.yml`), checkouts keep no credentials, and the Go jobs use the
-latest Go 1.26 patch release, matching the Dockerfile's `golang:1.26`.
+latest Go 1.27 patch release, matching the Dockerfile's `golang:1.27`.
 `docker-publish.yml` is separate and manual.
 
 ## Key Technologies
 
-- **Backend**: Go 1.22+, Fiber v3, GORM
+- **Backend**: Go 1.27+, Fiber v3, GORM
 - **Database**: SQLite (default), PostgreSQL (production)
 - **Protocols**: CalDAV (RFC 4791), CardDAV (RFC 6352), WebDAV-Sync
 - **Auth**: JWT, OAuth2/OIDC

@@ -4,7 +4,7 @@ This is the backend for the CalCard project, a modern, self-hostable CalDAV/Card
 
 ## Setup
 
-1.  Ensure you have Go 1.22+ installed.
+1.  Ensure you have Go 1.27+ installed.
 2.  Navigate to this directory: `cd server`
 3.  Install dependencies: `go mod tidy`
 4.  Run the server: `go run ./cmd/server`
@@ -139,7 +139,7 @@ See `server/integration/CLAUDE.md` for guidance on adding new integration tests 
 
 ### Prerequisites
 
-- Go 1.25.6+
+- Go 1.27+
 - GCC and SQLite dev libraries (for CGO/SQLite support)
 - Node.js 18+ and npm (for the web interface)
 
