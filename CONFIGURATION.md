@@ -35,6 +35,10 @@ All configuration options can be set via environment variables. The mapping is d
 | `host`   | `CALDAV_SERVER_HOST` | `0.0.0.0` | IP address/URL the server binds to. |
 | `port`   | `CALDAV_SERVER_PORT` | `8080`    | Port the server listens on.         |
 
+The Docker image's health check requests `http://127.0.0.1:<CALDAV_SERVER_PORT>/health` inside the
+container. Override it if you set the port only in a YAML file, bind `host` to an address that does
+not include `127.0.0.1`, or enable `tls`.
+
 ### Database Section (`database:`)
 
 | YAML Key       | Env Var                  | Default   | Description                                         |
