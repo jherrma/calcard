@@ -206,9 +206,12 @@ func TestStoredDatesCanAlwaysBeSentBack(t *testing.T) {
 		"only labelled birthdays":           custom + "item2.X-ABDATE:1992-02-02\r\nitem2.X-ABLABEL:BIRTHDAY\r\n",
 		"built-in labels in other forms": "ANNIVERSARY:2010-01-01\r\nitem1.X-ABDATE:2011-01-01\r\nitem1.X-ABLABEL:anniversary\r\n" +
 			"item2.X-ABDATE:2012-01-01\r\nitem3.X-ABDATE:2013-01-01\r\nitem3.X-ABLABEL:other\r\n",
-		"a long label":            "item1.X-ABDATE:2010-01-01\r\nitem1.X-ABLABEL:" + strings.Repeat("x", 300) + "\r\n",
-		"a line break in a label": "item1.X-ABDATE:2010-01-01\r\nitem1.X-ABLABEL:a\\nb\r\n",
-		"more dates than allowed": many,
+		"a long label":                    "item1.X-ABDATE:2010-01-01\r\nitem1.X-ABLABEL:" + strings.Repeat("x", 300) + "\r\n",
+		"a long label cut at a space":     "item1.X-ABDATE:2010-01-01\r\nitem1.X-ABLABEL:" + strings.Repeat("x", 254) + " " + strings.Repeat("y", 20) + "\r\n",
+		"spaces inside a built-in label":  "item1.X-ABDATE:2010-01-01\r\nitem1.X-ABLABEL:_$!< Party >!$_\r\n",
+		"only spaces in a built-in label": "item1.X-ABDATE:2010-01-01\r\nitem1.X-ABLABEL:_$!<  >!$_\r\n",
+		"a line break in a label":         "item1.X-ABDATE:2010-01-01\r\nitem1.X-ABLABEL:a\\nb\r\n",
+		"more dates than allowed":         many,
 		"settings and date forms": "BDAY;X-APPLE-OMIT-YEAR=1604;X-CALCARD-REMINDER=none:1604-05-01\r\n" +
 			"item1.X-ABDATE;X-CALCARD-YEARLY=FALSE:20270102T000000Z\r\nitem1.X-ABLABEL:Party\r\n",
 	} {

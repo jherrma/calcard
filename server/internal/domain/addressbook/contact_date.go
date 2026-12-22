@@ -263,11 +263,13 @@ func fieldDate(f *vcard.Field, label string) (ContactDate, bool) {
 
 // AppleLabelText maps an X-ABLabel value to the label the API shows:
 // _$!<Anniversary>!$_ is "Anniversary", _$!<Other>!$_ "Other", any other
-// Apple built-in its inner text, a custom label itself, empty "Other".
+// Apple built-in its inner text, a custom label itself, empty "Other". The text
+// carries no space at either end, wherever it stood: a label sent back over the
+// API is compared trimmed (takeStored).
 func AppleLabelText(v string) string {
 	v = strings.TrimSpace(v)
 	if m := appleLabelPattern.FindStringSubmatch(v); m != nil {
-		v = m[1]
+		v = strings.TrimSpace(m[1])
 	}
 	if v == "" {
 		return LabelOther
@@ -352,12 +354,13 @@ func IsBirthdayLabel(label string) bool {
 // fail), so a longer X-ABLabel from a DAV client or an import is cut.
 const MaxLabelRunes = 255
 
-// truncateLabel cuts label to MaxLabelRunes characters.
+// truncateLabel cuts label to MaxLabelRunes characters, and a space the cut
+// leaves at the end.
 func truncateLabel(label string) string {
 	if utf8.RuneCountInString(label) <= MaxLabelRunes {
 		return label
 	}
-	return string([]rune(label)[:MaxLabelRunes])
+	return strings.TrimSpace(string([]rune(label)[:MaxLabelRunes]))
 }
 
 // ParseContactDatesFromVCard decodes vcardData and returns its dates; an
