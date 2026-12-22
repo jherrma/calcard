@@ -28,6 +28,14 @@ func NewUpdateCalendarShareUseCase(
 	}
 }
 
+// CheckShare reports whether the share exists in the calendar, with the errors
+// Execute gives. The handler asks it before refusing a malformed body, so that
+// an unknown share is a 404 whatever the body says.
+func (uc *UpdateCalendarShareUseCase) CheckShare(ctx context.Context, calendarID uint, shareUUID string) error {
+	_, err := loadCalendarShare(ctx, uc.shareRepo, calendarID, shareUUID)
+	return err
+}
+
 func (uc *UpdateCalendarShareUseCase) Execute(ctx context.Context, requestingUserID uint, calendarID uint, shareUUID string, input UpdateCalendarShareInput) (*CreateCalendarShareOutput, error) {
 	// 1. Verify ownership
 	cal, err := ownedCalendar(ctx, uc.calendarRepo, requestingUserID, calendarID)
@@ -36,27 +44,17 @@ func (uc *UpdateCalendarShareUseCase) Execute(ctx context.Context, requestingUse
 	}
 
 	// 2. Get share
-	// The repository answers (nil, nil) for an unknown id; an error is a
-	// storage failure, not a missing share.
-	share, err := uc.shareRepo.GetByUUID(ctx, shareUUID)
+	share, err := loadCalendarShare(ctx, uc.shareRepo, calendarID, shareUUID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to load share: %w", err)
-	}
-	if share == nil {
-		return nil, ErrCalendarShareNotFound
+		return nil, err
 	}
 
-	// 3. Verify share belongs to calendar
-	if share.CalendarID != calendarID {
-		return nil, ErrCalendarShareNotFound
-	}
-
-	// 4. Validate permission
+	// 3. Validate permission
 	if input.Permission != "read" && input.Permission != "read-write" {
 		return nil, calendar.Invalidf("invalid permission")
 	}
 
-	// 5. Update share
+	// 4. Update share
 	share.Permission = input.Permission
 	share.UpdatedAt = time.Now()
 
@@ -64,7 +62,7 @@ func (uc *UpdateCalendarShareUseCase) Execute(ctx context.Context, requestingUse
 		return nil, fmt.Errorf("failed to update share: %w", err)
 	}
 
-	// 6. Return output
+	// 5. Return output
 	return &CreateCalendarShareOutput{
 		ID:         share.UUID,
 		CalendarID: cal.UUID,

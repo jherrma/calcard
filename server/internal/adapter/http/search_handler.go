@@ -166,6 +166,7 @@ func (h *SearchHandler) Search(c fiber.Ctx) error {
 		Now:    time.Now(),
 	})
 	if err != nil {
+		logRequestFailure(c, "search request failed", err)
 		return ErrorResponse(c, fiber.StatusInternalServerError, "Search failed")
 	}
 

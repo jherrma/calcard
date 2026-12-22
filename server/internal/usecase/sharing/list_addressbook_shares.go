@@ -36,18 +36,15 @@ func NewListAddressBookSharesUseCase(
 
 func (uc *ListAddressBookSharesUseCase) Execute(ctx context.Context, requestingUserID, addressBookID uint) (*ListAddressBookSharesOutput, error) {
 	// 1. Verify ownership
-	ab, err := uc.addressBookRepo.GetByID(ctx, addressBookID)
-	if err != nil || ab == nil {
-		return nil, fmt.Errorf("address book not found")
-	}
-	if ab.UserID != requestingUserID {
-		return nil, fmt.Errorf("permission denied")
+	_, err := ownedAddressBook(ctx, uc.addressBookRepo, requestingUserID, addressBookID)
+	if err != nil {
+		return nil, err
 	}
 
 	// 2. Get shares
 	shares, err := uc.shareRepo.ListByAddressBookID(ctx, addressBookID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to list shares: %w", err)
 	}
 
 	// 3. Map to output

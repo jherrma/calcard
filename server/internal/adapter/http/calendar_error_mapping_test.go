@@ -13,6 +13,7 @@ import (
 	authadapter "github.com/jherrma/caldav-server/internal/adapter/auth"
 	"github.com/jherrma/caldav-server/internal/adapter/repository"
 	"github.com/jherrma/caldav-server/internal/domain/calendar"
+	domainsharing "github.com/jherrma/caldav-server/internal/domain/sharing"
 	"github.com/jherrma/caldav-server/internal/domain/user"
 	calendarusecase "github.com/jherrma/caldav-server/internal/usecase/calendar"
 	"github.com/jherrma/caldav-server/internal/usecase/importexport"
@@ -58,6 +59,7 @@ func TestCalendarErrorMapping(t *testing.T) {
 	extra.Post("/:id/import", importHandler.ImportCalendar)
 	extra.Get("/:id/shares", shareHandler.List)
 	extra.Post("/:id/shares", shareHandler.Create)
+	extra.Patch("/:id/shares/:share_id", shareHandler.Update)
 	extra.Get("/:id/public", publicHandler.GetPublicStatus)
 	extra.Post("/:id/public", publicHandler.EnablePublic)
 
@@ -138,6 +140,26 @@ func TestCalendarErrorMapping(t *testing.T) {
 			`{"user_identifier":"nobody@example.com","permission":"read"}`)
 		assert.Equal(t, fiber.StatusBadRequest, status)
 		assert.Contains(t, body, "user 'nobody@example.com' not found")
+	})
+
+	t.Run("an unknown share is a 404 whatever the body says", func(t *testing.T) {
+		sharee, _ := mkUser("f28sharee")
+		cal, err := calRepo.GetByUUID(context.Background(), "f28-cal-a")
+		require.NoError(t, err)
+		require.NoError(t, shareRepo.Create(context.Background(), &domainsharing.CalendarShare{
+			UUID: "f28-share", CalendarID: cal.ID, SharedWithID: sharee.ID, Permission: "read",
+		}))
+		const malformed = `{"permission":`
+		// f28-share is a share of another of the caller's calendars.
+		for _, path := range []string{"f28-cal-a/shares/no-such-share", "f28-cal-b/shares/f28-share"} {
+			for _, body := range []string{malformed, `{"permission":"admin"}`} {
+				status, raw := call(http.MethodPatch, path, ownerToken, jsonType, body)
+				assert.Equal(t, fiber.StatusNotFound, status, "%s %s", path, body)
+				assert.JSONEq(t, `{"error":"share not found"}`, raw, "%s %s", path, body)
+			}
+		}
+		status, raw := call(http.MethodPatch, "f28-cal-a/shares/f28-share", ownerToken, jsonType, malformed)
+		assert.Equal(t, fiber.StatusBadRequest, status, raw)
 	})
 
 	// assert500 checks a storage failure's response: 500, the generic body of

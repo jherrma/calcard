@@ -2,6 +2,7 @@ package http
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/jherrma/caldav-server/internal/adapter/http/dto"
 
@@ -44,28 +45,32 @@ func NewAddressBookHandler(
 
 // resolveOwnedAddressBookID maps the :id path segment — an address-book UUID,
 // the canonical external identifier (#52) — to its internal numeric id, but
-// only for a book the caller owns: these endpoints are owner-only (a sharee's
-// GET is a 404 too). Returns (0, false) when the UUID doesn't resolve OR the
-// book belongs to someone else; callers turn both into the same 404, and do so
+// only for a book the caller owns: these endpoints and the share routes are
+// owner-only (a sharee's GET is a 404 too). An unknown UUID and someone else's
+// book are both addressbook.ErrNotFound, which callers turn into the same 404
 // before parsing the body, so a foreign book is indistinguishable from a
-// missing one whatever the request carries (F05). The use cases still enforce
-// ownership themselves.
-func (h *AddressBookHandler) resolveOwnedAddressBookID(c fiber.Ctx, userID uint) (uint, bool) {
-	ab, err := h.addressBookRepo.GetByUUID(c.Context(), c.Params("id"))
-	if err != nil || ab == nil || ab.UserID != userID {
-		return 0, false
+// missing one whatever the request carries (F05); any other error is a storage
+// failure (500). The use cases still enforce ownership themselves.
+func resolveOwnedAddressBookID(c fiber.Ctx, repo domainaddressbook.Repository, userID uint) (uint, error) {
+	ab, err := repo.GetByUUID(c.Context(), c.Params("id"))
+	if err != nil {
+		return 0, fmt.Errorf("failed to load address book: %w", err)
 	}
-	return ab.ID, true
+	if ab == nil || ab.UserID != userID {
+		return 0, addressbook.ErrNotFound
+	}
+	return ab.ID, nil
 }
 
-// addressBookErrorResponse answers a failed use case: a book that vanished
-// or is not the caller's is the same 404 as an unknown UUID, anything
-// unexpected is a 500.
+// addressBookErrorResponse answers a failed address-book request: a book that
+// is unknown or not the caller's is a 404, anything unexpected a logged 500
+// that does not describe it.
 func addressBookErrorResponse(c fiber.Ctx, err error) error {
 	if errors.Is(err, addressbook.ErrNotFound) {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "not_found"})
 	}
-	return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	logRequestFailure(c, "address book request failed", err)
+	return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal_error"})
 }
 
 // POST /api/v1/addressbooks
@@ -89,11 +94,11 @@ func (h *AddressBookHandler) Create(c fiber.Ctx) error {
 	ab, err := h.createUC.Execute(c.Context(), input)
 	if err != nil {
 		// User-input validation failures map to 400; genuine repository
-		// errors keep 500 so real failures are still easy to spot in logs.
+		// errors are a logged 500.
 		if errors.Is(err, addressbook.ErrNameRequired) {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 		}
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		return addressBookErrorResponse(c, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(ab)
@@ -108,7 +113,7 @@ func (h *AddressBookHandler) List(c fiber.Ctx) error {
 
 	list, err := h.listUC.Execute(c.Context(), userID)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		return addressBookErrorResponse(c, err)
 	}
 
 	return c.JSON(fiber.Map{"addressbooks": list})
@@ -121,14 +126,14 @@ func (h *AddressBookHandler) Get(c fiber.Ctx) error {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "unauthorized"})
 	}
 
-	id, ok := h.resolveOwnedAddressBookID(c, userID)
-	if !ok {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "not_found"})
+	id, err := resolveOwnedAddressBookID(c, h.addressBookRepo, userID)
+	if err != nil {
+		return addressBookErrorResponse(c, err)
 	}
 
 	ab, err := h.getUC.Execute(c.Context(), id, userID)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		return addressBookErrorResponse(c, err)
 	}
 	if ab == nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "not_found"})
@@ -144,9 +149,9 @@ func (h *AddressBookHandler) Update(c fiber.Ctx) error {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "unauthorized"})
 	}
 
-	id, ok := h.resolveOwnedAddressBookID(c, userID)
-	if !ok {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "not_found"})
+	id, err := resolveOwnedAddressBookID(c, h.addressBookRepo, userID)
+	if err != nil {
+		return addressBookErrorResponse(c, err)
 	}
 
 	var req dto.UpdateAddressBookRequest
@@ -176,9 +181,9 @@ func (h *AddressBookHandler) Delete(c fiber.Ctx) error {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "unauthorized"})
 	}
 
-	id, ok := h.resolveOwnedAddressBookID(c, userID)
-	if !ok {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "not_found"})
+	id, err := resolveOwnedAddressBookID(c, h.addressBookRepo, userID)
+	if err != nil {
+		return addressBookErrorResponse(c, err)
 	}
 
 	var req dto.DeleteAddressBookRequest
@@ -207,9 +212,9 @@ func (h *AddressBookHandler) Export(c fiber.Ctx) error {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "unauthorized"})
 	}
 
-	id, ok := h.resolveOwnedAddressBookID(c, userID)
-	if !ok {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "not_found"})
+	id, err := resolveOwnedAddressBookID(c, h.addressBookRepo, userID)
+	if err != nil {
+		return addressBookErrorResponse(c, err)
 	}
 
 	data, filename, err := h.exportUC.Execute(c.Context(), id, userID)

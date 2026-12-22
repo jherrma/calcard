@@ -1,6 +1,7 @@
 package http
 
 import (
+	"errors"
 	"time"
 
 	"github.com/jherrma/caldav-server/internal/adapter/http/dto"
@@ -70,6 +71,9 @@ func (h *CardDAVCredentialHandler) Create(c fiber.Ctx) error {
 
 	output, err := h.createUC.Execute(c.Context(), u.ID, input)
 	if err != nil {
+		if errors.Is(err, apppassword.ErrDAVCredentialInternal) {
+			return davCredentialFailure(c, "Failed to create credential", err)
+		}
 		// Check for username conflict
 		if err.Error() == "username '"+req.Username+"' is already in use" {
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{
@@ -92,10 +96,7 @@ func (h *CardDAVCredentialHandler) List(c fiber.Ctx) error {
 
 	creds, err := h.listUC.Execute(c.Context(), u.ID)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error":   "internal_error",
-			"message": "Failed to list credentials",
-		})
+		return davCredentialFailure(c, "Failed to list credentials", err)
 	}
 
 	response := make([]dto.CardDAVCredentialResponse, len(creds))
@@ -134,11 +135,14 @@ func (h *CardDAVCredentialHandler) Revoke(c fiber.Ctx) error {
 	credUUID := c.Params("id")
 
 	err := h.revokeUC.Execute(c.Context(), u.ID, credUUID, c.IP(), c.Get("User-Agent"))
-	if err != nil {
+	if errors.Is(err, apppassword.ErrDAVCredentialNotFound) {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
 			"error":   "not_found",
 			"message": "Credential not found",
 		})
+	}
+	if err != nil {
+		return davCredentialFailure(c, "Failed to revoke credential", err)
 	}
 
 	return c.SendStatus(fiber.StatusNoContent)

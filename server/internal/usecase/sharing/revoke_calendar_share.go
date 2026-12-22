@@ -29,22 +29,13 @@ func (uc *RevokeCalendarShareUseCase) Execute(ctx context.Context, requestingUse
 		return err
 	}
 
-	// 2. Get share. The repository answers (nil, nil) for an unknown id; an
-	// error is a storage failure, not a missing share.
-	share, err := uc.shareRepo.GetByUUID(ctx, shareUUID)
+	// 2. Get share
+	share, err := loadCalendarShare(ctx, uc.shareRepo, calendarID, shareUUID)
 	if err != nil {
-		return fmt.Errorf("failed to load share: %w", err)
-	}
-	if share == nil {
-		return ErrCalendarShareNotFound
+		return err
 	}
 
-	// 3. Verify share belongs to calendar
-	if share.CalendarID != calendarID {
-		return ErrCalendarShareNotFound
-	}
-
-	// 4. Revoke (Delete)
+	// 3. Revoke (Delete)
 	if err := uc.shareRepo.Revoke(ctx, share.ID); err != nil {
 		return fmt.Errorf("failed to revoke share: %w", err)
 	}

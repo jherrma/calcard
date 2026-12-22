@@ -176,7 +176,11 @@ latest Go 1.27 patch release, matching the Dockerfile's `golang:1.27`.
   caller on `GET`/`PATCH`/`DELETE`/`export` — these are owner-only, and a foreign book answers
   byte-for-byte like an unknown one, checked before the body is parsed. The same goes for an
   unknown `:share_id` on `PATCH`/`DELETE /addressbooks/:id/shares/:share_id` (#279):
-  `{"error":"share not found"}`, as on the calendar share routes
+  `{"error":"share not found"}`, as on the calendar share routes; on both, a malformed `PATCH`
+  body does not turn it into a 400
+- A storage failure on the address-book, share, DAV-credential and calendar-list routes is a logged
+  500 with a generic body (`"error":"internal_error"`; the calendar list has its usual
+  `{status,message}`), never a 404, a 400 or the database's text (#310)
 
 ### API Response Shapes (Birthdays and contact dates, #254)
 

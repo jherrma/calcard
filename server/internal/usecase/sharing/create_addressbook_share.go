@@ -2,7 +2,6 @@ package sharing
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -11,30 +10,6 @@ import (
 	"github.com/jherrma/caldav-server/internal/domain/sharing"
 	"github.com/jherrma/caldav-server/internal/domain/user"
 )
-
-// ErrAddressBookShareLookup wraps a storage failure of the lookup for an
-// existing share (create, update, revoke). The handler answers it with a 500.
-var ErrAddressBookShareLookup = errors.New("failed to look up existing share")
-
-// ErrAddressBookShareNotFound is returned when the share addressed by the URL
-// does not exist or belongs to a different address book. The handler answers it
-// with a 404, like the calendar share routes (ErrCalendarShareNotFound).
-var ErrAddressBookShareNotFound = errors.New("share not found")
-
-// loadAddressBookShare loads the share a request names within an address book
-// whose ownership the caller has checked.
-func loadAddressBookShare(ctx context.Context, repo sharing.AddressBookShareRepository, addressBookID uint, shareUUID string) (*sharing.AddressBookShare, error) {
-	// The repository answers (nil, nil) for an unknown id; an error is a
-	// storage failure, not a missing share.
-	share, err := repo.GetByUUID(ctx, shareUUID)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrAddressBookShareLookup, err)
-	}
-	if share == nil || share.AddressBookID != addressBookID {
-		return nil, ErrAddressBookShareNotFound
-	}
-	return share, nil
-}
 
 type CreateAddressBookShareInput struct {
 	AddressBookID  uint   `json:"addressbook_id"`
@@ -78,39 +53,44 @@ func NewCreateAddressBookShareUseCase(
 
 func (uc *CreateAddressBookShareUseCase) Execute(ctx context.Context, requestingUserID uint, input CreateAddressBookShareInput) (*CreateAddressBookShareOutput, error) {
 	// 1. Verify address book ownership
-	ab, err := uc.addressBookRepo.GetByID(ctx, input.AddressBookID)
-	if err != nil || ab == nil {
-		return nil, fmt.Errorf("address book not found")
-	}
-	if ab.UserID != requestingUserID {
-		return nil, fmt.Errorf("permission denied")
+	ab, err := ownedAddressBook(ctx, uc.addressBookRepo, requestingUserID, input.AddressBookID)
+	if err != nil {
+		return nil, err
 	}
 
 	// 2. Find target user
+	// The lookups answer (nil, nil) for an unknown identifier; an error is a
+	// storage failure and must not read as "user not found".
 	targetUser, err := uc.userRepo.GetByEmail(ctx, input.UserIdentifier)
-	if err != nil || targetUser == nil {
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up user: %w", err)
+	}
+	if targetUser == nil {
 		// Try by username
 		targetUser, err = uc.userRepo.GetByUsername(ctx, input.UserIdentifier)
+		if err != nil {
+			return nil, fmt.Errorf("failed to look up user: %w", err)
+		}
 	}
-	if err != nil || targetUser == nil {
-		return nil, fmt.Errorf("user '%s' not found", input.UserIdentifier)
+	if targetUser == nil {
+		return nil, invalidSharef("user '%s' not found", input.UserIdentifier)
 	}
 
 	// 3. Validation
 	if targetUser.ID == requestingUserID {
-		return nil, fmt.Errorf("cannot share address book with yourself")
+		return nil, invalidSharef("cannot share address book with yourself")
 	}
 	if input.Permission != "read" && input.Permission != "read-write" {
-		return nil, fmt.Errorf("invalid permission")
+		return nil, invalidSharef("invalid permission")
 	}
 
 	// 4. Check existing share
 	existing, err := uc.shareRepo.GetByAddressBookAndUser(ctx, input.AddressBookID, targetUser.ID)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrAddressBookShareLookup, err)
+		return nil, fmt.Errorf("failed to look up existing share: %w", err)
 	}
 	if existing != nil {
-		return nil, fmt.Errorf("address book is already shared with this user")
+		return nil, invalidSharef("address book is already shared with this user")
 	}
 
 	// 5. Create share
@@ -122,7 +102,7 @@ func (uc *CreateAddressBookShareUseCase) Execute(ctx context.Context, requesting
 	}
 
 	if err := uc.shareRepo.Create(ctx, share); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to create share: %w", err)
 	}
 	if uc.birthdays != nil {
 		uc.birthdays.UsersChanged(ctx, targetUser.ID)

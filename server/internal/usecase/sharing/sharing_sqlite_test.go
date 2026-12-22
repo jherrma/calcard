@@ -11,6 +11,7 @@ import (
 	domainsharing "github.com/jherrma/caldav-server/internal/domain/sharing"
 	"github.com/jherrma/caldav-server/internal/domain/user"
 	"github.com/jherrma/caldav-server/internal/infrastructure/database"
+	addressbookuc "github.com/jherrma/caldav-server/internal/usecase/addressbook"
 	"github.com/jherrma/caldav-server/internal/usecase/sharing"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -277,7 +278,7 @@ func TestAddressBookShareLifecycle(t *testing.T) {
 	_, err = create.Execute(e.ctx, owner.ID, in(target.Email, "admin"))
 	assert.EqualError(t, err, "invalid permission")
 	_, err = create.Execute(e.ctx, stranger.ID, in(target.Email, "read"))
-	assert.EqualError(t, err, "permission denied")
+	assert.ErrorIs(t, err, addressbookuc.ErrNotFound, "a foreign book is an unknown one")
 	_, err = create.Execute(e.ctx, owner.ID, in("nobody", "read"))
 	assert.EqualError(t, err, "user 'nobody' not found")
 	require.Empty(t, e.bookShares(book.ID))
@@ -299,7 +300,7 @@ func TestAddressBookShareLifecycle(t *testing.T) {
 	_, err = update.Execute(e.ctx, owner.ID, book.ID, created.ID, sharing.UpdateAddressBookShareInput{Permission: "all"})
 	assert.EqualError(t, err, "invalid permission")
 	_, err = update.Execute(e.ctx, stranger.ID, book.ID, created.ID, sharing.UpdateAddressBookShareInput{Permission: "read-write"})
-	assert.EqualError(t, err, "permission denied")
+	assert.ErrorIs(t, err, addressbookuc.ErrNotFound, "a foreign book is an unknown one")
 	_, err = update.Execute(e.ctx, owner.ID, otherBook.ID, created.ID, sharing.UpdateAddressBookShareInput{Permission: "read-write"})
 	assert.EqualError(t, err, "share not found")
 	assert.Equal(t, "read", e.bookShares(book.ID)[0].Permission)
@@ -318,10 +319,10 @@ func TestAddressBookShareLifecycle(t *testing.T) {
 	assert.Equal(t, "target", listed.Shares[0].SharedWith.Username)
 	assert.Equal(t, "read-write", listed.Shares[0].Permission)
 	_, err = list.Execute(e.ctx, stranger.ID, book.ID)
-	assert.EqualError(t, err, "permission denied")
+	assert.ErrorIs(t, err, addressbookuc.ErrNotFound, "a foreign book is an unknown one")
 
 	// Revoke.
-	assert.EqualError(t, revoke.Execute(e.ctx, stranger.ID, book.ID, created.ID), "permission denied")
+	assert.ErrorIs(t, revoke.Execute(e.ctx, stranger.ID, book.ID, created.ID), addressbookuc.ErrNotFound)
 	assert.EqualError(t, revoke.Execute(e.ctx, owner.ID, otherBook.ID, created.ID), "share not found")
 	require.Len(t, e.bookShares(book.ID), 1)
 	require.NoError(t, revoke.Execute(e.ctx, owner.ID, book.ID, created.ID))

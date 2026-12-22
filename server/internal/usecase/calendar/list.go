@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/jherrma/caldav-server/internal/domain/calendar"
@@ -84,8 +85,12 @@ func (uc *ListCalendarsUseCase) Execute(ctx context.Context, userID uint) ([]*Ca
 
 	var shares []sharing.CalendarShare
 	if uc.shareRepo != nil {
-		// Owned calendars are still returned when the shares fail.
-		shares, _ = uc.shareRepo.FindCalendarsSharedWithUser(ctx, userID)
+		// A failure is an error: without the shares the list would look
+		// complete while calendars are missing (#310).
+		shares, err = uc.shareRepo.FindCalendarsSharedWithUser(ctx, userID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load shared calendars: %w", err)
+		}
 	}
 
 	// Every calendar's event count in one grouped query (#268) instead of a
