@@ -361,8 +361,9 @@ const form = reactive({
 // Birthday as Date object for DatePicker. The incoming vCard BDAY may be in the
 // basic form `YYYYMMDD` (e.g. `19850412`) or the extended form `YYYY-MM-DD`;
 // normalize to `YYYY-MM-DD` first so `new Date(...)` never yields an Invalid
-// Date (which would later save as `NaN-NaN-NaN`). See utils/vcardDate.ts.
-const initialBirthday = normalizeVCardDate(props.contact?.birthday);
+// Date (which would later save as `NaN-NaN-NaN`). See utils/vcardDate.ts. A
+// birthday without a year (`--05-01`) leaves the picker empty.
+const initialBirthday = normalizeVCardDate(props.contact && contactBirthday(props.contact));
 const birthdayDate = ref<Date | null>(
   initialBirthday ? new Date(initialBirthday + 'T00:00:00') : null
 );

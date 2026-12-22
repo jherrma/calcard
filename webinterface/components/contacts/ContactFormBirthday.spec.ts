@@ -13,11 +13,13 @@ import type { AddressBook, Contact, ContactFormData } from '~/types/contacts';
 
 mockNuxtImport('useAuthedImage', () => () => ({ value: null }));
 
-function mountContact(birthday?: string) {
+/** `read` is the birthday as the server reads it into `dates`. */
+function mountContact(birthday?: string, read = birthday) {
   const addressBooks = [{ ID: 1, UUID: 'ab-1', Name: 'Personal' } as unknown as AddressBook];
   const contact = {
     id: 'c-1', addressbook_id: '1', uid: 'u', formatted_name: 'John Doe',
-    given_name: 'John', family_name: 'Doe', birthday, created_at: '', updated_at: '',
+    given_name: 'John', family_name: 'Doe', birthday,
+    dates: read ? [{ label: 'Birthday', date: read, kind: 'birthday' }] : undefined, created_at: '', updated_at: '',
   } as Contact;
   const wrapper = mountForm(ContactForm, { props: { addressBooks, contact } });
   const input = () => wrapper.get<HTMLInputElement>('input[placeholder="Select date"]');
@@ -39,7 +41,22 @@ function mountContact(birthday?: string) {
 enableAutoUnmount(afterEach);
 
 describe('ContactForm birthday', () => {
-  it.each(['--0501', '0000-05-01', '1604-05-01', '1990-05-01', undefined])(
+  it.each(['--0501', '0000-05-01', '00000501', '1604-05-01'])(
+    'shows no date for a birthday without a year (%s) and leaves it out of the payload (#284)',
+    async (birthday) => {
+      const { input, submit } = mountContact(birthday, '--05-01');
+      expect(input().element.value).toBe('');
+      await input().trigger('focus');
+      await input().trigger('blur');
+      expect(await submit()).not.toHaveProperty('birthday');
+    },
+  );
+
+  it('shows a birthday with a year', () => {
+    expect(mountContact('19900501', '1990-05-01').input().element.value).toBe('1990-05-01');
+  });
+
+  it.each(['1990-05-01', undefined])(
     'leaves an untouched birthday (%s) out of the payload, also when the field was only visited',
     async (birthday) => {
       const { input, submit } = mountContact(birthday);

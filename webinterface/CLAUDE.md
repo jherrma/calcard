@@ -182,7 +182,7 @@ webinterface/
 │   ├── apiErrors.ts         # RETRY_HINT, httpErrorStatus, clientErrorMessage (the server's sentence for a 4xx): task and task-list writes (#170)
 │   ├── agendaLayout.ts      # Lane assignment for overlapping blocks on the day timeline
 │   ├── contactAvatar.ts     # Contact initials + deterministic avatar colour
-│   ├── contactDates.ts      # #254: contactDateDetail/Short/Relative (dates card texts), contactDatesBesideBirthday (contact page)
+│   ├── contactDates.ts      # #254: contactDateDetail/Short/Relative (dates card texts), contactDatesBesideBirthday (contact page), contactBirthday (contact page + form)
 │   ├── dashboardDates.ts    # Local-date primitives, month-range merging, week-start-aware month grid, CLOCK_INTERVAL_MS (the minute clock)
 │   ├── dialogs.ts           # DIALOG_BREAKPOINTS / TOAST_BREAKPOINTS: the one 640px rule of the task dialogs and the undo toast (the event dialogs have no breakpoint; ShareDialog uses 95vw)
 │   ├── dateFieldInput.ts    # Typed text of the date fields: parsing, incomplete input, focus and popup handling
@@ -596,6 +596,8 @@ through the preferences PATCH, a 400 shows the server's text.
   contacts store's books, as the dashboard's dates card), or `/contacts` when the book is not loaded.
 - `ContactForm` sends `birthday` only when the user changed the field (`ContactFormData.birthday` is optional):
   the picker cannot show a birthday without a year (`--0501`, `0000-05-01`), and an absent key leaves BDAY as it is.
+  Show a birthday through `contactBirthday` (the server's reading, `--MM-DD` without a year), never the raw
+  `contact.birthday`, which may hold a placeholder year (`0000`, `1604`) (#284).
 
 ### Reminders (#169)
 
