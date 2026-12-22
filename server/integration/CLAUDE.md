@@ -27,7 +27,7 @@ CALCARD_TEST_DB_DRIVER=postgres CALDAV_DB_HOST=127.0.0.1 CALDAV_DB_PORT=5432 \
   go test -tags=integration ./integration/...
 ```
 
-In CI (`.github/workflows/ci.yml`) the suite runs as two shards per driver: `.github/scripts/integration-shard.sh <index> <count>` takes the top-level `func TestXxx(t *testing.T)` names from the files here, sorts them and deals them round-robin into `-run` patterns. Each shard is its own `go test` process with its own server and database, so a test must never rely on state another test left behind. Run one shard locally with `.github/scripts/integration-shard.sh 0 2`.
+In CI (`.github/workflows/ci.yml`) the suite runs as two shards per driver: `.github/scripts/integration-shard.sh <index> <count>` takes the top-level test names that `go test -tags=integration -list '^Test' ./integration/...` reports (every package under `integration/`, whatever the signature), sorts them with `LC_ALL=C` and deals them round-robin into `-run` patterns; it fails when the list is empty. Each shard is its own `go test` process with its own server and database, so a test must never rely on state another test left behind. Run one shard locally with `.github/scripts/integration-shard.sh 0 2`.
 
 ## How the server is started
 
