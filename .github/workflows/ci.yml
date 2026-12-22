@@ -32,8 +32,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7.1.0
         with:
-          # The Dockerfile's golang:1.26, at its latest patch release.
-          go-version: "1.26"
+          # The Dockerfile's golang:1.27, at its latest patch release.
+          go-version: "1.27"
           check-latest: true
           cache-dependency-path: server/go.sum
       - run: go build ./...
@@ -58,8 +58,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7.1.0
         with:
-          # The Dockerfile's golang:1.26, at its latest patch release.
-          go-version: "1.26"
+          # The Dockerfile's golang:1.27, at its latest patch release.
+          go-version: "1.27"
           check-latest: true
           cache-dependency-path: server/go.sum
       - run: .github/scripts/integration-shard.sh ${{ matrix.shard }} 2
@@ -97,8 +97,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7.1.0
         with:
-          # The Dockerfile's golang:1.26, at its latest patch release.
-          go-version: "1.26"
+          # The Dockerfile's golang:1.27, at its latest patch release.
+          go-version: "1.27"
           check-latest: true
           cache-dependency-path: server/go.sum
       # The repository/database tests go with the shorter shard.
@@ -159,8 +159,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7.1.0
         with:
-          # The Dockerfile's golang:1.26, at its latest patch release.
-          go-version: "1.26"
+          # The Dockerfile's golang:1.27, at its latest patch release.
+          go-version: "1.27"
           check-latest: true
           cache-dependency-path: server/go.sum
       - uses: actions/setup-python@v7.1.0

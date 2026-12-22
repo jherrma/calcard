@@ -61,7 +61,7 @@ cd docker-compose && docker compose -f docker-compose.postgres.yml up
 
 ## Key Technologies
 
-- **Backend**: Go 1.22+, Fiber v3, GORM
+- **Backend**: Go 1.27+, Fiber v3, GORM
 - **Database**: SQLite (default), PostgreSQL (production)
 - **Protocols**: CalDAV (RFC 4791), CardDAV (RFC 6352), WebDAV-Sync
 - **Auth**: JWT, OAuth2/OIDC
