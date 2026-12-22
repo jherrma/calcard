@@ -53,7 +53,7 @@ The domain layer defines:
 
 - `addressbook.go` — AddressBook entity. Serialised raw (PascalCase) by the REST handlers, so `UserID`, `DeletedAt` and the preloaded owner row `User` are all `json:"-"` (P03 / F01) — a sharee must learn neither the owner's numeric id nor their account.
 - `address_object.go` — CardDAV address object (vCard data, ETag).
-- `contact_date.go`, `contact_date_write.go` — contact dates (#254): `ContactDate` (table `contact_dates`), `ParseDateValue` / `ParseContactDates` (BDAY, ANNIVERSARY, Apple X-ABDATE + X-ABLabel; the no-year rules), `OccurrenceIn` (Feb 29 → Feb 28), `AgeIn`, `ReminderOption`, `WriteContactDates`, and the interfaces `ContactDateRepository` and `BirthdaySync`.
+- `contact_date.go`, `contact_date_write.go` — contact dates (#254): `ContactDate` (table `contact_dates`), `ParseDateValue` / `ParseContactDates` (BDAY, ANNIVERSARY, Apple X-ABDATE + X-ABLabel; the no-year rules), `OccurrenceIn` (Feb 29 → Feb 28), `AgeIn`, `ReminderOption`, `WriteContactDates`, `SetBirthday`, and the interfaces `ContactDateRepository` and `BirthdaySync`.
 - `photo.go` — Contact photo model.
 - `sync_changelog.go` — WebDAV-Sync change tracking for contacts.
 - `repository.go` — Repository interfaces for address books, contacts, and sync.

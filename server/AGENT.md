@@ -34,7 +34,7 @@ The entrypoint (`cmd/server/main.go`) follows this sequence:
 4. Handle CLI commands (e.g., `./server migrate` for manual migrations).
 5. Auto-migrate database schema if `database.auto_migrate` is enabled.
 6. Initialize Fiber server, register routes (dependency injection happens in `infrastructure/server/routes.go`), and start listening.
-7. `Server.startBackground` starts the background jobs `SetupRoutes` built (`BackgroundServices`): the subscription worker (`subscriptions.enabled`, `worker_interval > 0`), the alarm acknowledgement cleanup (`alarms.cleanup_interval > 0`, #169; keys in `CONFIGURATION.md`, "Alarms Section") and the birthday calendars (#254, always: a rebuild of every user's birthday calendar at start and every 24 h). Each runs in its own goroutine under one cancellable context; none starts when both are off (the subscription worker disabled and `alarms.cleanup_interval` 0). Shutdown cancels the context and waits for all of them before the database closes.
+7. `Server.startBackground` starts the background jobs `SetupRoutes` built (`BackgroundServices`): the subscription worker (`subscriptions.enabled`, `worker_interval > 0`), the alarm acknowledgement cleanup (`alarms.cleanup_interval > 0`, #169; keys in `CONFIGURATION.md`, "Alarms Section") and the birthday calendars (#254, always: a rebuild of every user's birthday calendar at start and every 24 h). Each runs in its own goroutine under one cancellable context; with the subscription worker disabled and `alarms.cleanup_interval` 0, only the birthday job runs. Shutdown cancels the context and waits for all of them before the database closes.
 
 ## API Surface
 
@@ -125,7 +125,8 @@ DAV client stored (a second date labelled "birthday", a label over 100 character
 and new entries are validated (`contactuc.ToDomainDates`), after the 404 for an unknown contact. Editing a date labelled
 "birthday" that is not the birthday needs its `is_birthday: false`. A date line that does not parse is not listed and
 goes with the next `dates` write. A REST edit without `dates` keeps
-every date line and an unchanged BDAY byte for byte. MCP has the same `dates`: every contact output
+every date line and, when the birthday did not change, every BDAY byte for byte; a changed or emptied `birthday`
+replaces or removes every BDAY, grouped ones included, with their parameters (`addressbook.SetBirthday`). MCP has the same `dates`: every contact output
 (`get_contacts`, `search_contacts`, `contacts://{id}`, the `create_`/`update_contact` answers) carries them in
 the REST shape, and `create_contact`/`update_contact` take them through the same use cases (absent or null =
 untouched, an array = the whole set, `contactuc.ErrInvalidInput` answered with its bare REST message), after

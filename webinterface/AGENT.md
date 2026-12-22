@@ -56,7 +56,7 @@ webinterface/
 │   │   ├── EventForm.vue          # Shared form for create/edit (summary, dates, recurrence)
 │   │   ├── EventCreateDialog.vue  # Dialog wrapping EventForm for new events
 │   │   ├── EventEditDialog.vue    # Dialog wrapping EventForm for editing
-│   │   ├── EventDetailDialog.vue  # Read-only event details
+│   │   ├── EventDetailDialog.vue  # Event details; Edit and Delete only with `editable` (the page's isCalendarEditable)
 │   │   ├── CalendarSettingsDialog.vue # General / Sharing / Public Access / Integration + delete. `kind="tasks"` (#170) = task-list copy,
 │   │   │                          #   no Timezone, no Public Access, changed fields only; without it unchanged; exposes confirmDelete(cal)
 │   │   └── RecurrenceScopeDialog.vue  # "This event / All events / This and future"
@@ -94,12 +94,14 @@ webinterface/
 │   │   ├── TodayAgendaCard.vue    # Day timeline with lane-split overlapping events
 │   │   ├── UpcomingEventsCard.vue # Next 7 occurrences (GET /events/upcoming) with Today/Tomorrow labels; `failed` = a
 │   │   │                          #   warning above the kept list, never the "No upcoming events" empty state
+│   │   ├── UpcomingDatesCard.vue  # Birthdays and contact dates of the next 30 days (GET /contact-dates/upcoming, #254)
 │   │   ├── MiniCalendarCard.vue   # 6x7 month grid with event dots + month navigation
 │   │   ├── RecentContactsCard.vue # Most recently updated contacts
 │   │   ├── RecentContactRow.vue   # Single row of the above
 │   │   └── QuickStatsCard.vue     # Calendars / events this month / open tasks / address books / contacts; open tasks =
 │   │                              #   summary.open (#170), null = pulse while asked for, else "—" (never 0)
 │   ├── settings/
+│   │   ├── BirthdayCalendarBooks.vue # → <LazySettingsBirthdayCalendarBooks>  "show in birthday calendar" switch per shared address book (#254)
 │   │   ├── DavCredentialManager.vue # → <SettingsDavCredentialManager>  CalDAV / CardDAV credential pages
 │   │   └── DavUrlBox.vue          # → <SettingsDavUrlBox>  copyable DAV URLs + which login to use
 │   ├── sharing/                   # Resource-agnostic sharing UI (story 043)
@@ -166,6 +168,7 @@ webinterface/
 │   ├── apiErrors.ts         # RETRY_HINT, httpErrorStatus, clientErrorMessage (the server's sentence for a 4xx): task and task-list writes (#170)
 │   ├── agendaLayout.ts      # Lane assignment for overlapping blocks on the day timeline
 │   ├── contactAvatar.ts     # Contact initials + deterministic avatar colour
+│   ├── contactDates.ts      # #254: contactDateDetail/Short/Relative (dates card texts), contactDatesBesideBirthday (contact page)
 │   ├── dashboardDates.ts    # Local-date primitives, month-range merging, week-start-aware month grid, CLOCK_INTERVAL_MS (the minute clock)
 │   ├── dialogs.ts           # DIALOG_BREAKPOINTS / TOAST_BREAKPOINTS: the one 640px rule of the task dialogs and the undo toast (the event dialogs have no breakpoint; ShareDialog uses 95vw)
 │   ├── davUrls.ts           # davOrigin() / davHomeUrl(): the URLs DAV clients are configured with
@@ -562,7 +565,8 @@ through the preferences PATCH, a 400 shows the server's text.
 ### Birthdays and contact dates (#254)
 
 - The server's generated "Birthdays" calendar comes with `generated: true` in `GET /calendars`. It is read-only:
-  `writableCalendars` and the calendar page's `isCalendarEditable` leave it out, its sidebar menu offers only
+  `writableCalendars` (which the .ics import target narrows to own calendars) and the calendar page's
+  `isCalendarEditable` (drag, resize, the detail dialog's Edit and Delete) leave it out, its sidebar menu offers only
   Edit and Public link (`ShareDialog` `public-link-only`), and `CalendarSettingsDialog` hides Sharing and Delete.
 - Dashboard: `DashboardUpcomingDatesCard` shows `GET /api/v1/contact-dates/upcoming` (30 days,
   `dashboardStore.fetchUpcomingDates`, part of `refresh()`); display helpers in `utils/contactDates.ts`.

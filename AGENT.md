@@ -44,14 +44,14 @@ This is a CalDAV/CardDAV server project with a Go backend and Nuxt 4 web interfa
     │   ├── contacts/        # ContactsSidebar, ContactListItem, AlphabetNavigation
     │   ├── tasks/           # TasksSidebar, TaskToolbar, TaskQuickAdd, TaskList, TaskGroupHeader, TaskRow, TaskCheck,
     │   │                    #   TaskEmptyState, TaskForm, Task*Dialog, AddTaskListDialog, TaskListSettingsDialog (#170)
-    │   ├── dashboard/       # WidgetCard, TodayAgendaCard, UpcomingEventsCard, MiniCalendarCard, RecentContacts*, QuickStatsCard
-    │   ├── settings/        # DavCredentialManager, DavUrlBox (copyable /dav/<username>/… URLs)
+    │   ├── dashboard/       # WidgetCard, TodayAgendaCard, UpcomingEventsCard, UpcomingDatesCard (#254), MiniCalendarCard, RecentContacts*, QuickStatsCard
+    │   ├── settings/        # DavCredentialManager, DavUrlBox (copyable /dav/<username>/… URLs), BirthdayCalendarBooks (#254)
     │   ├── sharing/         # SharePanel, PublicLinkPanel, ShareDialog (calendars + address books)
     │   └── common/          # AppHeader, AppSidebar (Tasks entry + overdue badge), GlobalSearch, Search*, HighlightText, ThemeToggle,
     │                        #   LoadingSpinner, SkeletonList, ActionToast ("Task completed" + Undo), ReminderToast (#169), ReminderField (#169, event form)
     ├── stores/              # Pinia stores: alarms (#169 reminders), auth, calendars, contacts, dashboard, preferences, search, sharing, tasks
     ├── composables/         # useApi, useAppToast, useTheme (light/dark/system), useAccentColor — both singletons
-    ├── utils/               # Auto-imported helpers: dashboardDates, agendaLayout, contactAvatar, theme, accent, tasks, taskForm, taskLists, alarmSchedule, …
+    ├── utils/               # Auto-imported helpers: dashboardDates, agendaLayout, contactAvatar, contactDates, theme, accent, tasks, taskForm, taskLists, alarmSchedule, …
     ├── middleware/           # auth (requires login), guest (redirects if logged in)
     ├── layouts/             # default (sidebar + header), auth (centered card)
     ├── types/               # TypeScript interfaces: auth, calendar, contacts, search, api, tasks, alarms

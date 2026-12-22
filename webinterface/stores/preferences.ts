@@ -130,13 +130,6 @@ export const usePreferencesStore = defineStore('preferences', {
       return isAccentColor(stored) ? stored : DEFAULT_ACCENT_COLOR;
     },
 
-    /**
-     * The weekday weeks start on, read by the calendar page (FullCalendar's
-     * `firstDay`), the dashboard mini calendar, the recurrence weekday picker
-     * and PrimeVue's date pickers, so they all agree. Matched against the exact
-     * strings the server stores rather than parsed, so `"01"` or `"3"` fall
-     * back to Sunday instead of becoming a week start nothing else offers.
-     */
     /** The birthday reminder setting (#254); an unknown stored value reads as the default. */
     birthdayReminder(state: PreferencesState): ContactDateReminder {
       return reminderOrDefault(state.preferences[PREF_BIRTHDAY_REMINDER]);
@@ -147,6 +140,13 @@ export const usePreferencesStore = defineStore('preferences', {
       return reminderOrDefault(state.preferences[PREF_CONTACT_DATE_REMINDER]);
     },
 
+    /**
+     * The weekday weeks start on, read by the calendar page (FullCalendar's
+     * `firstDay`), the dashboard mini calendar, the recurrence weekday picker
+     * and PrimeVue's date pickers, so they all agree. Matched against the exact
+     * strings the server stores rather than parsed, so `"01"` or `"3"` fall
+     * back to Sunday instead of becoming a week start nothing else offers.
+     */
     firstDayOfWeek(state: PreferencesState): FirstDayOfWeek {
       const stored = state.preferences[PREF_FIRST_DAY_OF_WEEK];
       const match = FIRST_DAY_OF_WEEK_OPTIONS.find(o => String(o.value) === stored);
