@@ -25,12 +25,19 @@ func removeDatesExcept(card vcard.Card, keep map[*vcard.Field]bool) {
 // SetBirthday makes value the card's only BDAY, or removes the birthday when
 // value is empty. Every stored BDAY goes, grouped ones included, with its
 // parameters (an X-APPLE-OMIT-YEAR describes the old value only) and with the
-// X-ABLabel of a group that held nothing else.
-func SetBirthday(card vcard.Card, value string) {
+// X-ABLabel of a group that held nothing else. reminder, when not empty, is the
+// new date's own reminder: a caller that moves the birthday passes the one the
+// contact had (BirthdayOf), so it fires for the new date.
+func SetBirthday(card vcard.Card, value, reminder string) {
 	removeFieldsExcept(card, nil, vcard.FieldBirthday)
-	if value != "" {
-		card.SetValue(vcard.FieldBirthday, value)
+	if value == "" {
+		return
 	}
+	params := make(vcard.Params)
+	if reminder != "" {
+		params.Set(ParamReminder, reminder)
+	}
+	card.Set(vcard.FieldBirthday, &vcard.Field{Value: value, Params: params})
 }
 
 // removeFieldsExcept deletes the named properties of card that are not in keep,

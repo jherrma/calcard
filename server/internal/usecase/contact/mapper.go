@@ -124,15 +124,18 @@ func applyContactToCard(card vcard.Card, c *contact.Contact) {
 	// the stored ones so an unchanged date keeps its line. The Birthday field
 	// still applies when the list has no birthday. Validated by the use cases.
 	// Without a list, a birthday that is still the one ToContact read leaves
-	// every BDAY line alone (group, parameters, further BDAYs).
+	// every BDAY line alone (group, parameters, further BDAYs); a changed one
+	// keeps the reminder of the birthday it replaces.
+	stored := addressbook.ParseContactDates(card)
+	oldBirthday, _ := addressbook.BirthdayOf(stored)
 	if c.Dates != nil {
-		rows, _ := ToDomainDates(c.Dates, addressbook.ParseContactDates(card))
+		rows, _ := ToDomainDates(c.Dates, stored)
 		addressbook.WriteContactDates(card, rows)
 		if _, ok := addressbook.BirthdayOf(rows); !ok {
-			addressbook.SetBirthday(card, c.Birthday)
+			addressbook.SetBirthday(card, c.Birthday, oldBirthday.Reminder)
 		}
 	} else if c.Birthday != card.PreferredValue(vcard.FieldBirthday) {
-		addressbook.SetBirthday(card, c.Birthday)
+		addressbook.SetBirthday(card, c.Birthday, oldBirthday.Reminder)
 	}
 
 	// Clear the managed fields before re-writing them, but only the plain

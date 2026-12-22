@@ -493,6 +493,65 @@ func TestStoredContactDatesOverTheWire(t *testing.T) {
 	assert.Equal(t, wantEvents(person{"Twice", 5, 5, 1990}), birthdayEvents(t, token, cal.UUID))
 }
 
+// TestChangedBirthdayKeepsItsReminder: a birthday's own reminder follows the
+// birthday when the plain birthday field (what the web form sends) changes it,
+// over REST and MCP, and the generated events of the new date carry it.
+func TestChangedBirthdayKeepsItsReminder(t *testing.T) {
+	email := "bday-reminder@example.test"
+	token := registerAndLogin(t, email, "BirthdayPass!123", "Reminder")
+	_, abUUID := createAddressBook(t, token, "Book")
+	davUser, davPass := createAppPassword(t, token, "reminder-dav")
+	id := createContactJSON(t, token, abUUID, map[string]any{"formatted_name": "Rita", "birthday": "1990-05-05"})
+	contactURL := "/addressbooks/" + abUUID + "/contacts/" + id
+	patch := func(body map[string]any) {
+		t.Helper()
+		status, answer := restCall(t, http.MethodPatch, contactURL, token, body)
+		require.Equalf(t, http.StatusOK, status, "%s", answer)
+	}
+	cal := birthdayCalendarOf(t, token)
+	year := time.Now().UTC().Year()
+	// event is this year's event: its DTSTART line and its VALARM block (whose text
+	// has the age, so the birth year stays the same below).
+	event := func() (string, string) {
+		t.Helper()
+		status, _, body := davCall(t, http.MethodGet,
+			davURL(davUser, "calendars", cal.Path, fmt.Sprintf("birthday-%s-%d.ics", id, year)), email, davPass, "", nil)
+		require.Equalf(t, http.StatusOK, status, "%s", body)
+		ics := string(body)
+		_, rest, ok := strings.Cut(ics, "BEGIN:VALARM\r\n")
+		require.Truef(t, ok, "no VALARM in %s", ics)
+		alarm, _, _ := strings.Cut(rest, "END:VALARM")
+		_, start, _ := strings.Cut(ics, "DTSTART")
+		start, _, _ = strings.Cut(start, "\r\n")
+		return start, alarm
+	}
+	_, byDefault := event()
+	require.Contains(t, byDefault, "TRIGGER:PT9H")
+
+	patch(map[string]any{"dates": []map[string]any{{"label": "Birthday", "date": "1990-05-05", "reminder": "day_before_0900"}}})
+	start, alarm := event()
+	require.Equal(t, fmt.Sprintf(";VALUE=DATE:%d0505", year), start)
+	require.Contains(t, alarm, "TRIGGER:-PT15H")
+
+	patch(map[string]any{"birthday": "1990-06-07"})
+	start, moved := event()
+	assert.Equal(t, fmt.Sprintf(";VALUE=DATE:%d0607", year), start)
+	assert.Equal(t, alarm, moved)
+	assert.Equal(t, wantEvents(person{"Rita", 6, 7, 1990}), birthdayEvents(t, token, cal.UUID))
+
+	mustMCPTool(t, mcpToken(t, token, "reminder"), "update_contact", map[string]any{"contact_id": id, "birthday": "1990-08-09"})
+	start, moved = event()
+	assert.Equal(t, fmt.Sprintf(";VALUE=DATE:%d0809", year), start)
+	assert.Equal(t, alarm, moved)
+
+	// Cleared, the reminder goes with the birthday.
+	patch(map[string]any{"birthday": ""})
+	assert.Empty(t, birthdayEvents(t, token, cal.UUID))
+	patch(map[string]any{"birthday": "1990-05-05"})
+	_, alarm = event()
+	assert.Equal(t, byDefault, alarm)
+}
+
 // contactIDByName finds a contact's UUID in a book by its formatted name.
 func contactIDByName(t *testing.T, token, abUUID, name string) string {
 	t.Helper()

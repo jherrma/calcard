@@ -128,7 +128,9 @@ and new entries are validated (`contactuc.ToDomainDates`), after the 404 for an 
 "birthday" that is not the birthday needs its `kind: "other"`, else it becomes the birthday (a 400 next to one). A date line that does not parse is not listed and
 goes with the next `dates` write. A REST edit without `dates` keeps
 every date line and, when the birthday did not change, every BDAY byte for byte; a changed or emptied `birthday`
-replaces or removes every BDAY, grouped ones included, with their parameters (`addressbook.SetBirthday`). MCP has the same `dates`: every contact output
+replaces or removes every BDAY, grouped ones included, with their parameters (`addressbook.SetBirthday`), except that a
+changed birthday keeps its own `X-CALCARD-REMINDER`, so the reminder fires for the new date. In `dates` the reminder is
+part of the entry: one without `reminder` gets the user's default. MCP has the same `dates`: every contact output
 (`get_contacts`, `search_contacts`, `contacts://{id}`, the `create_`/`update_contact` answers) carries them in
 the REST shape, and `create_contact`/`update_contact` take them through the same use cases (absent or null =
 untouched, an array = the whole set, `contactuc.ErrInvalidInput` answered with its bare REST message), after

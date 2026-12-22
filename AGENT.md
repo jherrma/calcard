@@ -186,7 +186,8 @@ latest Go 1.26 patch release, matching the Dockerfile's `golang:1.26`.
   the label ("Birthday" may label an `other` date). Optional on input: absent, the label Birthday or Anniversary (any case)
   picks it, else `other`; `birthday`/`anniversary` need the label of that name. The birthday is
   always `yearly: true`, a `false` sent for it is ignored. Sending `dates` replaces every date; omit it to leave them alone. An
-  entry sent back as it was read is kept as stored and never refused; a bad new or changed one is a 400 `{ "error": … }`
+  entry sent back as it was read is kept as stored and never refused; a bad new or changed one is a 400 `{ "error": … }`.
+  A birthday changed through the plain `birthday` field keeps its own reminder; a `dates` entry without `reminder` gets the default
 - `GET /api/v1/addressbooks` items carry `show_in_birthday_calendar`; `PUT /api/v1/addressbooks/:uuid/birthday-calendar`
   `{ "show_in_birthday_calendar": bool }` → 200 the same body (raw JSON); only for a book shared with the caller
   (own book 400, not shared 404)

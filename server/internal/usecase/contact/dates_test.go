@@ -138,6 +138,66 @@ func TestPatchWithAChangedBirthday(t *testing.T) {
 	}
 }
 
+// A birthday moved through the plain birthday field keeps its own reminder,
+// which then fires for the new date, and nothing else of the old line: an
+// omitted year must not hide the new one. Clearing the birthday drops it (#254).
+func TestPatchWithAChangedBirthdayKeepsItsReminder(t *testing.T) {
+	const other = "item2.X-ABDATE;X-CALCARD-REMINDER=none:2015-08-01\r\nitem2.X-ABLABEL:Party\r\n"
+	party := []contact.ContactDate{{Label: "Party", Date: "2015-08-01", Reminder: strp("none")}}
+	for name, c := range map[string]struct {
+		stored, reminder string
+	}{
+		"plain":              {"BDAY;X-CALCARD-REMINDER=day_before_0900:1980-05-01\r\n", "day_before_0900"},
+		"none":               {"BDAY;X-CALCARD-REMINDER=none:1980-05-01\r\n", "none"},
+		"grouped":            {"item1.BDAY;X-CALCARD-REMINDER=same_day_0600:1980-05-01\r\nitem1.X-ABLABEL:Born\r\n", "same_day_0600"},
+		"no year":            {"BDAY;VALUE=date;X-APPLE-OMIT-YEAR=1604;X-CALCARD-REMINDER=none:1604-05-01\r\n", "none"},
+		"omits the new year": {"BDAY;X-APPLE-OMIT-YEAR=1980;X-CALCARD-REMINDER=none:1980-05-01\r\n", "none"},
+		"the one shown":      {"BDAY;X-CALCARD-REMINDER=none:foo\r\nBDAY;X-CALCARD-REMINDER=same_day_0600:1980-05-01\r\n", "same_day_0600"},
+		"unknown option":     {"BDAY;X-CALCARD-REMINDER=weekly:1980-05-01\r\n", ""},
+	} {
+		// Without dates, and with a list that leaves the birthday to the field.
+		for how, dates := range map[string][]contact.ContactDate{"birthday only": nil, "with dates": party} {
+			for _, value := range []string{"1980-06-02", "--06-02", ""} {
+				t.Run(name+", "+how+", to "+value, func(t *testing.T) {
+					want := ""
+					if value != "" {
+						want = "BDAY:" + value + "\r\n"
+						if c.reminder != "" {
+							want = "BDAY;X-CALCARD-REMINDER=" + c.reminder + ":" + value + "\r\n"
+						}
+					}
+					stored := vcardWith(c.stored + other)
+					read, err := ToContact(stored)
+					require.NoError(t, err)
+					read.Dates, read.Birthday = dates, value
+					patched, err := PatchVCard(stored, read)
+					require.NoError(t, err)
+					assert.Equal(t, dateLines(vcardWith(want+other)), dateLines(patched))
+
+					row, ok := addressbook.BirthdayOf(addressbook.ParseContactDatesFromVCard(patched))
+					require.Equal(t, value != "", ok)
+					if ok {
+						assert.Equal(t, value, row.DateString(), "a year is not hidden")
+						assert.Equal(t, c.reminder, row.Reminder)
+					}
+				})
+			}
+		}
+	}
+}
+
+// In dates, reminder is part of the entry: a birthday entry without one has the
+// user's default reminder, whatever the stored birthday had (#254).
+func TestDatesEntryWithoutReminderHasTheDefault(t *testing.T) {
+	stored := vcardWith("BDAY;X-CALCARD-REMINDER=none:1980-05-01\r\n")
+	for _, date := range []string{"1980-05-01", "1980-06-02"} {
+		patched, err := PatchVCard(stored, &contact.Contact{UID: "u", FormattedName: "A",
+			Dates: []contact.ContactDate{{Label: "Birthday", Date: date}}})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"BDAY:" + date}, dateLines(patched))
+	}
+}
+
 func vcardWith(lines string) string {
 	return "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:u\r\nFN:A\r\n" + lines + "END:VCARD\r\n"
 }
