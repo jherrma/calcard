@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.data import PROPFIND_COLLECTION, PROPFIND_LIST, ics_event, sync_body, vcard
+from harness.data import (PROPFIND_COLLECTION, PROPFIND_LIST, ics_event, ics_todo, proppatch_displayname, sync_body,
+                          vcard)
 from harness.session import ZERO_UUID, SetupFailed
 from harness.xml import lp, xstr
 
@@ -30,6 +31,20 @@ def sh(e2e, u1, u2):
 
 def _share_cal(user, uuid, identifier, permission):
     return user.api("POST", f"/calendars/{uuid}/shares", json={"user_identifier": identifier, "permission": permission})
+
+
+def _share_ab(user, uuid, identifier, permission):
+    return user.api("POST", f"/addressbooks/{uuid}/shares", json={"user_identifier": identifier, "permission": permission})
+
+
+def _bad_share_update(t, u1, base, share_id, keeps):
+    """An unknown permission on a share PATCH is a 400 and leaves the share at KEEPS."""
+    for bad in ("admin", "owner", "write"):
+        t.status(u1.api("PATCH", f"{base}/shares/{share_id}", json={"permission": bad}), 400, msg=f"permission '{bad}'")
+    r = u1.api("GET", f"{base}/shares")
+    if t.status(r, 200):
+        t.jq(r, lambda j: [s["permission"] for s in j["shares"] if s["id"] == share_id] == [keeps],
+             f"a refused update leaves the share at '{keeps}'")
 
 
 def _selected(items, key, value):
@@ -181,15 +196,24 @@ def test_cal_readwrite(t, e2e, u1, u2, sh, st):
     t.xpath(r, lp("current-user-privilege-set", "**", "write"), "a read-write share advertises write")
 
 
+def test_cal_update_invalid(t, u1, sh, st):
+    """calendar share: an update with an unknown permission is refused (400)"""
+    t.need(st, "share_id", "dav_col")
+    _bad_share_update(t, u1, f"/calendars/{sh.uuid}", st.share_id, "read-write")
+
+
 def test_cal_sharee_limits(t, e2e, u1, u2, sh, st):
-    """sharee cannot rename, re-share or delete the calendar"""
-    t.need(st, "share_id")
+    """sharee cannot rename, re-share or delete the calendar, not even with a read-write share"""
+    t.need(st, "share_id", "dav_col")
+    r = u2.api("GET", "/calendars/")
+    t.jq(r, lambda j: [c["permission"] for c in _selected(j["calendars"], "uuid", sh.uuid)] == ["read-write"],
+         "precondition: the share is read-write by now")
     t.status(u2.api("PATCH", f"/calendars/{sh.uuid}", json='{"name":"renamed by sharee"}'), 404,
                    msg="sharee renaming the calendar")
-    r = u2.dav("PROPPATCH", getattr(st, "dav_col", ""),
-               xml='<?xml version="1.0" encoding="utf-8"?><d:propertyupdate xmlns:d="DAV:"><d:set><d:prop>'
-                   '<d:displayname>renamed by sharee</d:displayname></d:prop></d:set></d:propertyupdate>')
+    r = u2.dav("PROPPATCH", st.dav_col, xml=proppatch_displayname("renamed by sharee"))
     t.status(r, 403, msg="sharee PROPPATCH on the shared collection")
+    # A read-write share may delete events, never the owner's collection.
+    t.status(u2.dav("DELETE", st.dav_col), 403, msg="sharee DAV DELETE of the shared collection")
     r = u2.api("POST", f"/calendars/{sh.uuid}/shares", json={"user_identifier": u1.email, "permission": "read"})
     t.status(r, 404, msg="a sharee cannot create shares")
     t.status(u2.api("DELETE", f"/calendars/{sh.uuid}", json='{"confirmation":"DELETE"}'), 404,
@@ -200,6 +224,7 @@ def test_cal_sharee_limits(t, e2e, u1, u2, sh, st):
     if not t.status(r, 200):
         return
     t.json(r, "name", e2e.uniq("shared-cal"), "the calendar must be untouched")
+    t.status(u1.api("GET", f"/calendars/{sh.uuid}/events/{sh.ev}"), 200, msg="and so must its events")
 
 
 def test_cal_revoke(t, u1, u2, sh, st):
@@ -259,6 +284,15 @@ def test_ab_create(t, e2e, u1, u2, sh, st):
     t.status(u2.api("GET", f"/addressbooks/{sh.ab_uuid}/shares"), 404, msg="a sharee cannot list the shares")
 
 
+def test_ab_duplicate(t, u1, u2, sh, st):
+    """address-book share: duplicate share and unknown permissions are refused (400)"""
+    t.need(st, "ab_share")
+    t.status(_share_ab(u1, sh.ab_uuid, u2.email, "read"), 400, msg="a second share for the same user")
+    r = u1.api("GET", f"/addressbooks/{sh.ab_uuid}/shares")
+    t.jq(r, lambda j: [s["permission"] for s in j["shares"]] == ["read-write"], "still exactly the one share, unchanged")
+    _bad_share_update(t, u1, f"/addressbooks/{sh.ab_uuid}", st.ab_share, "read-write")
+
+
 def test_ab_sharee_rest(t, u1, u2, sh, st):
     """sharee sees the address book over REST"""
     t.need(st, "ab_share")
@@ -296,13 +330,20 @@ def test_ab_no_leak(t, e2e, u1, u2, sh, st):
         t.fail("SECURITY: the response contains the owner's bcrypt password hash")
 
 
-def test_ab_search(t, e2e, u2, sh, st):
+def test_ab_search(t, e2e, u1, u2, sh, st):
     """contact search covers shared books (and only those)"""
     t.need(st, "ab_share")
+    private = u1.mk_addressbook(e2e.uniq("unshared-book"))
+    hidden = u1.mk_contact(private["UUID"], f"Wanda Shared {e2e.run_id} Private")
+    r = u1.api("GET", f"/contacts/search?q=Wanda+Shared+{e2e.run_id}")
+    t.contains(r, hidden["id"], "control: the owner finds the contact of the unshared book")
     r = u2.api("GET", f"/contacts/search?q=Wanda+Shared+{e2e.run_id}")
     if not t.status(r, 200):
         return
-    t.jq(r, lambda j: len([c for c in j["contacts"] if c["id"] == sh.ct]) == 1, "contacts in a shared book are searchable")
+    t.jq(r, lambda j: [c["id"] for c in j["contacts"]] == [sh.ct],
+         "contacts in a shared book are searchable, those of the owner's other books are not")
+    t.status(u2.api("GET", f"/contacts/search?q=Wanda&addressbook_id={private['UUID']}"), 404,
+             msg="addressbook_id naming the owner's unshared book")
     t.status(u2.api("GET", f"/contacts/search?q=Wanda&addressbook_id={sh.ab_uuid}"), 200,
              msg="addressbook_id may name a shared book")
 
@@ -324,11 +365,19 @@ def test_ab_sharee_dav(t, e2e, u1, u2, sh, st):
     r = u1.api("GET", f"/addressbooks/{sh.ab_uuid}/contacts?limit=200")
     t.jq(r, lambda j: len([c for c in j["Contacts"] if c["formatted_name"] == "Added By Sharee"]) == 1,
          "the owner sees the new card")
+    st.ab_card = f"{st.ab_davcol}{uid}.vcf"
+    r = u2.dav("PROPFIND", st.ab_davcol, depth=0, xml=PROPFIND_COLLECTION)
+    t.xpath(r, lp("current-user-privilege-set", "**", "write"), "a read-write share advertises write")
+    # The book itself stays the owner's: no rename, no delete.
+    t.status(u2.dav("PROPPATCH", st.ab_davcol, xml=proppatch_displayname("renamed by sharee")), 403,
+             msg="sharee PROPPATCH on the shared book")
+    t.status(u2.dav("DELETE", st.ab_davcol), 403, msg="sharee DAV DELETE of the shared book")
+    t.json(u1.api("GET", f"/addressbooks/{sh.ab_uuid}"), "Name", e2e.uniq("shared-book"), "the book must be untouched")
 
 
 def test_ab_readonly(t, e2e, u1, u2, sh, st):
-    """read-only address-book share refuses writes"""
-    t.need(st, "ab_share", "ab_davcol")
+    """read-only address-book share refuses writes: DAV, REST, import and moves in either direction"""
+    t.need(st, "ab_share", "ab_davcol", "ab_card")
     r = u1.api("PATCH", f"/addressbooks/{sh.ab_uuid}/shares/{st.ab_share}", json='{"permission":"read"}')
     if not t.status(r, 200):
         return
@@ -338,7 +387,31 @@ def test_ab_readonly(t, e2e, u1, u2, sh, st):
     t.status(u2.api("POST", f"/addressbooks/{sh.ab_uuid}/contacts", json='{"formatted_name":"RO REST"}'), 403,
              msg="REST create on a read share")
     t.status(u2.api("DELETE", f"/addressbooks/{sh.ab_uuid}/contacts/{sh.ct}"), 403, msg="REST delete on a read share")
+    r = u2.dav("PROPFIND", st.ab_davcol, depth=0, xml=PROPFIND_COLLECTION)
+    if t.status(r, 207):
+        t.xpath(r, lp("current-user-privilege-set", "**", "read"), "read privilege")
+        t.xpath(r, f"not({lp('current-user-privilege-set', '**', 'write')})", "a read share must not advertise write")
+    t.status(u2.dav("DELETE", st.ab_card), 403, msg="DAV DELETE on a read share")
+    t.status(u2.dav("GET", st.ab_card), 200, msg="the card survives and stays readable")
+    r = u2.api("POST", f"/addressbooks/{sh.ab_uuid}/import", data=vcard(e2e.uniq("ab-ro-imp"), "RO Import"),
+               ctype="text/vcard")
+    if t.status(r, 403, msg="import into a read share"):
+        t.eq(r.jmsg(), "You have read-only access to this address book")
+    # Moves: neither into the read-only book nor out of it.
+    own = u2.mk_addressbook(e2e.uniq("sharee-book"))
+    mine = u2.mk_contact(own["UUID"], f"Sharee Contact {e2e.run_id}")
+    r = u2.api("POST", f"/addressbooks/{own['UUID']}/contacts/{mine['id']}/move",
+               json={"target_addressbook_id": sh.ab_uuid})
+    if t.status(r, 403, msg="move into a read share"):
+        t.eq(r.jmsg(), "You have read-only access to the target address book")
+    t.status(u2.api("GET", f"/addressbooks/{own['UUID']}/contacts/{mine['id']}"), 200, msg="it stays in the own book")
+    r = u2.api("POST", f"/addressbooks/{sh.ab_uuid}/contacts/{sh.ct}/move", json={"target_addressbook_id": own["UUID"]})
+    if t.status(r, 403, msg="move out of a read share"):
+        t.eq(r.jmsg(), "You have read-only access to the source address book")
     t.status(u1.api("GET", f"/addressbooks/{sh.ab_uuid}/contacts/{sh.ct}"), 200, msg="the owner's contact survives")
+    r = u1.api("GET", f"/addressbooks/{sh.ab_uuid}/contacts?limit=200")
+    t.jq(r, lambda j: sorted(c["formatted_name"] for c in j["Contacts"]) == ["Added By Sharee", f"Wanda Shared {e2e.run_id}"],
+         "nothing was added to or taken from the book")
 
 
 def test_ab_revoke(t, e2e, u1, u2, sh, st):
@@ -384,6 +457,41 @@ def test_pub_enable(t, e2e, u1, sh, st):
     t.status(e2e.raw("GET", f"/public/calendar/{st.pub_token}.ics"), 200, msg="the .ics suffix variant")
     r = u1.api("GET", f"/calendars/{sh.uuid}/public")
     t.json(r, "token", st.pub_token, "GET …/public reports the active token")
+
+
+def test_pub_conditional(t, e2e, u1, sh, st):
+    """public link: If-None-Match is a 304 until the calendar changes"""
+    t.need(st, "pub_token")
+    path = f"/public/calendar/{st.pub_token}"
+    etag = e2e.raw("GET", path).hdr("ETag")
+    if not t.true(etag, "the feed carries an ETag"):
+        return
+    r = e2e.raw("GET", path, headers={"If-None-Match": etag})
+    if t.status(r, 304, msg="an unchanged feed"):
+        t.eq(r.content, b"", "a 304 has no body")
+    u1.mk_event(sh.uuid, f"Feed bump {e2e.run_id}", "2030-03-08T09:00:00Z", "2030-03-08T10:00:00Z")
+    r = e2e.raw("GET", path, headers={"If-None-Match": etag})
+    if t.status(r, 200, msg="the old ETag after a change"):
+        t.contains(r, f"SUMMARY:Feed bump {e2e.run_id}", "the changed feed is served")
+        t.ne(r.hdr("ETag"), etag, "with a new ETag")
+
+
+def test_pub_tasks(t, e2e, u1):
+    """public link: the feed of a mixed calendar holds its events and its tasks"""
+    cal = u1.mk_calendar(e2e.uniq("feed-mixed"), kind="both")
+    u1.mk_event(cal["uuid"], f"Feed event {e2e.run_id}", "2030-03-09T09:00:00Z", "2030-03-09T10:00:00Z")
+    uid = e2e.uniq("feed-todo")
+    if not t.status(u1.dav("PUT", f"{u1.home_cal}{cal['path']}/{uid}.ics", ics=ics_todo(uid, "Feed chore")), 201):
+        return
+    r = u1.api("POST", f"/calendars/{cal['uuid']}/public", json={"enabled": True})
+    token = r.jdict().get("token")
+    if not t.status(r, 200) or not t.true(token, "enabling the link returns its token", r):
+        return
+    r = e2e.raw("GET", f"/public/calendar/{token}.ics")
+    if t.status(r, 200):
+        t.contains(r, f"SUMMARY:Feed event {e2e.run_id}")
+        t.contains(r, "BEGIN:VTODO", "the feed holds the VTODO")
+        t.contains(r, "SUMMARY:Feed chore")
 
 
 def test_pub_unknown(t, e2e):

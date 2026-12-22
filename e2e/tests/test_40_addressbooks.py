@@ -71,6 +71,7 @@ def test_ab_isolation(t, u1, u2, st):
     t.status(u2.api("GET", f"/addressbooks/{uuid}/contacts"), 404, msg="U2 listing U1's contacts")
     t.status(u2.api("POST", f"/addressbooks/{uuid}/contacts", json={"formatted_name": "Intruder"}), 404,
              msg="U2 creating a contact in U1's book")
+    t.status(u2.api("GET", f"/addressbooks/{uuid}/export"), 404, msg="U2 exporting U1's address book")
     t.not_contains(u2.api("GET", "/addressbooks/"), uuid)
     r = u1.api("GET", f"/addressbooks/{uuid}")
     if not t.status(r, 200, msg="U1's book must survive"):
@@ -78,16 +79,12 @@ def test_ab_isolation(t, u1, u2, st):
     t.json(r, "Name", st.ab1_name, "U1's book must be unchanged")
 
 
-def test_ab_foreign_status(t, u2, st):
-    """another user's book is a clean 404 (no 5xx / 400)"""
-    t.need(st, "ab1_uuid")
-    # The access is refused (see the isolation test); this pins the status:
-    # a foreign book is "not found" like on GET — never a 5xx, never a 400.
-    uuid = st.ab1_uuid
-    t.status(u2.api("PATCH", f"/addressbooks/{uuid}", json={"name": "hijacked"}), 404,
-             msg="PATCH on another user's book")
-    t.status(u2.api("DELETE", f"/addressbooks/{uuid}", json=CONFIRM), 404, msg="DELETE on another user's book")
-    t.status(u2.api("GET", f"/addressbooks/{uuid}/export"), 404, msg="export of another user's book")
+def _keeps_fields(t, r, when):
+    """The contact in R still has the title, notes and URL that test_ab_contact_create gave it."""
+    t.json(r, "title", "Engineer", f"title in {when}")
+    t.json(r, "notes", "met at e2e", f"notes in {when}")
+    # The server answers the type in upper case, whatever was sent.
+    t.jq(r, lambda j: [(u["type"].lower(), u["value"]) for u in j["urls"]] == [("work", "https://example.test")], f"urls in {when}")
 
 
 def test_ab_contact_create(t, e2e, u1, st):
@@ -113,6 +110,7 @@ def test_ab_contact_create(t, e2e, u1, st):
     t.json(r, "phones[0].value", "+49 30 1234567")
     t.json(r, "addresses[0].city", "Berlin")
     t.json(r, "birthday", "1990-04-01")
+    _keeps_fields(t, r, "the create answer")
     t.nonempty(r, "uid")
 
 
@@ -125,7 +123,7 @@ def test_ab_contact_get_patch(t, e2e, u1, st):
     if not t.status(r, 200):
         return
     t.json(r, "id", st.ct_id)
-    t.json(r, "title", "Engineer")
+    _keeps_fields(t, r, "GET after the create")
     r = u1.api("PATCH", url, json={"formatted_name": f"Jane Q. Doe {rid}", "given_name": "Jane",
                                    "middle_name": "Q.", "family_name": f"Doe{rid}"})
     if not t.status(r, 200):
@@ -135,6 +133,10 @@ def test_ab_contact_get_patch(t, e2e, u1, st):
     r = u1.api("GET", url)
     t.json(r, "formatted_name", f"Jane Q. Doe {rid}", "the update must persist")
     t.json(r, "uid", st.ct_uid, "the UID never changes")
+    _keeps_fields(t, r, "GET after a PATCH that did not name them")
+    for path, want in (("organization", "Example Corp"), ("emails[0].value", "jane@example.test"),
+                       ("phones[0].value", "+49 30 1234567"), ("addresses[0].city", "Berlin"), ("birthday", "1990-04-01")):
+        t.json(r, path, want, f"{path} survives a PATCH that did not name it")
 
 
 def test_ab_contact_derived_fn(t, e2e, u1):
@@ -205,6 +207,20 @@ def test_ab_photo_type(t, u1, st):
     t.status(r, 415)
 
 
+def test_ab_photo_size(t, e2e, u1):
+    """contact photo: 1 MB is the limit, one byte more is 413"""
+    ab = u1.mk_addressbook(e2e.uniq("photo-size"))
+    ct = u1.mk_contact(ab["UUID"], f"Big Photo {e2e.run_id}")
+    url = f"/addressbooks/{ab['UUID']}/contacts/{ct['id']}/photo"
+    limit = 1024 * 1024
+    # A valid PNG with trailing bytes: only its size is wrong.
+    r = u1.api("PUT", url, data=PNG_PIXEL.ljust(limit + 1, b"\0"), ctype="image/png")
+    if t.status(r, 413):
+        t.eq(r.jmsg(), "Photo too large (max 1MB)")
+    t.status(u1.api("GET", url), 404, msg="a refused photo is not stored")
+    t.status(u1.api("PUT", url, data=PNG_PIXEL.ljust(limit, b"\0"), ctype="image/png"), 204, 200, msg="exactly 1 MB")
+
+
 def test_ab_contact_unknown(t, u1, st):
     """unknown contact is a 404 for every verb"""
     t.need(st, "ab1_uuid")
@@ -228,6 +244,8 @@ def test_ab_contact_move(t, e2e, u1, u2, st):
     if not t.status(r, 200):
         return
     t.json(r, "uid", uid, "the UID survives the move")
+    t.nonempty(r, "etag")
+    t.ne(r.jdict().get("etag"), ct.get("etag"), "the moved contact has a new ETag")
     r = u1.api("GET", f"/addressbooks/{st.ab1_uuid}/contacts?limit=200")
     t.jq(r, lambda j: len([c for c in j["Contacts"] or [] if c["uid"] == uid]) == 0, "gone from the source book")
     r = u1.api("GET", f"/addressbooks/{mv['UUID']}/contacts?limit=200")

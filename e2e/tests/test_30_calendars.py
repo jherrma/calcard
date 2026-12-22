@@ -100,32 +100,23 @@ def test_patch_invalid(t, u1, st):
     t.json(u1.api("GET", f"/calendars/{st.c1_uuid}"), "color", "#00aa55", "a rejected PATCH must not change anything")
 
 
-def test_isolation(t, u1, u2, st):
-    """another user cannot read, change or delete it"""
+def test_notfound(t, e2e, u1, u2, st):
+    """unknown or foreign calendar is a 404 on every verb, and nothing of it is read or changed"""
     t.need(st, "c1_uuid")
-    c = st.c1_uuid
-    t.status(u2.api("GET", f"/calendars/{c}"), 404, msg="U2 reading U1's calendar")
-    t.status(u2.api("PATCH", f"/calendars/{c}", json='{"name":"hijacked"}'), 404, msg="U2 renaming U1's calendar")
-    t.status(u2.api("DELETE", f"/calendars/{c}", json='{"confirmation":"DELETE"}'), 404,
-                   msg="U2 deleting U1's calendar")
-    t.status(u2.api("GET", f"/calendars/{c}/export"), 404, msg="U2 exporting U1's calendar")
-    t.not_contains(u2.api("GET", "/calendars/"), c, "U1's calendar must not appear in U2's list")
-    t.json(u1.api("GET", f"/calendars/{c}"), "name", st.c1_name, "U1's calendar must be untouched")
-
-
-def test_notfound_status(t, e2e, u1, u2, st):
-    """unknown or foreign calendar is a 404 on every verb"""
-    t.need(st, "c1_uuid")
-    # GET answers 404 (the integration tests call 404 deliberate: it does not
-    # leak existence). The write verbs agree (F12, fixed).
-    t.status(u1.api("PATCH", f"/calendars/{ZERO_UUID}", json='{"name":"x"}'), 404, msg="PATCH unknown calendar")
-    t.status(u1.api("DELETE", f"/calendars/{ZERO_UUID}", json='{"confirmation":"DELETE"}'), 404,
-             msg="DELETE unknown calendar")
-    t.status(u2.api("PATCH", f"/calendars/{st.c1_uuid}", json='{"name":"x"}'), 404, msg="PATCH another user's calendar")
-    r = u2.api("POST", f"/calendars/{st.c1_uuid}/import",
-               data=ics_event(e2e.uniq("nf"), "x", "20300101T100000Z", "20300101T110000Z"), ctype="text/calendar")
-    t.status(r, 404, msg="import into another user's calendar")
-    t.json(u1.api("GET", f"/calendars/{st.c1_uuid}"), "name", st.c1_name, "U1's calendar must be untouched")
+    ics = ics_event(e2e.uniq("nf"), "Intruder", "20300101T100000Z", "20300101T110000Z")
+    # 404 rather than 403, so the answer does not leak that the calendar exists.
+    for method, suffix, kw in (("GET", "", {}), ("GET", "/export", {}), ("GET", "/events", {}),
+                               ("PATCH", "", {"json": {"name": "hijacked"}}),
+                               ("DELETE", "", {"json": {"confirmation": "DELETE"}}),
+                               ("POST", "/import", {"data": ics, "ctype": "text/calendar"})):
+        for u, uuid, what in ((u1, ZERO_UUID, "unknown"), (u2, st.c1_uuid, "another user's")):
+            t.status(u.api(method, f"/calendars/{uuid}{suffix}", **kw), 404, msg=f"{method} {suffix or '/'} on {what} calendar")
+    t.not_contains(u2.api("GET", "/calendars/"), st.c1_uuid, "U1's calendar must not appear in U2's list")
+    r = u1.api("GET", f"/calendars/{st.c1_uuid}")
+    t.json(r, "name", st.c1_name, "U1's calendar must be untouched")
+    r = u1.api("GET", f"/calendars/{st.c1_uuid}/events?start=2030-01-01T00:00:00Z&end=2031-01-01T00:00:00Z")
+    if t.status(r, 200):
+        t.jq(r, lambda j: not j["events"], "the refused import must not land in U1's calendar")
 
 
 def test_notfound_before_body(t, u1, u2, st):

@@ -8,7 +8,6 @@ from types import SimpleNamespace
 import pytest
 
 from harness import xml
-from harness.checks import known
 from harness.data import PROPFIND_COLLECTION, PROPFIND_LIST, PROPFIND_PRINCIPAL
 from harness.xml import el, lp
 
@@ -173,14 +172,22 @@ def test_depth_consistency(t, u1, dd):
     if not t.status(r1, 207):
         return
     # The same resource must expose the same properties whatever the Depth.
-    for p in ("calendar-description", "supported-calendar-component-set", "sync-token", "getctag"):
-        ok0 = xml.xbool(r0, f"{lp('response', 'propstat')}[contains(*[local-name()='status'],'200')]"
-                            f"//*[local-name()='{p}']")
-        ok1 = xml.xbool(r1, f"{lp('response')}[*[local-name()='href']='{href}']/*[local-name()='propstat']"
-                            f"[contains(*[local-name()='status'],'200')]//*[local-name()='{p}']")
+    def value(r, resp, p):
+        """The property's text, or its component names; None when it is not returned with a 200."""
+        found = xml.evaluate(r, f"{resp}/*[local-name()='propstat'][contains(*[local-name()='status'],'200')]"
+                                f"//*[local-name()='{p}']")
+        if not found:
+            return None
+        comps = found[0].xpath("*[local-name()='comp']/@name")
+        return sorted(comps) or "".join(found[0].itertext()).strip()
+
+    for p in ("displayname", "calendar-description", "supported-calendar-component-set", "sync-token", "getctag"):
+        v0 = value(r0, lp("response"), p)
+        v1 = value(r1, f"{lp('response')}[*[local-name()='href']='{href}']", p)
         # Fixed in F07: each Depth used to leave some of them out.
-        t.true(ok0, f"Depth 0 PROPFIND on the collection does not return {p} (200)", r0)
-        t.true(ok1, f"Depth 1 PROPFIND on the home does not return {p} (200) for the same collection", r1)
+        t.true(v0, f"Depth 0 PROPFIND on the collection does not return {p} (200)", r0)
+        t.true(v1, f"Depth 1 PROPFIND on the home does not return {p} (200) for the same collection", r1)
+        t.eq(v1, v0, f"{p} at Depth 1 equals Depth 0")
 
 
 def test_ab_home(t, e2e, u1, dd):

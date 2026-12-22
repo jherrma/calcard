@@ -6,7 +6,7 @@ import pytest
 
 from harness.data import PROPFIND_COLLECTION, ics_event, sync_body, vcard
 from harness.session import SetupFailed
-from harness.xml import el, lp, xcount, xml_text, xstr
+from harness.xml import el, evaluate, lp, xcount, xml_text, xstr
 
 DESCRIPTION = "sync-collection REPORT: tokens, deltas, deletions, limits, ctag"
 
@@ -33,6 +33,19 @@ def _put_ev(u1, st, name, summary):
                   ics=ics_event(f"{name}@e2e", summary, "20300901T100000Z", "20300901T110000Z"))
 
 
+def _etag_checks(t, u1, r, *hrefs):
+    """The delta R holds exactly HREFS, each once, with the ETag a GET answers:
+    a client that stored another one downloads again or gets a 412 on its next PUT."""
+    got = {xstr(x, f"string({el('href')})"): xstr(x, "string(.//*[local-name()='getetag'])")
+           for x in evaluate(r, lp("response")) or []}
+    t.eq(_resp_count(r), len(hrefs), "one response per changed object, however often it changed")
+    t.eq(sorted(got), sorted(hrefs), "the delta names exactly the changed objects")
+    for href in hrefs:
+        g = u1.dav("GET", href)
+        if t.status(g, 200, msg=f"GET {href}") and t.header(g, "ETag"):
+            t.eq(got.get(href), g.hdr("ETag"), f"the ETag in the delta is the one GET answers for {href}")
+
+
 def _resp_count(r):
     return xcount(r, lp("response"))
 
@@ -48,7 +61,7 @@ def test_cal_initial(t, e2e, u1, st):
     if not st.t0:
         t.fail("the initial sync must return a sync-token", r)
     t.xpath(r, f"{lp('response', 'href')}[contains(.,'{seed}.ics')]", "the seeded object is listed")
-    t.xpath(r, f"{lp('response')}[contains({el('href')},'{seed}.ics')]//{el('getetag')}", "with its ETag")
+    _etag_checks(t, u1, r, f"{st.col}{seed}.ics")
 
 
 def test_cal_nochange(t, u1, st):
@@ -69,21 +82,22 @@ def test_cal_create(t, e2e, u1, st):
     r, st.t1 = _sync(u1, st.col, st.t0)
     if not t.status(r, 207):
         return
-    t.contains(r, f"{e2e.uniq('s-new')}.ics", "the delta must carry the new object")
-    t.not_contains(r, f"{e2e.uniq('s-seed')}.ics", "the delta must not re-deliver unchanged objects")
+    # Only the new object: an unchanged one must not be delivered again.
+    _etag_checks(t, u1, r, f"{st.col}{e2e.uniq('s-new')}.ics")
     t.ne(st.t1, st.t0, "the sync-token must advance after a change")
 
 
 def test_cal_modify(t, e2e, u1, st):
-    """CalDAV: a modified object comes back with its new ETag"""
+    """CalDAV: an object modified twice comes back once, with its new ETag"""
     t.need(st, "t1")
     old_etag = u1.dav("GET", f"{st.col}{e2e.uniq('s-seed')}.ics").hdr("ETag")
-    _put_ev(u1, st, e2e.uniq("s-seed"), "Seed (modified)")
+    for summary in ("Seed (modified)", "Seed (modified twice)"):
+        t.status(_put_ev(u1, st, e2e.uniq("s-seed"), summary), 204, 201)
     r, new = _sync(u1, st.col, st.t1)
     if not t.status(r, 207):
         return
-    t.eq(_resp_count(r), 1, "exactly the modified object")
-    t.ne(xstr(r, lp("response", "getetag")), old_etag, "the delta must carry the new ETag")
+    _etag_checks(t, u1, r, f"{st.col}{e2e.uniq('s-seed')}.ics")
+    t.ne(xml_text(r, "getetag"), old_etag, "the delta must carry the new ETag")
     st.t2 = new
 
 
@@ -113,7 +127,9 @@ def test_cal_rest_change(t, e2e, u1, st):
         return
     if not t.eq(_resp_count(r), 1, "the REST-created event must be the delta"):
         return
-    r = u1.dav("GET", xstr(r, lp("response", "href")))
+    href = xstr(r, lp("response", "href"))
+    _etag_checks(t, u1, r, href)
+    r = u1.dav("GET", href)
     t.contains(r, f"SUMMARY:From REST {e2e.run_id}")
 
 
@@ -171,17 +187,20 @@ def test_ab_cycle(t, e2e, u1, st):
         return
     if not t0:
         t.fail("initial CardDAV sync must return a token", r)
-    t.contains(r, f"{a}.vcf")
+    _etag_checks(t, u1, r, f"{st.abcol}{a}.vcf")
     u1.dav("PUT", f"{st.abcol}{b}.vcf", vcf=vcard(b, "Sync Second"))
     r, t1 = _sync(u1, st.abcol, t0)
     if not t.status(r, 207):
         return
-    t.contains(r, f"{b}.vcf", "create delta")
-    t.not_contains(r, f"{a}.vcf", "unchanged card must not be re-delivered")
-    u1.dav("PUT", f"{st.abcol}{a}.vcf", vcf=vcard(a, "Sync First Modified"))
+    _etag_checks(t, u1, r, f"{st.abcol}{b}.vcf")  # create delta: not the unchanged card
+    old_etag = u1.dav("GET", f"{st.abcol}{a}.vcf").hdr("ETag")
+    for name in ("Sync First Modified", "Sync First Modified Twice"):
+        t.status(u1.dav("PUT", f"{st.abcol}{a}.vcf", vcf=vcard(a, name)), 204, 201)
     r, t2 = _sync(u1, st.abcol, t1)
-    t.contains(r, f"{a}.vcf", "modify delta")
-    t.not_contains(r, f"{b}.vcf")
+    if not t.status(r, 207, msg="modify delta"):
+        return
+    _etag_checks(t, u1, r, f"{st.abcol}{a}.vcf")
+    t.ne(xml_text(r, "getetag"), old_etag, "the delta must carry the new ETag")
     u1.dav("DELETE", f"{st.abcol}{b}.vcf")
     r, t3 = _sync(u1, st.abcol, t2)
     if not t.status(r, 207):
@@ -190,7 +209,8 @@ def test_ab_cycle(t, e2e, u1, st):
             "deleted card reported 404")
     u1.mk_contact(st.ab["UUID"], f"Sync From REST {e2e.run_id}")
     r, _ = _sync(u1, st.abcol, t3)
-    t.eq(_resp_count(r), 1, "a REST-created contact must be the CardDAV delta")
+    if t.eq(_resp_count(r), 1, "a REST-created contact must be the CardDAV delta"):
+        _etag_checks(t, u1, r, xstr(r, lp("response", "href")))
 
 
 def test_ab_invalid_token(t, e2e, u1, st):

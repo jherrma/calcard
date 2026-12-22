@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness import xml
-from harness.data import PNG_PIXEL, PROPFIND_COLLECTION, PROPFIND_LIST, sync_body, vcard
+from harness.data import PNG_PIXEL, PROPFIND_COLLECTION, PROPFIND_LIST, ical_lines, sync_body, vcard
 from harness.xml import el, lp
 
 DESCRIPTION = "MKCOL address book, vCard PUT/GET/DELETE + ETags, REPORTs, PROPPATCH"
@@ -293,7 +293,10 @@ def test_photo(t, u1, cc, st):
     r = u1.dav("GET", st.rest_href)
     if not t.status(r, 200):
         return
-    t.match(r, "PHOTO[;:]", "the vCard served over CardDAV must carry the PHOTO")
+    photos = [line.partition(":")[2] for line in ical_lines(r.text) if re.match("PHOTO[;:]", line)]
+    if t.eq(len(photos), 1, "the vCard served over CardDAV must carry the PHOTO, once"):
+        # vCard 3 has the bare base64 value, vCard 4 a data: URI.
+        t.eq(photos[0].rpartition("base64,")[2], base64.b64encode(PNG_PIXEL).decode(), "with the uploaded bytes")
 
 
 def test_proppatch(t, u1, cc):

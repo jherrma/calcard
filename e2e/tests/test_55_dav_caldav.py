@@ -8,8 +8,6 @@ import re
 
 import pytest
 
-from harness import out
-from harness.checks import known
 from harness.data import (PROPFIND_COLLECTION, PROPFIND_LIST, ics_calendar, ics_event, ics_todo, ics_todo_due,
                           ics_todo_rrule, ics_vevent, sync_body)
 from harness.session import SetupFailed
@@ -103,7 +101,7 @@ def test_mkcol_existing(t, e2e, u1, st):
     t.need(st, "mk_slug")
     col = f"{u1.home_cal}{st.mk_slug}/"
     r = u1.dav("MKCALENDAR", col, xml=mkcal_body("Duplicate"))
-    t.status(r, 405, 403, 409, msg="MKCALENDAR on an existing calendar (RFC 4791 5.3.1: resource-must-be-null)")
+    t.status(r, 405, msg="MKCALENDAR on an existing calendar (RFC 4791 5.3.1: resource-must-be-null)")
     s1 = r.status
     r = u1.dav("MKCOL", col)
     t.status(r, 405, msg="MKCOL on an existing collection (RFC 4918 9.3.1)")
@@ -572,18 +570,18 @@ def test_options_object(t, u1, st):
 
 
 def test_copy_move(t, e2e, u1, st):
-    """COPY / MOVE are answered cleanly (not supported: 501)"""
+    """COPY / MOVE are refused (not supported: 501): no copy appears, the source stays as it was"""
     t.need(st, "obj")
-    r = u1.dav("COPY", st.obj, headers={"Destination": f"{e2e.base}{st.col}{e2e.uniq('copy')}.ics"})
-    if not t.status(r, 201, 204, 501, 403, 405, msg="COPY"):
+    before = u1.dav("GET", st.obj)
+    if not t.status(before, 200):
         return
-    if r.status == 501:
-        out.info("      note: COPY is not implemented by the server (501)")
-    r = u1.dav("MOVE", st.obj, headers={"Destination": f"{e2e.base}{st.col}{e2e.uniq('moved')}.ics"})
-    if not t.status(r, 201, 204, 501, 403, 405, msg="MOVE"):
-        return
-    if r.status == 501 or str(r.status).startswith("4"):
-        t.status(u1.dav("GET", st.obj), 200, msg="a refused MOVE must leave the source in place")
+    for method in ("COPY", "MOVE"):
+        dest = f"{st.col}{e2e.uniq(method.lower())}.ics"
+        t.status(u1.dav(method, st.obj, headers={"Destination": f"{e2e.base}{dest}"}), 501, msg=method)
+        t.status(u1.dav("GET", dest), 404, msg=f"nothing may exist at the destination of the refused {method}")
+        r = u1.dav("GET", st.obj)
+        if t.status(r, 200, msg=f"a refused {method} must leave the source in place"):
+            t.eq((r.text, r.hdr("ETag")), (before.text, before.hdr("ETag")), f"unchanged by the {method}")
 
 
 def test_delete_stale(t, u1, st):
@@ -616,6 +614,7 @@ def test_proppatch(t, u1, st):
         "</d:prop></d:set></d:propertyupdate>"))
     if not t.status(r, 207):
         return
+    st.proppatched = True
     t.xpath(r, f"{lp('response', 'propstat')}[contains({el('status')},'200')]//{el('displayname')}",
             "displayname must be acknowledged with 200")
     r = u1.api("GET", f"/calendars/{st.cal['uuid']}")
@@ -625,6 +624,7 @@ def test_proppatch(t, u1, st):
 
 def test_color_readback(t, u1, st):
     """the colour set by PROPPATCH is readable over PROPFIND"""
+    t.need(st, "proppatched")
     r = u1.dav("PROPFIND", st.col, depth=0, xml=(
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<d:propfind xmlns:d="DAV:" xmlns:a="http://apple.com/ns/ical/"><d:prop><a:calendar-color/></d:prop>'
@@ -639,6 +639,7 @@ def test_color_readback(t, u1, st):
 
 def test_proppatch_atomic(t, u1, st):
     """PROPPATCH is atomic: one bad property fails them all (RFC 4918 9.2)"""
+    t.need(st, "proppatched")
     r = u1.dav("PROPPATCH", st.col, xml=(
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<d:propertyupdate xmlns:d="DAV:" xmlns:x="urn:example:e2e"><d:set><d:prop>'

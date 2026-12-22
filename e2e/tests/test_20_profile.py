@@ -55,6 +55,24 @@ def test_prefs_defaults(t, u1):
          <= j["data"]["preferences"].keys(),
          "all five known preference keys must be present (defaults filled in)")
     t.json(r, "data.preferences.first_day_of_week", "0", "weeks start on Sunday by default")
+    t.jq(r, lambda j: "timezone" in j["data"]["preferences"], "the time zone key is there too, set or not")
+    if u1.api("GET", "/contact-dates/upcoming").status != 404:  # contact dates (#254), after v1.2.0
+        t.json(r, "data.preferences.birthday_reminder", "same_day_0900")
+        t.json(r, "data.preferences.contact_date_reminder", "same_day_0900")
+
+
+def test_timezone_default(t, e2e):
+    """timezone-default sets the zone once; later calls answer the stored one and change nothing"""
+    u = e2e.create_user("UTZ", "E2E Time Zone")
+    path = "/users/me/preferences/timezone-default"
+    r = u.api("PUT", path, json={"timezone": "Not/AZone"})
+    t.status(r, 400, msg="an unknown zone")
+    for sent, msg in (("Asia/Tokyo", "the first call stores its zone"),
+                      ("Europe/Berlin", "a second one answers the stored zone, not the one it sent")):
+        r = u.api("PUT", path, json={"timezone": sent})
+        if t.status(r, 200):
+            t.json(r, "data.timezone", "Asia/Tokyo", msg)
+    t.json(u.api("GET", "/users/me/preferences"), "data.preferences.timezone", "Asia/Tokyo", "stored")
 
 
 def test_prefs_update(t, u1):

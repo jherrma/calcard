@@ -59,7 +59,10 @@ if BURST:
                 t.fail(f"unexpected status before the limit (attempt {i})", r)
                 return
         if not got429:
-            e2e.anon("GET", "/system/settings")
+            r = e2e.raw("GET", "/health")
+            if r.hdr("X-RateLimit-Limit"):  # one switch turns both limiters on
+                t.fail("no 429 after 30 failed logins, although the target limits its request rate")
+                return
             t.skip("no 429 after 30 failed logins — the login limiter is disabled (CALDAV_RATE_LIMIT_ENABLED=false)")
         out.info(f"      login limiter tripped after {i - 1} failed attempts")
         t.header(r, "Retry-After")

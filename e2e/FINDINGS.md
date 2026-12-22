@@ -2,7 +2,7 @@
 
 Server bugs found by the e2e suite. **None are open**: F01–F31 are all fixed on
 master and their tests are ordinary regression tests (a run against master:
-PASS 287, FAIL 0, KFAIL 0). F02–F19 were found against master `9334b84` on
+PASS 370, FAIL 0, KFAIL 0). F02–F19 were found against master `9334b84` on
 2026-10-11; F20–F31 turned up while fixing them. A new finding is listed here and
 marked `@known("F<nn>")` in its test (`t.known("F<nn>")` where it only applies
 under a runtime condition) until it is fixed: the test asserts the CORRECT

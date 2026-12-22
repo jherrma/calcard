@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.checks import known
 from harness.data import PROPFIND_COLLECTION, PROPFIND_LIST, PROPFIND_PRINCIPAL, ics_event, sync_body, vcard
 from harness.session import SetupFailed
 
@@ -84,30 +83,15 @@ def test_other_credentials(t, e2e, u1):
     t.status(r, 207, msg="Bearer with a JWT access token")
 
 
-def test_foreign_principal(t, u1, az):
-    """another user's principal URL reveals none of their data"""
-    r = u1.dav("PROPFIND", f"/dav/{az.u2}/", depth=0, xml=PROPFIND_PRINCIPAL)
-    t.status_not(r, 500, 502, 503)
-    t.not_contains(r, f"/dav/{az.u2}/calendars/", "U2's home set must not be advertised to U1")
-    t.not_contains(r, f"/dav/{az.u2}/addressbooks/")
-
-
-def test_foreign_home_leak(t, u1, az):
-    """another user's calendar home leaks nothing"""
-    r = u1.dav("PROPFIND", f"/dav/{az.u2}/calendars/", depth=1, xml=PROPFIND_LIST)
-    t.not_contains(r, az.cal["path"], "U2's calendar path must not leak")
-    t.not_contains(r, "u2-private-cal", "U2's calendar name must not leak")
-    r = u1.dav("PROPFIND", f"/dav/{az.u2}/addressbooks/", depth=1, xml=PROPFIND_LIST)
-    t.not_contains(r, az.ab["Path"])
-    t.not_contains(r, "u2-private-book")
-
-
-def test_foreign_home_status(t, u1, az):
-    """another user's calendar home is refused (403/404)"""
-    r = u1.dav("PROPFIND", f"/dav/{az.u2}/calendars/", depth=1, xml=PROPFIND_LIST)
-    t.status(r, 403, 404, msg="PROPFIND on another user's calendar home")
-    r = u1.dav("PROPFIND", f"/dav/{az.u2}/addressbooks/", depth=1, xml=PROPFIND_LIST)
-    t.status(r, 403, 404, msg="PROPFIND on another user's address-book home")
+def test_foreign_home(t, u1, az):
+    """another user's calendar and address-book homes are a 404 that leaks nothing"""
+    # The foreign principal URL is covered by dav_discovery.
+    for home, path, name in (("calendars", az.cal["path"], "u2-private-cal"),
+                             ("addressbooks", az.ab["Path"], "u2-private-book")):
+        r = u1.dav("PROPFIND", f"/dav/{az.u2}/{home}/", depth=1, xml=PROPFIND_LIST)
+        t.status(r, 404, msg=f"PROPFIND on another user's {home} home")
+        t.not_contains(r, path, "the collection's path must not leak")
+        t.not_contains(r, name, "nor its name")
 
 
 def _multiget(href: str) -> str:
@@ -119,18 +103,15 @@ def _multiget(href: str) -> str:
 def test_foreign_collection(t, e2e, u1, az):
     """another user's calendar collection: PROPFIND / REPORT refused"""
     r = u1.dav("PROPFIND", az.col, depth=0, xml=PROPFIND_COLLECTION)
-    t.status(r, 403, 404, msg="Depth 0")
+    t.status(r, 404, msg="Depth 0")
     t.not_contains(r, "u2-private-cal")
     r = u1.dav("PROPFIND", az.col, depth=1, xml=PROPFIND_LIST)
-    t.status(r, 403, 404, msg="Depth 1")
-    t.not_contains(r, "secret")
-    r = u1.dav("REPORT", az.col, depth=1, xml=sync_body())
-    t.status_not(r, 200, 207, msg="sync-collection on U2's calendar")  # exact status: see test_sync_status
+    t.status(r, 404, msg="Depth 1")
     t.not_contains(r, "secret")
     r = u1.dav("REPORT", az.col, depth=1, xml='<?xml version="1.0" encoding="utf-8"?>\n'
                '<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-data/>'
                '</d:prop><c:filter><c:comp-filter name="VCALENDAR"/></c:filter></c:calendar-query>')
-    t.status(r, 403, 404, msg="calendar-query")
+    t.status(r, 404, msg="calendar-query")
     t.not_contains(r, "U2 secret meeting")
     r = u1.dav("REPORT", az.col, depth=1, xml=_multiget(az.obj))
     t.not_contains(r, "U2 secret meeting", "calendar-multiget must not return U2's data")
@@ -143,16 +124,16 @@ def test_foreign_collection(t, e2e, u1, az):
 def test_foreign_object(t, e2e, u1, u2, az):
     """another user's event: GET / PUT / DELETE refused, data intact"""
     r = u1.dav("GET", az.obj)
-    t.status(r, 403, 404, msg="GET")
+    t.status(r, 404, msg="GET")
     t.not_contains(r, "U2 secret meeting")
-    t.status(u1.dav("HEAD", az.obj), 403, 404, msg="HEAD")
+    t.status(u1.dav("HEAD", az.obj), 404, msg="HEAD")
     r = u1.dav("PUT", az.obj, ics=ics_event(az.ev_uid, "Overwritten by U1", "20300101T100000Z", "20300101T110000Z"))
-    t.status(r, 403, 404, msg="PUT over U2's event")
+    t.status(r, 404, msg="PUT over U2's event")
     planted = f"{az.col}{e2e.uniq('planted')}.ics"
     r = u1.dav("PUT", planted,
                ics=ics_event(e2e.uniq("planted"), "Planted by U1", "20300101T100000Z", "20300101T110000Z"))
-    t.status(r, 403, 404, msg="PUT a new event into U2's calendar")
-    t.status(u1.dav("DELETE", az.obj), 403, 404, msg="DELETE U2's event")
+    t.status(r, 404, msg="PUT a new event into U2's calendar")
+    t.status(u1.dav("DELETE", az.obj), 404, msg="DELETE U2's event")
     r = u2.dav("GET", az.obj)
     if not t.status(r, 200, msg="U2's event must still exist"):
         return
@@ -165,12 +146,12 @@ def test_foreign_collection_writes(t, e2e, u1, u2, az):
     r = u1.dav("PROPPATCH", az.col, xml='<?xml version="1.0" encoding="utf-8"?>\n'
                '<d:propertyupdate xmlns:d="DAV:"><d:set><d:prop><d:displayname>Hijacked</d:displayname></d:prop>'
                '</d:set></d:propertyupdate>')
-    t.status(r, 403, 404, msg="PROPPATCH on U2's calendar")
+    t.status(r, 404, msg="PROPPATCH on U2's calendar")
     r = u1.dav("MKCALENDAR", f"/dav/{az.u2}/calendars/{e2e.uniq('planted-cal')}/",
                xml='<?xml version="1.0" encoding="utf-8"?><c:mkcalendar xmlns:d="DAV:" '
                    'xmlns:c="urn:ietf:params:xml:ns:caldav"/>')
-    t.status(r, 403, 404, msg="MKCALENDAR in U2's home")
-    t.status(u1.dav("DELETE", az.col), 403, 404, msg="DELETE U2's calendar")
+    t.status(r, 403, msg="MKCALENDAR in U2's home")
+    t.status(u1.dav("DELETE", az.col), 404, msg="DELETE U2's calendar")
     r = u2.api("GET", f"/calendars/{az.cal['uuid']}")
     if not t.status(r, 200, msg="U2's calendar must survive"):
         return
@@ -188,18 +169,15 @@ def test_foreign_collection_writes(t, e2e, u1, u2, az):
 def test_foreign_addressbook(t, e2e, u1, u2, az):
     """another user's address book and cards are refused"""
     r = u1.dav("PROPFIND", az.abcol, depth=1, xml=PROPFIND_LIST)
-    t.status(r, 403, 404, msg="PROPFIND on U2's address book")
+    t.status(r, 404, msg="PROPFIND on U2's address book")
     t.not_contains(r, "secret-card")
     r = u1.dav("GET", az.card)
-    t.status(r, 403, 404, msg="GET U2's card")
+    t.status(r, 404, msg="GET U2's card")
     t.not_contains(r, "Secret Person")
     r = u1.dav("PUT", az.card, vcf=vcard(e2e.uniq("secret-card"), "Overwritten Person"))
-    t.status(r, 403, 404, msg="PUT over U2's card")
-    t.status(u1.dav("DELETE", az.card), 403, 404, msg="DELETE U2's card")
-    r = u1.dav("REPORT", az.abcol, depth=1, xml=sync_body())
-    t.status_not(r, 200, 207, msg="sync on U2's address book")
-    t.not_contains(r, "secret-card")
-    t.status(u1.dav("DELETE", az.abcol), 403, 404, msg="DELETE U2's address book")
+    t.status(r, 403, msg="PUT over U2's card")  # 403 for every path under another username
+    t.status(u1.dav("DELETE", az.card), 404, msg="DELETE U2's card")
+    t.status(u1.dav("DELETE", az.abcol), 404, msg="DELETE U2's address book")
     r = u2.dav("GET", az.card)
     if not t.status(r, 200):
         return
@@ -224,9 +202,9 @@ def test_sync_status(t, e2e, u1, az):
     # Fixed F17 (was 500 "404 Not Found"). Missing and foreign must look alike: no existence leak.
     r = u1.dav("REPORT", f"{u1.home_cal}no-such-calendar-{e2e.run_id}/", depth=1, xml=sync_body())
     t.status(r, 404, msg="sync-collection on a calendar that does not exist")
-    t.status(u1.dav("REPORT", az.col, depth=1, xml=sync_body()), 404,
-             msg="sync-collection on another user's calendar")
-    t.status(u1.dav("REPORT", az.abcol, depth=1, xml=sync_body()), 404,
-             msg="sync-collection on another user's address book")
+    for col, what in ((az.col, "calendar"), (az.abcol, "address book")):
+        r = u1.dav("REPORT", col, depth=1, xml=sync_body())
+        t.status(r, 404, msg=f"sync-collection on another user's {what}")
+        t.not_contains(r, "secret", "nor may the refusal name its members")
     r = u1.dav("REPORT", f"{u1.home_ab}no-such-book-{e2e.run_id}/", depth=1, xml=sync_body())
     t.status(r, 404, msg="sync-collection on an address book that does not exist")

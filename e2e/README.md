@@ -35,15 +35,17 @@ it in the job on `127.0.0.1:8080` with SQLite in a fresh data directory,
 `CALDAV_SUBSCRIPTIONS_ALLOW_INSECURE_URLS=true` (MCP and subscriptions on, as
 by default, no SMTP), waits for `GET /health`, installs `requirements.txt`
 with pip on Python 3.13 and runs `python run` in `e2e/` with
-`CALCARD_URL=http://127.0.0.1:8080` and no `.env`. The server log is printed
-when the job fails.
+`CALCARD_URL=http://127.0.0.1:8080` and no `.env`. `E2E_EXPECT_SKIPS` and
+`E2E_STRICT_CLEANUP=true` make the job fail on an unexpected SKIP and on test
+data it could not remove. The server log is printed when the job fails.
 
 Every run registers fresh, uniquely named test users, works only with data it
 created, and deletes it again at the end — also when a test fails or the run is
-interrupted. Exit code: `0` all good, `1` at least one test FAILed or a known bug
-no longer reproduces (XPASS), `2` the run could not start (bad config, server
-unreachable, registration disabled, unknown suite), `130` interrupted (Ctrl-C /
-SIGTERM).
+interrupted. Exit code: `0` all good, `1` at least one test FAILed, a known bug
+no longer reproduces (XPASS), a test outside `E2E_EXPECT_SKIPS` was skipped or
+(with `E2E_STRICT_CLEANUP`) a cleanup failed, `2` the run could not start (bad
+config, server unreachable, registration disabled, unknown suite), `130`
+interrupted (Ctrl-C / SIGTERM).
 
 ## Prerequisites
 
@@ -77,6 +79,9 @@ user is created, and the run aborts (exit code 2) with instructions if it is off
 - MCP (`CALDAV_MCP_ENABLED`) and subscriptions (`CALDAV_SUBSCRIPTIONS_ENABLED`)
   are detected; when disabled every test of their suite reports SKIP.
 
+- Its clock must be within 5 minutes of the client's: the alarms suite places
+  its events hours from the client's *now*.
+
 ## Running
 
 ```
@@ -84,7 +89,7 @@ user is created, and the run aborts (exit code 2) with instructions if it is off
 
   --list            list available suites and exit
   -v, -vv           log every request (-vv also logs bodies)
-  --strict          count known server bugs (KFAIL) as failures
+  --strict          count known server bugs (KFAIL) and cleanup problems as failures
   --keep-data       do not delete the test users / data at the end (debugging)
   --results FILE    also write one "OUTCOME<TAB>suite/test" line per test to FILE
 ```
@@ -95,6 +100,12 @@ a thin wrapper: `cd e2e && pytest` (or `pytest tests/test_55_dav_caldav.py`)
 runs the same tests with the same output, summary and exit codes;
 `E2E_SUITES`, `E2E_STRICT`, `E2E_VERBOSE` … then come from the environment or
 `.env`.
+
+**A single test usually cannot run alone.** Many tests build on earlier ones of
+their suite, so `-- -k name` (or `pytest file::test`) skips them with
+"precondition not met" and the run still exits 0: it proved nothing. Run the
+whole suite (`./run dav_caldav`), read the SKIP lines, or set
+`E2E_EXPECT_SKIPS=none` to make such a run fail.
 
 ## Configuration
 
@@ -115,7 +126,9 @@ file at all. `E2E_ENV_FILE=/path/to/file` selects another file.
 | `E2E_SUITES` / `E2E_SKIP_SUITES` | all / none | suite selection (space or comma separated); `./run` arguments override `E2E_SUITES` |
 | `E2E_VERBOSE` | `0` | `1` logs every request, `2` also bodies (same as `-v` / `-vv`) |
 | `E2E_BODY_PREVIEW` | `1200` | body characters printed for a failing check |
-| `E2E_STRICT` | `false` | count known server bugs (KFAIL) as failures (`--strict`) |
+| `E2E_STRICT` | `false` | count known server bugs (KFAIL) and cleanup problems as failures (`--strict`) |
+| `E2E_STRICT_CLEANUP` | `false` | only the second half of that: the run fails when test data could not be removed |
+| `E2E_EXPECT_SKIPS` | — | the tests that may be skipped, as `<suite>/<test function>` (space or comma separated); any other SKIP fails the run and is listed under *Unexpected skips*. `none` allows no skip; unset, a SKIP never fails the run. A name that matches no test is a configuration error (exit code 2). A listed test may also run |
 | `E2E_KEEP_DATA` | `false` | skip cleanup, for debugging (`--keep-data`) |
 | `E2E_RESULTS_FILE` | — | write the per-test results there (`--results`) |
 | `E2E_RATE_LIMIT_RETRIES` / `E2E_RATE_LIMIT_MAX_WAIT` | `6` / `90` | 429 handling |
@@ -136,14 +149,14 @@ file at all. `E2E_ENV_FILE=/path/to/file` selects another file.
   KFAIL dav_caldav/MKCALENDAR / MKCOL on an existing collection is refused (405) [known server bug F03, see e2e/FINDINGS.md]
   SKIP  subscriptions/… — server refuses private/loopback feed hosts (SSRF guard …)
 …
-PASS 240  FAIL 0  SKIP 5  KFAIL 23  XPASS 0  (429 retries: 0, re-logins after a revoked token: 3)
+PASS 370  FAIL 0  SKIP 3  KFAIL 0  XPASS 0  (429 retries: 0, re-logins after a revoked token: 3)
 ```
 
 | Result | Meaning |
 |---|---|
 | PASS | the server behaves as documented / as the RFC requires |
 | FAIL | it does not — a regression or a broken test; the run exits 1 |
-| SKIP | not run, with the reason (feature disabled, external system needed, opt-in, an earlier step it builds on failed) |
+| SKIP | not run, with the reason (feature disabled, external system needed, opt-in, an earlier step it builds on failed). Does not fail the run unless `E2E_EXPECT_SKIPS` is set |
 | KFAIL | fails because of a **known server bug** listed in `FINDINGS.md`: every failed check is one of the test's *pinning* checks and the server answered exactly as documented (see [Known bugs in a test](#known-bugs-in-a-test)). The test asserts the *correct* behaviour so the bug stays visible. Does not fail the run unless `--strict` |
 | XPASS | a known bug no longer reproduces: the run **fails** (exit 1) until the `known("F<nn>")` marker is removed and `FINDINGS.md` updated |
 
@@ -162,25 +175,25 @@ re-authenticates them to delete them.
 | File | Suite | Covers |
 |---|---|---|
 | `tests/test_00_system.py` | system | `/health`, `/ready`, system settings, auth methods, about/open-source, security headers, unknown routes, SPA serving |
-| `tests/test_10_auth.py` | auth | registration + validation, login, refresh rotation, logout, password change, reset/verify edges, OAuth surface, account deletion |
+| `tests/test_10_auth.py` | auth | registration + validation, login, refresh rotation, logout (its access token is dead on REST, DAV and MCP), password change, forgot-password (the same answer for a known and an unknown address), reset/verify edges, setup on a configured server (409), OAuth surface, account deletion |
 | `tests/test_15_credentials.py` | credentials | app passwords (scopes, revocation, isolation), CalDAV / CardDAV credentials (read vs read-write, protocol confinement, expiry, duplicates, lowercase-only usernames) |
-| `tests/test_20_profile.py` | profile | profile get/patch, preferences, full backup export (ZIP content) |
+| `tests/test_20_profile.py` | profile | profile get/patch, preferences, the set-once `timezone-default`, full backup export (ZIP content) |
 | `tests/test_30_calendars.py` | calendars | calendar CRUD, validation, isolation, export, last-calendar guard, delete leaves nothing behind (a synced client's old token 404s, a calendar re-created at the same path or name is empty), `kind` (#170: create `tasks`/`both`/`events`/default, unknown kind 400, `event_count` 0 for a task list, PATCH widens to `both` and advances the getctag, narrowing 409) |
-| `tests/test_35_events.py` | events | event CRUD, validation, If-Match, all-day, recurrence (expand, BYDAY, scope=this / this_and_future for update and delete), move; event routes never serve a task (a task's UUID is an unknown event on every verb, no event create or move into a task list, no dated task in an event listing) |
-| `tests/test_36_tasks.py` | tasks | tasks (#170): create/get/list (filters, paging, UTC `due`, all-day `due_date`), PATCH (null removes, no-op keeps the ETag), complete/uncomplete, the hard DELETE, refusals (400 texts, one 404 body for every miss, 412), repeating tasks (409, DAV bytes unchanged), sharing, `GET /tasks` and `GET /tasks/summary` (exact counts for a scratch user as of a fixed 2030 time), plain text, the REST ↔ DAV round trip (fields, ETags, foreign properties kept) and sync of deletions. Skipped as a whole against a server that predates #170 |
-| `tests/test_37_alarms.py` | alarms | alarms / reminders (#169): `GET /alarms/upcoming` (auth, shape, `Cache-Control: no-store`, the default window, `until` and its +7 d clamp, 400 `Invalid 'until' value`, the 24 h look-back, own vs shared vs foreign calendars), the event `reminders` field (create, read back, replace, `[]` / `null` removal, validation texts, DAV-written VALARMs flagged non-editable and never removed) and `POST /alarms/acknowledge` (204, per-user, idempotent, every 400 text, the 500-key limit). Events lie hours from now, so the suite is clock-independent. |
-| `tests/test_38_import_export.py` | import_export | .ics / .vcf import (raw body, JSON, multipart, duplicate handling), export round trip, an import skipping the items a calendar's kind does not store (and a task list exporting its VTODOs) |
-| `tests/test_40_addressbooks.py` | addressbooks | address book + contact CRUD, paging, photos, move, contact search, last-book guard |
-| `tests/test_42_birthdays.py` | birthdays | birthdays and contact dates (#254), with two accounts of its own: the generated Birthdays calendar (one event per contact and year, ages, no-year and Feb 29 birthdays, rename/recolour, refused delete/share/event writes over REST and CalDAV), the `birthday_reminder` preference as VALARMs, its public feed (`Cache-Control: private`, regenerate, disable), `GET /contact-dates/upcoming`, the reader's `PUT /addressbooks/:id/birthday-calendar`, a deleted contact and a revoked share, and the MCP tool `list_upcoming_birthdays`. Dates are laid out from the server's own `today` |
+| `tests/test_35_events.py` | events | event CRUD, validation, If-Match, all-day, recurrence (expand, BYDAY, scope=this / this_and_future for update and delete), move, `GET /events/upcoming` (order, limit, `truncated`, shared calendars, 400 texts); event routes never serve a task (a task's UUID is an unknown event on every verb, no event create or move into a task list, no dated task in an event listing) |
+| `tests/test_36_tasks.py` | tasks | tasks (#170): create/get/list (filters, paging, UTC `due`, all-day `due_date`), PATCH (null removes, no-op keeps the ETag), complete/uncomplete, the hard DELETE, refusals (400 texts, one 404 body for every miss, 412), repeating tasks (409, DAV bytes unchanged), sharing, `GET /tasks` and `GET /tasks/summary` (exact counts for a scratch user as of a fixed 2030 time), reminders relative to the due date, SEQUENCE, plain text, the REST ↔ DAV round trip (fields, ETags, foreign properties kept) and sync of deletions. Skipped as a whole against a server that predates #170 |
+| `tests/test_37_alarms.py` | alarms | alarms / reminders (#169): `GET /alarms/upcoming` (auth, shape, `Cache-Control: no-store`, the default window, `until` and its +7 d clamp, 400 `Invalid 'until' value`, the 24 h look-back, own vs shared vs foreign calendars), the event `reminders` field (create, read back, replace, `[]` / `null` removal, validation texts, DAV-written VALARMs flagged non-editable and never removed, the limit of 10, an all-day move shifting an absolute one), all-day alarms in the calendar owner's time zone, one alarm per occurrence of a series, task alarms, and `POST /alarms/acknowledge` (204, per-user, idempotent, every 400 text, the 500-key limit). Events lie hours from now, so the suite does not depend on the date. |
+| `tests/test_38_import_export.py` | import_export | .ics / .vcf import (raw body, JSON, multipart, duplicate handling skip / replace / duplicate, more objects than one write batch), export round trip, an import skipping the items a calendar's kind does not store (and a task list exporting its VTODOs) |
+| `tests/test_40_addressbooks.py` | addressbooks | address book + contact CRUD, paging, photos (1 MB limit), move, contact search, last-book guard |
+| `tests/test_42_birthdays.py` | birthdays | birthdays and contact dates (#254), with three accounts of its own: the generated Birthdays calendar (one event per contact and year, ages, no-year and Feb 29 birthdays, rename/recolour, refused delete/share/event writes over REST and CalDAV), the `birthday_reminder` preference as VALARMs, its public feed (`Cache-Control: private`, regenerate, disable), `GET /contact-dates/upcoming`, the reader's `PUT /addressbooks/:id/birthday-calendar`, a changed birthday (its event moves), a date already past this year, reminders per date and their alarms, a deleted contact and a revoked share, the backup without the generated calendar, and the MCP tool `list_upcoming_birthdays`. Dates are laid out from the server's own `today` |
 | `tests/test_45_search.py` | search | unified search: all groups, no date window, recurring series, types, bounds, limits, isolation; tasks are never event hits, calendar hits carry `kind` |
 | `tests/test_50_dav_discovery.py` | dav_discovery | `/.well-known/caldav|carddav` (GET and PROPFIND), OPTIONS/DAV header, principal, home sets, collection properties at Depth 0/1 |
 | `tests/test_55_dav_caldav.py` | dav_caldav | MKCALENDAR / MKCOL, PUT/GET/HEAD/DELETE with ETag, If-Match, If-None-Match, UID conflicts, VTODO, the component set per calendar kind (PROPFIND, 403 `supported-calendar-component`, a VTODO-only MKCALENDAR is a task list), recurrence overrides, calendar-query (incl. the VTODO time-range), calendar-multiget, PROPPATCH, COPY/MOVE, REST↔DAV consistency, collection DELETE (old sync token 404s, re-created collection empty) |
 | `tests/test_60_dav_carddav.py` | dav_carddav | the same for CardDAV: MKCOL, vCard 3/4, comma lists, addressbook-query / -multiget, photos over DAV, collection DELETE |
-| `tests/test_70_dav_sync.py` | dav_sync | WebDAV-Sync: initial / empty / create / modify / delete deltas, REST changes in DAV deltas, invalid tokens, `<limit>` truncation (507), ctag |
+| `tests/test_70_dav_sync.py` | dav_sync | WebDAV-Sync: initial / empty / create / modify / delete deltas (one response per resource, with the ETag a GET returns), REST changes in DAV deltas, invalid tokens, `<limit>` truncation (507), ctag |
 | `tests/test_75_dav_authz.py` | dav_authz | 401 shapes, malformed Authorization, accepted credential kinds, and cross-user isolation on every DAV verb (PROPFIND, REPORT, GET, PUT, DELETE, PROPPATCH, MKCALENDAR, traversal) |
-| `tests/test_80_sharing.py` | sharing | calendar + address-book shares over REST and DAV (read vs read-write, revocation, cascades), public calendar links, deleted owners |
-| `tests/test_90_mcp.py` | mcp | MCP tokens, `POST /mcp` handshake/sessions, all tools cross-checked over REST (incl. creating, renaming and deleting calendars and address books, the calendar `kind` and the seven task tools), resources, JSON-RPC errors, the task tools refusing what REST refuses (repeating tasks, a read share, an event's id, an event calendar), misspelt tool arguments refused without side effects, batches, isolation (incl. owner-only collection management), revocation |
-| `tests/test_95_subscriptions.py` | subscriptions | URL validation, feed mirroring, read-only enforcement (REST + DAV), refresh deltas, failing feeds, isolation |
+| `tests/test_80_sharing.py` | sharing | calendar + address-book shares over REST and DAV (read vs read-write, owner-only collection writes, moves and imports into a read-only book, revocation, cascades), public calendar links (ETag/304, tasks in the feed), deleted owners |
+| `tests/test_90_mcp.py` | mcp | MCP tokens, `POST /mcp` handshake/sessions, all tools cross-checked over REST (incl. creating, renaming and deleting calendars and address books, the calendar `kind` and the seven task tools), resources, JSON-RPC errors, the task tools refusing what REST refuses (repeating tasks, a read share, an event's id, an event calendar), misspelt tool arguments refused without side effects, batches, isolation (incl. owner-only collection management), revocation, token expiry |
+| `tests/test_95_subscriptions.py` | subscriptions | URL validation, feed mirroring, read-only enforcement (REST, DAV, MCP), refresh deltas, unconditional manual refresh, changed URL, disabling, no alarms from a feed, failing feeds, isolation |
 | `tests/test_99_ratelimit.py` | ratelimit | limiter headers; opt-in login-limiter burst |
 
 Tests inside a suite run in file order, and some build on earlier ones (create →
@@ -192,21 +205,23 @@ module-scoped `st` fixture; a test whose predecessor failed is SKIPPED with
 
 | Test | Reason |
 |---|---|
-| OAuth/OIDC login | needs an external identity provider and a browser. The provider listing and unknown-provider handling are tested |
 | web UI at `/` | when the target serves no SPA (e.g. a bare `go run`); the Docker image does |
 | security headers | when `CALDAV_SECURITY_HEADERS_ENABLED=false` (or a proxy strips them) |
 | subscription fetch tests | when no feed can be served from this machine (`E2E_FEED=off`, no usable local address) or the server refuses/cannot reach it: `allow_insecure_urls=false` (the local feed is plain http), `allow_private_hosts=false` (SSRF guard — a LAN/loopback feed is "private"), or no route back. URL validation always runs. To run them, start the server with `CALDAV_SUBSCRIPTIONS_ALLOW_PRIVATE_HOSTS=true` and `CALDAV_SUBSCRIPTIONS_ALLOW_INSECURE_URLS=true` and make sure `E2E_FEED_HOST` is reachable from it |
+| forgot-password | when the target has SMTP: it would send a mail to the test address |
 | rate-limit headers | when rate limiting is off on the target |
 | login-limiter burst | opt-in (`E2E_RATE_LIMIT_BURST=true`): it sends ~11 failed logins for a throwaway, never-registered address, which also spends part of *this IP's* login allowance (20/min by default) for one window. Runs as the last suite |
 | MCP / subscriptions suites | when the feature is disabled on the target (404 on its routes): every test of the suite is skipped with that reason. With MCP off, the birthdays suite skips its MCP test too. The alarms suite never skips: alarms are always on, so a 404 there is a failure |
 | a test after a failed step | `t.need(st, …)` skips a test whose predecessor did not produce what it builds on ("precondition not met"); the predecessor's FAIL already fails the run, so read the first failure, not the skips |
 
-A SKIP never fails a run. Against a server where MCP or subscriptions are off,
-whole suites skip, so a green run there proves less: the CI job runs with both
-on, and its expected SKIPs are only the four listed in its log (SPA, OAuth,
-rate-limit headers, the opt-in burst).
+A SKIP fails a run only when `E2E_EXPECT_SKIPS` is set and does not name the
+test. Against a server where MCP or subscriptions are off, whole suites skip, so
+a green run there proves less: the CI job runs with both on and allows only
+three SKIPs (the web UI, the rate-limit headers, the opt-in burst).
 
-Not covered at all (no test, skipped or otherwise): the password-reset and
+Not covered at all (no test, skipped or otherwise): an OAuth/OIDC login, which
+needs an external identity provider and a browser (the provider listing and
+unknown-provider handling are tested), and the password-reset and
 e-mail-verification round trips. They need the mailbox (an external system);
 the endpoints' edge cases (anti-enumeration, bogus tokens) *are* tested.
 
@@ -220,16 +235,18 @@ session ends (calendars, address books, shares, public links, subscriptions,
 app passwords, DAV credentials, MCP tokens), then the test accounts are deleted
 through `DELETE /api/v1/users/me`, which also removes everything the account
 still owns (calendars, address books, shares, credentials). What stays: the
-user row itself is only **soft-deleted**, so the user rows remain in the
-database.
+user row itself is only **soft-deleted**, so the user rows (a dozen or more per
+run) remain in the database, with the e-mail address and username replaced by
+`deleted:<uuid>`.
 
-None of it is reachable by anyone after the run. Use a dedicated prefix
-(`E2E_USER_PREFIX`) if you want to find these rows later.
+None of it is reachable by anyone after the run. Only the display names
+(`E2E …`) still show which rows these are; `E2E_USER_PREFIX` does not.
 
 A cleanup step that fails (including an account that cannot be deleted because
 the suite can no longer authenticate as it) is listed under *Cleanup problems*
 in the summary: an account is only considered deleted after the server answered
-the `DELETE /users/me` with 200/204.
+the `DELETE /users/me` with 200/204. With `E2E_STRICT_CLEANUP=true` it fails the
+run.
 
 ## Writing a test
 
@@ -319,7 +336,10 @@ def test_mkcol_existing(t, u1):
   value; `t.skip("reason")` skips; `t.abort(msg, r)` fails and stops.
 - Names must be unique per run: use `e2e.uniq("label")` (prefix + run id).
 - `t.contains` / `t.not_contains` refuse an empty needle (`'' in body` is always
-  true, so such a check would prove nothing).
+  true, so such a check would prove nothing). `t.status_not`, `t.not_contains`
+  and `t.header_absent` fail when there was no response at all, and
+  `t.not_contains` on a 5xx too: a broken server hides everything.
+  `t.nonempty` refuses `[]`, `{}`, `0` and `false` as well as `""` and `null`.
 
 ### Known bugs in a test
 
