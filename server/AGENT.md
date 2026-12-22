@@ -146,7 +146,7 @@ collection DELETE), people sharing, import and widening are refused; rename, rec
 `TRIGGER:PT9H|PT6H|-PT15H` from `birthday_reminder` or the date's own reminder) and stores them with
 `CalendarRepository.ReplaceGeneratedObjects` (the feed diff scoped to a UID prefix, hard deletes), so a rebuild
 without input change writes nothing and keeps ctag and sync token. Triggers: the address-book repository after
-a commit that changed a birthday or a birthday contact's name (per contact, for the owner and every reader; an import once per batch of 200, their whole calendars);
+a commit that changed a birthday or a birthday contact's name (per contact, for the owner and every reader; an import once at its end, their whole calendars, `RebuildBirthdays`, #283);
 share create/revoke, the toggle, `birthday_reminder` and the deletion of an account whose books were shared
 (the readers' whole calendars, after the commit; `gormUserRepo.SetBirthdaySync`); the background job
 `birthday.Job` at boot and every 24 h (a failing user is logged, the others go on). Sources: the user's own books

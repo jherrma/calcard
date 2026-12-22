@@ -35,19 +35,30 @@ func (r *ContactDateRepository) datedContacts(ctx context.Context) *gorm.DB {
 		Joins("JOIN address_books ON address_books.id = contact_dates.address_book_id AND address_books.deleted_at IS NULL")
 }
 
-// ListBirthdaysForUser implements addressbook.ContactDateRepository.
+// ListBirthdaysForUser implements addressbook.ContactDateRepository. The books
+// are resolved first: with the owner-or-shared condition inside the join,
+// SQLite walked every live contact of the instance for each user (#283).
 func (r *ContactDateRepository) ListBirthdaysForUser(ctx context.Context, userID uint, contactUUID string) ([]addressbook.DatedContact, error) {
+	out := []addressbook.DatedContact{}
 	shown := r.db.WithContext(ctx).
 		Model(&sharing.AddressBookShare{}).
 		Select("address_book_id").
 		Where("shared_with_id = ? AND hide_birthdays = ?", userID, false)
+	var bookIDs []uint
+	if err := r.db.WithContext(ctx).Model(&addressbook.AddressBook{}).
+		Where("user_id = ? OR id IN (?)", userID, shown).
+		Pluck("id", &bookIDs).Error; err != nil {
+		return nil, err
+	}
+	if len(bookIDs) == 0 {
+		return out, nil
+	}
 	q := r.datedContacts(ctx).
 		Where("contact_dates.kind = ?", addressbook.KindBirthday).
-		Where("address_books.user_id = ? OR address_books.id IN (?)", userID, shown)
+		Where("contact_dates.address_book_id IN ?", bookIDs)
 	if contactUUID != "" {
 		q = q.Where("address_objects.uuid = ?", contactUUID)
 	}
-	out := []addressbook.DatedContact{}
 	err := q.Order("address_objects.uuid, contact_dates.id").Scan(&out).Error
 	return out, err
 }

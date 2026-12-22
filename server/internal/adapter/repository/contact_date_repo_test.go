@@ -283,8 +283,8 @@ func TestAccountDeletionRegeneratesReadersBirthdays(t *testing.T) {
 
 // A bulk import (#268) is a write path like the others (#254): the dates of
 // the new contacts are derived, those of a replaced contact go, and the
-// listener is told ONCE per batch, for the book's owner and readers, only when
-// a birthday came or went.
+// batch reports whether a birthday came or went. The listener is told by
+// RebuildBirthdays only, for the book's owner and readers (#283).
 func TestApplyImportKeepsContactDates(t *testing.T) {
 	f := newContactDateFixture(t)
 	ctx := context.Background()
@@ -297,39 +297,45 @@ func TestApplyImportKeepsContactDates(t *testing.T) {
 			VCardVersion: "3.0", VCardData: vcardWith(name, extra), FormattedName: name,
 		}
 	}
-	told := [][]uint{{owner, reader}}
+	apply := func(writes ...addressbook.ImportWrite) bool {
+		t.Helper()
+		birthdays, err := f.repo.ApplyImport(ctx, book.ID, writes)
+		require.NoError(t, err)
+		return birthdays
+	}
 
 	john, jane := card("John", "BDAY:1994-03-12\r\nANNIVERSARY:2010-06-01\r\n"), card("Jane", "BDAY:--0405\r\n")
 	plain := card("Plain", "")
-	require.NoError(t, f.repo.ApplyImport(ctx, book.ID, []addressbook.ImportWrite{{Create: john}, {Create: jane}, {Create: plain}}))
+	assert.True(t, apply(addressbook.ImportWrite{Create: john}, addressbook.ImportWrite{Create: jane}, addressbook.ImportWrite{Create: plain}))
 	rows := f.rows(john.ID)
 	require.Len(t, rows, 2)
 	assert.Equal(t, addressbook.KindBirthday, rows[0].Kind)
 	assert.Equal(t, book.ID, rows[0].AddressBookID)
 	assert.Len(t, f.rows(jane.ID), 1)
 	assert.Empty(t, f.rows(plain.ID))
-	assert.Equal(t, told, f.sync.users, "one rebuild for two birthdays")
+	assert.Empty(t, f.sync.users, "a batch rebuilds nothing itself")
 	assert.Empty(t, f.sync.contacts)
+	f.repo.RebuildBirthdays(ctx, book.ID)
+	assert.Equal(t, [][]uint{{owner, reader}}, f.sync.users)
 
 	// Replaced by a card without a birthday: the old rows go, and the calendar
 	// must drop the event.
 	f.sync.reset()
 	john2 := card("John", "ANNIVERSARY:2010-06-01\r\n")
-	require.NoError(t, f.repo.ApplyImport(ctx, book.ID, []addressbook.ImportWrite{{Replace: john, Create: john2}}))
+	assert.True(t, apply(addressbook.ImportWrite{Replace: john, Create: john2}))
 	assert.Empty(t, f.rows(john.ID))
 	assert.Len(t, f.rows(john2.ID), 1)
-	assert.Equal(t, told, f.sync.users)
 
-	// No birthday before or after: nobody is told.
-	f.sync.reset()
-	require.NoError(t, f.repo.ApplyImport(ctx, book.ID, []addressbook.ImportWrite{
-		{Replace: john2, Create: card("John", "ANNIVERSARY:2011-06-01\r\n")}, {Create: card("Other", "")}}))
-	assert.Empty(t, f.sync.users)
+	// No birthday before or after.
+	assert.False(t, apply(addressbook.ImportWrite{Replace: john2, Create: card("John", "ANNIVERSARY:2011-06-01\r\n")},
+		addressbook.ImportWrite{Create: card("Other", "")}))
 
-	// A failed batch keeps the old rows and tells nobody.
+	// A failed batch keeps the old rows and reports no birthday.
 	clash := card("Clash", "BDAY:1990-01-01\r\n")
 	clash.UUID = plain.UUID
-	require.Error(t, f.repo.ApplyImport(ctx, book.ID, []addressbook.ImportWrite{{Replace: jane, Create: clash}}))
+	birthdays, err := f.repo.ApplyImport(ctx, book.ID, []addressbook.ImportWrite{{Replace: jane, Create: clash}})
+	require.Error(t, err)
+	assert.False(t, birthdays)
 	assert.Len(t, f.rows(jane.ID), 1)
 	assert.Empty(t, f.sync.users)
 	assert.Empty(t, f.sync.contacts)

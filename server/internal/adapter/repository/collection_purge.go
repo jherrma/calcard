@@ -166,13 +166,15 @@ func purgeAddressBooks(tx *gorm.DB, counts purgeCounts, ids any) error {
 // PurgeDeletedCollections removes what deleting a collection left behind
 // before the cascade above existed: every calendar and address book row that
 // is soft-deleted, and every row hanging off a collection that is not live —
-// soft-deleted or missing altogether — plus photos whose contact row is gone.
-// It returns how many rows went, per table.
+// soft-deleted or missing altogether — plus photos whose contact row is gone
+// and contact dates whose contact is not live (#283: a binary from before #254
+// deletes a contact without them). It returns how many rows went, per table.
 //
 // It never touches a live collection (deleted_at NULL) or anything in one: the
 // contents are matched as "collection id NOT IN the live ids", the collection
 // rows by deleted_at. A soft-deleted event or contact inside a live collection
-// is left alone too. Idempotent: once purged there is nothing left to match.
+// is left alone too; only its derived contact_dates rows go, as a contact
+// delete removes them. Idempotent: once purged there is nothing left to match.
 //
 // This permanently deletes data of collections their owners already deleted.
 // That is the point, but it cannot be undone.
@@ -193,6 +195,10 @@ func PurgeDeletedCollections(tx *gorm.DB) (map[string]int64, error) {
 	}
 	allContacts := tx.Unscoped().Model(&addressbook.AddressObject{}).Select("id")
 	if err := hardDelete(tx, counts, &addressbook.ContactPhoto{}, "address_object_id NOT IN (?)", allContacts); err != nil {
+		return nil, err
+	}
+	if err := hardDelete(tx, counts, &addressbook.ContactDate{}, "NOT EXISTS (SELECT 1 FROM address_objects "+
+		"WHERE address_objects.id = contact_dates.address_object_id AND address_objects.deleted_at IS NULL)"); err != nil {
 		return nil, err
 	}
 	if err := hardDelete(tx, counts, &addressbook.AddressBook{}, "deleted_at IS NOT NULL"); err != nil {

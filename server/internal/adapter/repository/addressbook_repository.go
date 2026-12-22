@@ -16,7 +16,8 @@ import (
 type AddressBookRepository struct {
 	db *gorm.DB
 	// birthdays is told after a commit which contacts' dates changed (#254; an
-	// import tells it once per batch which users are affected), so the generated birthday calendars follow. Nil in most tests.
+	// import calls RebuildBirthdays once at its end), so the generated birthday
+	// calendars follow. Nil in most tests.
 	birthdays addressbook.BirthdaySync
 }
 

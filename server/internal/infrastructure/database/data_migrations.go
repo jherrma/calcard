@@ -136,7 +136,8 @@ func purgeDeletedAccounts(db *gorm.DB) error {
 // Runs the same cascade a collection delete now performs
 // (repository.PurgeDeletedCollections): the soft-deleted collection rows go,
 // and so does every row whose collection is not live (soft-deleted or missing).
-// Live collections and everything in them are never touched.
+// Live collections and everything in them are never touched, except the derived
+// contact_dates rows of a contact that is no longer live (#283).
 //
 // This PERMANENTLY deletes data. Its owners asked for it to be gone, but it
 // cannot be undone — back the database up before upgrading if in doubt.
@@ -163,7 +164,7 @@ func purgeDeletedCollections(db *gorm.DB) error {
 	for _, table := range tables {
 		attrs = append(attrs, table, counts[table])
 	}
-	slog.Warn("data migration: permanently deleted the remains of calendars and address books deleted earlier (rows per table)", attrs...)
+	slog.Warn("data migration: permanently deleted the remains of calendars, address books and contacts deleted earlier (rows per table)", attrs...)
 	return nil
 }
 

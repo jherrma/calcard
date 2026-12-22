@@ -24,6 +24,7 @@ type importStubRepo struct {
 	applyImportCalls    int
 	listObjectKeysCalls int
 	lookupCalls         int // GetObjectByUID + GetObjectByPath
+	rebuildCalls        int // RebuildBirthdays
 
 	deleted []string // UUIDs
 	// applyImportErr fails every batch before anything is stored, createErr
@@ -177,25 +178,28 @@ func (s *importStubRepo) ListObjectKeys(ctx context.Context, addressBookID uint)
 	return out, nil
 }
 
-func (s *importStubRepo) ApplyImport(ctx context.Context, addressBookID uint, writes []addressbook.ImportWrite) error {
+func (s *importStubRepo) ApplyImport(ctx context.Context, addressBookID uint, writes []addressbook.ImportWrite) (birthdays bool, err error) {
 	s.applyImportCalls++
 	if s.applyImportErr != nil {
-		return s.applyImportErr
+		return false, s.applyImportErr
 	}
 	for _, w := range writes {
 		if w.Replace != nil {
 			// The repository deletes by id, so the replaced contact must
 			// have been stored.
 			if w.Replace.ID == 0 {
-				return errors.New("replacing a contact that is not stored")
+				return false, errors.New("replacing a contact that is not stored")
 			}
 			if err := s.DeleteObjectByUUID(ctx, w.Replace.UUID); err != nil {
-				return err
+				return false, err
 			}
 		}
 		if err := s.CreateObject(ctx, w.Create); err != nil {
-			return err
+			return false, err
 		}
+		birthdays = birthdays || strings.Contains(w.Create.VCardData, "BDAY:")
 	}
-	return nil
+	return birthdays, nil
 }
+
+func (s *importStubRepo) RebuildBirthdays(context.Context, uint) { s.rebuildCalls++ }

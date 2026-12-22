@@ -87,12 +87,13 @@ func (r *AddressBookRepository) ListObjectKeys(ctx context.Context, addressBookI
 // transaction opens, so no vCard is decoded while it holds the write lock. The
 // book row is written before the change-log rows, for the reason given above.
 //
-// The contact_dates rows are derived as in every other write path (#254), and
-// the birthday listener is told once per batch, after the commit: UsersChanged
-// for the book's owner and readers, not ContactChanged per contact.
-func (r *AddressBookRepository) ApplyImport(ctx context.Context, addressBookID uint, writes []addressbook.ImportWrite) error {
+// The contact_dates rows are derived as in every other write path (#254), but
+// the birthday listener is not told: the rebuild covers whole calendars, so one
+// per batch would cost more with every batch. The caller does it once, with
+// RebuildBirthdays (#283).
+func (r *AddressBookRepository) ApplyImport(ctx context.Context, addressBookID uint, writes []addressbook.ImportWrite) (bool, error) {
 	if len(writes) == 0 {
-		return nil
+		return false, nil
 	}
 	type photo struct{ data, typ string }
 	photos := make([]photo, len(writes))
@@ -117,7 +118,7 @@ func (r *AddressBookRepository) ApplyImport(ctx context.Context, addressBookID u
 		stripped, data, typ, err := r.extractPhoto(w.Create.VCardData)
 		if err != nil {
 			restore()
-			return fmt.Errorf("failed to process vcard: %w", err)
+			return false, fmt.Errorf("failed to process vcard: %w", err)
 		}
 		w.Create.VCardData = stripped
 		w.Create.ContentLength = len(stripped)
@@ -181,18 +182,15 @@ func (r *AddressBookRepository) ApplyImport(ctx context.Context, addressBookID u
 	})
 	if err != nil {
 		restore()
-		return err
+		return false, err
 	}
-	if birthdays {
-		r.notifyBook(ctx, addressBookID)
-	}
-	return nil
+	return birthdays, nil
 }
 
-// notifyBook tells the birthday listener, after a commit, that many contacts
-// of a book changed: the whole calendars of its owner and readers are rebuilt.
-// A failure is only logged, because the contacts are already stored.
-func (r *AddressBookRepository) notifyBook(ctx context.Context, addressBookID uint) {
+// RebuildBirthdays tells the birthday listener that many contacts of a book
+// changed: the whole calendars of its owner and readers are rebuilt. A failure
+// is only logged, because the contacts are already stored.
+func (r *AddressBookRepository) RebuildBirthdays(ctx context.Context, addressBookID uint) {
 	if r.birthdays == nil {
 		return
 	}

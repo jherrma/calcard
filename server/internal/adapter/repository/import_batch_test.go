@@ -83,7 +83,8 @@ func TestAddressBookApplyImport(t *testing.T) {
 	require.NoError(t, repo.CreateObject(ctx, old))
 
 	a := &addressbook.AddressObject{UUID: "a", Path: "a.vcf", UID: "a", ETag: "e", VCardData: withPhoto("a"), VCardVersion: "3.0"}
-	require.NoError(t, repo.ApplyImport(ctx, ab.ID, []addressbook.ImportWrite{{Replace: old, Create: a}}))
+	_, err := repo.ApplyImport(ctx, ab.ID, []addressbook.ImportWrite{{Replace: old, Create: a}})
+	require.NoError(t, err)
 
 	got, err := repo.GetObjectByPath(ctx, ab.ID, "a.vcf")
 	require.NoError(t, err)
@@ -105,7 +106,8 @@ func TestAddressBookApplyImport(t *testing.T) {
 
 	b := &addressbook.AddressObject{UUID: "b", Path: "b.vcf", UID: "b", ETag: "e", VCardData: withPhoto("b"), VCardVersion: "3.0"}
 	clash := &addressbook.AddressObject{UUID: "a", Path: "c.vcf", UID: "c", ETag: "e", VCardData: withPhoto("c"), VCardVersion: "3.0"}
-	require.Error(t, repo.ApplyImport(ctx, ab.ID, []addressbook.ImportWrite{{Create: b}, {Create: clash}}))
+	_, err = repo.ApplyImport(ctx, ab.ID, []addressbook.ImportWrite{{Create: b}, {Create: clash}})
+	require.Error(t, err)
 	assert.Zero(t, b.ID)
 	assert.Contains(t, b.VCardData, "PHOTO", "a failed batch hands the card back with its photo")
 }
@@ -138,7 +140,8 @@ func TestApplyImportInsertsInBulk(t *testing.T) {
 		inserts = 0
 		require.NoError(t, cals.ApplyImport(ctx, cal.ID, events))
 		calInserts, inserts = inserts, 0
-		require.NoError(t, books.ApplyImport(ctx, ab.ID, cards))
+		_, err := books.ApplyImport(ctx, ab.ID, cards)
+		require.NoError(t, err)
 		return calInserts, inserts
 	}
 	cal3, book3 := importBoth(3)

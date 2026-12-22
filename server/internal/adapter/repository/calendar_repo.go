@@ -976,17 +976,19 @@ func (r *CalendarRepository) replaceObjects(ctx context.Context, calendarID uint
 			byUID[obj.UID] = obj
 		}
 
-		lastToken := ""
-		record := func(path, uid, changeType string) error {
-			token := calendar.GenerateSyncToken()
-			lastToken = token
-			return tx.Create(&calendar.SyncChangeLog{
+		// New objects and the change-log rows are collected and written with
+		// multi-row INSERTs below: the birthday calendar gets thousands of rows
+		// from one contact import (#283).
+		var creates []*calendar.CalendarObject
+		var logRows []calendar.SyncChangeLog
+		record := func(path, uid, changeType string) {
+			logRows = append(logRows, calendar.SyncChangeLog{
 				CalendarID:   calendarID,
 				ResourcePath: path,
 				ResourceUID:  uid,
 				ChangeType:   changeType,
-				SyncToken:    token,
-			}).Error
+				SyncToken:    calendar.GenerateSyncToken(),
+			})
 		}
 
 		seen := make(map[string]bool, len(objects))
@@ -1003,12 +1005,8 @@ func (r *CalendarRepository) replaceObjects(ctx context.Context, calendarID uint
 			prev, ok := byUID[obj.UID]
 			if !ok {
 				obj.CalendarID = calendarID
-				if err := tx.Create(obj).Error; err != nil {
-					return err
-				}
-				if err := record(obj.Path, obj.UID, "created"); err != nil {
-					return err
-				}
+				creates = append(creates, obj)
+				record(obj.Path, obj.UID, "created")
 				stats.Created++
 				continue
 			}
@@ -1029,9 +1027,7 @@ func (r *CalendarRepository) replaceObjects(ctx context.Context, calendarID uint
 			if err := tx.Save(prev).Error; err != nil {
 				return err
 			}
-			if err := record(prev.Path, prev.UID, "modified"); err != nil {
-				return err
-			}
+			record(prev.Path, prev.UID, "modified")
 			stats.Updated++
 		}
 
@@ -1046,15 +1042,22 @@ func (r *CalendarRepository) replaceObjects(ctx context.Context, calendarID uint
 			if err := del.Delete(&calendar.CalendarObject{}, obj.ID).Error; err != nil {
 				return err
 			}
-			if err := record(obj.Path, obj.UID, "deleted"); err != nil {
-				return err
-			}
+			record(obj.Path, obj.UID, "deleted")
 			stats.Deleted++
 		}
 
-		if lastToken == "" {
+		if len(logRows) == 0 {
 			return nil
 		}
+		if len(creates) > 0 {
+			if err := tx.CreateInBatches(creates, importInsertBatch).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.CreateInBatches(logRows, importInsertBatch).Error; err != nil {
+			return err
+		}
+		lastToken := logRows[len(logRows)-1].SyncToken
 		return tx.Model(&calendar.Calendar{}).Where("id = ?", calendarID).Updates(map[string]interface{}{
 			"sync_token": lastToken,
 			"ctag":       lastToken,
