@@ -147,8 +147,8 @@
                 </div>
               </section>
 
-              <!-- Other dates (#254): anniversaries and labelled dates. Read-only
-                   here; CardDAV clients and the REST API edit them. -->
+              <!-- Other dates (#254): anniversaries and labelled dates, edited in
+                   the contact form (#274). -->
               <section v-if="otherDates.length">
                 <h5 class="text-xs font-semibold uppercase text-surface-500 dark:text-surface-400 mb-2">Dates</h5>
                 <div v-for="(d, i) in otherDates" :key="i" class="flex items-center gap-2">

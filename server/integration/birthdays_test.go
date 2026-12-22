@@ -542,6 +542,73 @@ func TestContactDateReminders(t *testing.T) {
 	assert.Empty(t, find(), "acknowledged")
 }
 
+// TestContactFormDates (#274): what the web contact form sends for a contact a
+// phone wrote. Unchanged dates go back as read, a relabelled one with the kind
+// of its new label; the lines nobody edited, one that is no date included, stay
+// as the phone wrote them.
+func TestContactFormDates(t *testing.T) {
+	const email, pw = "form-dates@example.test", "BirthdayPass!123"
+	token := registerAndLogin(t, email, pw, "Form Dates")
+	davUser, davPass := createAppPassword(t, token, "form-dates")
+	_, abUUID := createAddressBook(t, token, "Form")
+	var ab struct {
+		Path string `json:"Path"`
+	}
+	require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/addressbooks/"+abUUID, token, nil, &ab))
+
+	const kept = "BDAY;X-CALCARD-REMINDER=none:19800501"
+	cardURL := davURL(davUser, "addressbooks", ab.Path, "form-dates.vcf")
+	status, _, body := davCall(t, http.MethodPut, cardURL, email, davPass,
+		"BEGIN:VCARD\r\nVERSION:3.0\r\nUID:form-dates\r\nFN:Form Dates\r\n"+kept+"\r\n"+
+			"item1.X-ABDATE:2010-06-01\r\nitem1.X-ABLabel:_$!<Anniversary>!$_\r\n"+
+			"item2.X-ABDATE;X-CALCARD-REMINDER=same_day_0600:2015-08-01\r\nitem2.X-ABLabel:Trip\r\n"+
+			"item3.X-ABDATE:someday\r\nitem3.X-ABLabel:Party\r\nEND:VCARD\r\n",
+		map[string]string{"Content-Type": "text/vcard"})
+	require.Equalf(t, http.StatusCreated, status, "%s", body)
+
+	type formDate struct {
+		Label    string  `json:"label"`
+		Date     string  `json:"date"`
+		Kind     string  `json:"kind"`
+		Yearly   bool    `json:"yearly"`
+		Reminder *string `json:"reminder"`
+	}
+	var list struct {
+		Contacts []struct {
+			ID    string     `json:"id"`
+			Dates []formDate `json:"dates"`
+		} `json:"Contacts"`
+	}
+	require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/addressbooks/"+abUUID+"/contacts", token, nil, &list))
+	require.Len(t, list.Contacts, 1)
+	read := list.Contacts[0].Dates
+	require.Len(t, read, 3, "the unreadable line is not listed")
+
+	// The anniversary becomes a wedding and the trip an anniversary; one is added.
+	dayBefore := "day_before_0900"
+	want := []formDate{read[0], read[1], read[2], {Label: "Met", Date: "--02-29", Kind: "other", Yearly: true, Reminder: &dayBefore}}
+	want[1].Label, want[1].Kind = "Wedding", "other"
+	want[2].Label, want[2].Kind = "Anniversary", "anniversary"
+	url := "/addressbooks/" + abUUID + "/contacts/" + list.Contacts[0].ID
+	status, body = restCall(t, http.MethodPatch, url, token, map[string]any{"dates": want})
+	require.Equalf(t, http.StatusOK, status, "%s", body)
+
+	var got struct {
+		Dates []formDate `json:"dates"`
+	}
+	require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, url, token, nil, &got))
+	assert.ElementsMatch(t, want, got.Dates)
+
+	// Removing all but the birthday leaves the two lines the form did not touch.
+	status, body = restCall(t, http.MethodPatch, url, token, map[string]any{"dates": read[:1]})
+	require.Equalf(t, http.StatusOK, status, "%s", body)
+	status, _, vcf := davCall(t, http.MethodGet, cardURL, email, davPass, "", nil)
+	require.Equal(t, http.StatusOK, status)
+	assert.Contains(t, string(vcf), kept)
+	assert.Contains(t, string(vcf), "X-ABDATE:someday")
+	assert.Equal(t, 1, strings.Count(string(vcf), "X-ABDATE"), "%s", vcf)
+}
+
 // TestBirthdaysLeaveWithDeletedAccount (#254): deleting an account takes its
 // shared contacts out of the readers' birthday calendars at once, not at the
 // next daily rebuild.

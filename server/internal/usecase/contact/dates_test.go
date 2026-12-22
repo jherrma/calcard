@@ -1,6 +1,7 @@
 package contact
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -358,4 +359,51 @@ func TestKindOfADateLabelledBirthday(t *testing.T) {
 			assert.Equal(t, dateLines(vcardWith(c.want)), dateLines(patched))
 		})
 	}
+}
+
+// A date line that is no date is never listed, so a dates list that leaves it
+// out does not remove it (#274). An unreadable BDAY goes when the write brings a
+// birthday or clears the field.
+func TestDatesKeepWhatWasNeverListed(t *testing.T) {
+	const (
+		unreadable = "ANNIVERSARY:circa 1990\r\nitem1.X-ABDATE:someday\r\nitem1.X-ABLABEL:Party\r\n"
+		listed     = "item2.X-ABDATE:2015-08-01\r\nitem2.X-ABLABEL:Trip\r\n"
+		badBDAY    = "BDAY:circa 1950\r\n"
+	)
+	birthday := contact.ContactDate{Label: "Birthday", Date: "1950-02-03"}
+	for name, c := range map[string]struct {
+		stored   string
+		dates    []contact.ContactDate
+		birthday *string
+		want     string
+	}{
+		"every listed date removed":    {badBDAY + unreadable + listed, nil, nil, badBDAY + unreadable},
+		"a birthday entry":             {badBDAY + unreadable, []contact.ContactDate{birthday}, nil, "BDAY:1950-02-03\r\n" + unreadable},
+		"the birthday field set":       {badBDAY + unreadable, nil, strp("1950-02-03"), "BDAY:1950-02-03\r\n" + unreadable},
+		"the birthday field cleared":   {badBDAY + unreadable, nil, strp(""), unreadable},
+		"beside a kept birthday":       {badBDAY + "BDAY:1950-02-03\r\n" + listed, []contact.ContactDate{birthday}, nil, badBDAY + "BDAY:1950-02-03\r\n"},
+		"the listed birthday left out": {badBDAY + "BDAY:1950-02-03\r\n" + unreadable, nil, nil, unreadable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := &updateRepo{obj: &addressbook.AddressObject{UUID: "c", AddressBookID: 1, VCardData: vcardWith(c.stored)}}
+			dates := append([]contact.ContactDate{}, c.dates...)
+			_, err := NewUpdateUseCase(repo).Execute(context.Background(), 1, "c", UpdateInput{Dates: &dates, Birthday: c.birthday})
+			require.NoError(t, err)
+			assert.Equal(t, dateLines(vcardWith(c.want)), dateLines(repo.obj.VCardData))
+		})
+	}
+}
+
+// updateRepo is the part of the repository UpdateUseCase uses.
+type updateRepo struct {
+	addressbook.Repository
+	obj *addressbook.AddressObject
+}
+
+func (r *updateRepo) GetObjectByUUID(context.Context, string) (*addressbook.AddressObject, error) {
+	return r.obj, nil
+}
+func (r *updateRepo) UpdateObject(_ context.Context, obj *addressbook.AddressObject) error {
+	r.obj = obj
+	return nil
 }

@@ -72,6 +72,11 @@ export interface ContactFormData {
    * cannot show (no year: `--0501`, `0000-05-01`) survives an edit.
    */
   birthday?: string;
+  /**
+   * The contact's whole set of dates, sent only when the user changed one
+   * (#274). It carries the birthday as it was read, unless `birthday` is sent.
+   */
+  dates?: ContactDate[];
   notes: string;
 }
 
