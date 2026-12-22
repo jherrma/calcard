@@ -76,7 +76,9 @@ USER caldav
 
 EXPOSE 8080
 
+# 127.0.0.1, not localhost: that resolves to ::1 first, and the server listens
+# on IPv4 only. The shell form reads the port from the container's environment.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD wget --no-verbose --tries=1 --spider http://localhost:8080/health || exit 1
+    CMD wget --no-verbose --tries=1 --spider "http://127.0.0.1:${CALDAV_SERVER_PORT:-8080}/health" || exit 1
 
 ENTRYPOINT ["./server"]
