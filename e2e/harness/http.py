@@ -41,7 +41,9 @@ _DUMP_HEADERS = ("Location", "ETag", "WWW-Authenticate", "DAV", "Allow", "Retry-
 class Resp:
     """One request/response exchange. ``status`` is 0 when the request
     itself failed (connection refused, timeout, TLS error); ``error`` then
-    says why."""
+    says why. ``elapsed`` is the time in seconds from sending the request to
+    the last byte of the body (0.0 when it failed or was sent ``path_as_is``);
+    the benchmarks in ``perf/`` use it."""
 
     def __init__(self, *, method: str, url: str, auth_desc: str, req_body: str,
                  status: int = 0, headers: list[tuple[str, str]] | None = None,
@@ -54,6 +56,7 @@ class Resp:
         self.header_list = headers or []
         self.content = content
         self.error = error
+        self.elapsed = 0.0
         self._preview = preview
         self._json = None
         self._parsed = False
@@ -234,9 +237,13 @@ class Http:
         if path_as_is:
             return self._send_raw(method, url, hdrs, body, base)
         try:
+            started = time.perf_counter()
             r = self.client.request(method, url, headers=hdrs, content=body, files=files)
             content = r.content  # HEAD: empty
-            return Resp(status=r.status_code, headers=list(r.headers.multi_items()), content=content, **base)
+            elapsed = time.perf_counter() - started
+            resp = Resp(status=r.status_code, headers=list(r.headers.multi_items()), content=content, **base)
+            resp.elapsed = elapsed
+            return resp
         except httpx.HTTPError as e:
             return Resp(error=f"{type(e).__name__}: {e}", **base)
 

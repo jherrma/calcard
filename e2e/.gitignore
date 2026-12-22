@@ -3,3 +3,5 @@
 # Python
 .venv/
 __pycache__/
+# Benchmark results (perf/run)
+perf/results/

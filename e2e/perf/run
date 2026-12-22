@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""CalCard performance benchmarks — compare two versions on the same machine.
+
+  perf/run --database "PostgreSQL 18, NAS"       measure CALCARD_URL
+  perf/run compare OLD.json NEW.json             table of two results
+  perf/run compare OLD1.json,OLD2.json NEW1.json,NEW2.json     several rounds
+
+See e2e/perf/README.md. Not part of ./run and not in CI.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import signal
+import sys
+from pathlib import Path
+
+PERF_DIR = Path(__file__).resolve().parent
+# Not perf/ itself (Python's default for a script): it holds no top-level modules.
+sys.path[0] = str(PERF_DIR.parent)
+
+try:
+    import httpx  # noqa: F401
+    import lxml  # noqa: F401
+    import pytest
+except ImportError as e:
+    sys.exit(f"ERROR: missing Python package ({e.name}). Install e2e/requirements.txt, see e2e/README.md.")
+
+from harness.config import Config, ConfigError, load_env_file
+from harness.session import E2E
+from perf import bench, compare, dataset
+
+
+def positive(value: str) -> int:
+    n = int(value)
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return n
+
+
+def not_negative(value: str) -> int:
+    n = int(value)
+    if n < 0:
+        raise argparse.ArgumentTypeError("must not be negative")
+    return n
+
+
+def run(argv: list[str]) -> int:
+    sizes = ", ".join(f"{k}: {s.events} events / {s.contacts} contacts" for k, s in dataset.SIZES.items())
+    p = argparse.ArgumentParser(prog="perf/run", description="Measure the server at CALCARD_URL (environment or "
+                                "e2e/.env). 'perf/run compare --help' for the comparison.")
+    p.add_argument("--database", required=True, metavar="TEXT",
+                   help="the server's database, for the result (the API does not tell), e.g. \"PostgreSQL 18, NAS\"")
+    p.add_argument("--label", default="", help="a note for the result, e.g. \"round 1\"")
+    p.add_argument("--size", choices=dataset.SIZES, default="medium", help=f"{sizes} (default: medium)")
+    p.add_argument("--repetitions", type=positive, default=20, metavar="N", help="default: 20")
+    p.add_argument("--warmup", type=not_negative, default=1, metavar="N", help="repetitions not counted (default: 1)")
+    p.add_argument("--settle", type=not_negative, default=60, metavar="S",
+                   help="seconds to wait between loading the data and measuring (default: 60)")
+    p.add_argument("--timeout", type=positive, default=300, metavar="S", help="per request (default: 300)")
+    p.add_argument("--no-birthdays", action="store_true", help="leave out the birthday section (never compared)")
+    p.add_argument("--output", type=Path, metavar="FILE", help="default: e2e/perf/results/<version>-<time>.json")
+    a = p.parse_args(argv)
+
+    os.environ.setdefault("E2E_USER_PREFIX", "perf")
+    try:
+        env_file, warnings = load_env_file()
+        cfg = Config.from_env()
+    except ConfigError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 2
+    cfg.warnings = warnings + cfg.warnings
+    cfg.timeout, cfg.rate_limit_retries, cfg.keep_data = float(a.timeout), 0, False
+    # user:password@ of the URL does not belong into a result file.
+    if "@" in cfg.base_url:
+        print("ERROR: CALCARD_URL must not contain credentials", file=sys.stderr)
+        return 2
+
+    def interrupt(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, interrupt)
+
+    opts = bench.Options(size=a.size, repetitions=a.repetitions, warmup=a.warmup, settle=a.settle,
+                         birthdays=not a.no_birthdays, database=a.database, label=a.label, output=a.output)
+    e2e = E2E(cfg, env_file)
+    try:
+        return bench.execute(e2e, opts)
+    except pytest.exit.Exception as e:   # the harness: the run cannot start
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 2
+    finally:
+        e2e.close()
+
+
+def run_compare(argv: list[str]) -> int:
+    p = argparse.ArgumentParser(prog="perf/run compare", description="Print a table of two results with the change "
+                                "factor. Several rounds of one side are joined with commas.")
+    p.add_argument("base", help="result of the old version (FILE or FILE,FILE,…)")
+    p.add_argument("new", help="result of the new version (FILE or FILE,FILE,…)")
+    p.add_argument("--force", action="store_true", help="compare although parameters or data differ")
+    a = p.parse_args(argv)
+    try:
+        return compare.compare([f for f in a.base.split(",") if f], [f for f in a.new.split(",") if f], a.force)
+    except compare.CompareError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    sys.exit(run_compare(args[1:]) if args[:1] == ["compare"] else run(args))

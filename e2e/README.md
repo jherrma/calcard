@@ -47,6 +47,9 @@ no longer reproduces (XPASS), a test outside `E2E_EXPECT_SKIPS` was skipped or
 config, server unreachable, registration disabled, unknown suite), `130`
 interrupted (Ctrl-C / SIGTERM).
 
+To compare the speed of two versions, see [`perf/README.md`](perf/README.md): a
+separate benchmark with its own entry point (`perf/run`), not part of `./run`.
+
 ## Prerequisites
 
 | Requirement | Needed for |
