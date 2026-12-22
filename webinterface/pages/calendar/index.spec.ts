@@ -395,6 +395,39 @@ describe('calendar sidebar never lists a task list (#170)', () => {
   });
 });
 
+// SCOPE (#315): FullCalendar drops the end of an event moved into or out of the
+// all-day row. Sending start as the end stored an event of no length.
+describe('dragging between the all-day row and the time grid (#315)', () => {
+  const at = (day: number, hour = 0) => new Date(2026, 1, day, hour);
+  async function drop(allDay: boolean, start: Date, recurrenceId?: string) {
+    const { vm, store } = await mountPage();
+    const revert = vi.fn();
+    const handler = vm.calendarOptions.eventDrop as (arg: unknown) => Promise<void>;
+    await handler({
+      event: { start, end: null, allDay, extendedProps: { eventId: 'e', calendarId: 1, recurrenceId } },
+      oldEvent: { allDay: !allDay },
+      revert,
+    });
+    return { update: store.updateEventTime, revert };
+  }
+
+  it('makes a timed event all-day for one day', async () => {
+    const { update } = await drop(true, at(9));
+    expect(update).toHaveBeenCalledWith('e', '1', at(9), at(10), true, undefined, undefined);
+  });
+
+  it('makes an all-day event timed with the default duration', async () => {
+    const { update } = await drop(false, at(9, 14));
+    expect(update).toHaveBeenCalledWith('e', '1', at(9, 14), at(9, 15), false, undefined, undefined);
+  });
+
+  it('refuses it for one occurrence of a series, which cannot change its kind', async () => {
+    const { update, revert } = await drop(true, at(9), '20260209T110000Z');
+    expect(update).not.toHaveBeenCalled();
+    expect(revert).toHaveBeenCalled();
+  });
+});
+
 // SCOPE (#254): the generated Birthdays calendar is listed under "My Calendars"
 // but the server refuses every event write and every share with people.
 describe('the generated Birthdays calendar (#254)', () => {

@@ -102,6 +102,52 @@ beforeEach(() => {
   pinia = createTestingPinia({ stubActions: false });
 });
 
+// The API's all-day end is the day after the last one; the form shows and takes
+// the last day itself (#315).
+describe('EventForm all-day range', () => {
+  const day = (d: number) => new Date(2026, 1, d);
+
+  it.each([
+    ['one day', '2026-02-10T00:00:00', day(9)],
+    ['three days', '2026-02-12T00:00:00', day(11)],
+    ['no length (stored before #315)', '2026-02-09T00:00:00', day(9)],
+  ])('shows the last day of an event of %s and sends the day after', async (_name, end, last) => {
+    const { wrapper, vm } = await mountForm(baseEvent({ all_day: true, start: '2026-02-09T00:00:00', end }));
+    expect([vm.form.start, vm.form.end]).toEqual([day(9), last]);
+
+    vm.handleSubmit();
+    const payload = wrapper.emitted('submit')![0]![0] as EventFormData;
+    expect([payload.start, payload.end]).toEqual([day(9), day(last.getDate() + 1)]);
+  });
+
+  it('refuses a last day before the start', async () => {
+    const { wrapper, vm } = await mountForm(baseEvent({ all_day: true, start: '2026-02-09T00:00:00', end: '2026-02-10T00:00:00' }));
+    vm.form.end = day(8);
+    vm.handleSubmit();
+    expect(wrapper.emitted('submit')).toBeFalsy();
+  });
+
+  it('shows the last day of a range selected in the grid', async () => {
+    const { vm } = await mountCreateForm({}, { initialStart: day(9), initialEnd: day(12), initialAllDay: true });
+    expect([vm.form.start, vm.form.end]).toEqual([day(9), day(11)]);
+  });
+
+  it('does not count the day a timed event ends at midnight of', async () => {
+    const { vm } = await mountForm(baseEvent({ start: new Date(2026, 1, 9, 22).toISOString(), end: day(10).toISOString() }));
+    vm.form.all_day = true;
+    await nextTick();
+    expect([vm.form.start, vm.form.end]).toEqual([day(9), day(9)]);
+  });
+
+  it('sends the days in the browser\'s zone, whatever zone is picked', async () => {
+    const { wrapper, vm } = await mountForm(baseEvent({ all_day: true, start: '2026-02-09T00:00:00', end: '2026-02-10T00:00:00' }));
+    (vm.form as unknown as { timezone: string }).timezone = 'Pacific/Pago_Pago';
+    vm.handleSubmit();
+    expect((wrapper.emitted('submit')![0]![0] as EventFormData).timezone)
+      .toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  });
+});
+
 describe('EventForm recurrence payload', () => {
   it('emits count and NOT until when the end condition is "count"', async () => {
     const { wrapper, vm } = await mountForm(baseEvent());
@@ -945,7 +991,8 @@ describe('EventForm submit through the rendered form (DOM)', () => {
     wrapper.unmount();
   });
 
-  it('emits an all-day event when the All day switch is turned on', async () => {
+  // 11:00-12:00 on one day used to be stored without a length (#315).
+  it('emits a one-day event when the All day switch is turned on', async () => {
     seedStores();
     const wrapper = mountRendered(EventForm, { props: { event: baseEvent() }, global: { plugins: [pinia] } });
     await nextTick();
@@ -955,6 +1002,7 @@ describe('EventForm submit through the rendered form (DOM)', () => {
 
     const payload = wrapper.emitted('submit')![0]![0] as EventFormData;
     expect(payload.all_day).toBe(true);
+    expect([payload.start, payload.end]).toEqual([new Date(2026, 1, 9), new Date(2026, 1, 10)]);
     wrapper.unmount();
   });
 

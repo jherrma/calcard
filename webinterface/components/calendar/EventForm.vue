@@ -72,7 +72,7 @@
 
     <!-- End date/time -->
     <div class="flex flex-col gap-1">
-      <label for="event-end" class="text-sm font-medium text-surface-700 dark:text-surface-300">End</label>
+      <label for="event-end" class="text-sm font-medium text-surface-700 dark:text-surface-300">{{ form.all_day ? 'Last day' : 'End' }}</label>
       <DatePicker
         id="event-end"
         ref="endPicker"
@@ -313,27 +313,46 @@ const defaultEnd = () => {
   return new Date(defaultStart().getTime() + durationMs.value);
 };
 
+// Editing keeps the event's own flag; a drag-selection in the grid (initialAllDay)
+// beats the preference because the user just expressed an explicit intent.
+const defaultAllDay = props.event?.all_day ?? props.initialAllDay ?? preferencesStore.defaultAllDay;
+
+// While all-day, form.start is a day and form.end the LAST day, as the user
+// reads it. The API's end is the day after (#315): handleSubmit adds it back.
+const defaultRange = () => {
+  const start = defaultStart();
+  const end = defaultEnd();
+  if (!defaultAllDay) return { start, end };
+  // A new event without a selected range is one day, however long the default duration.
+  const picked = props.event || props.initialEnd;
+  return { start: localDay(start), end: picked ? lastAllDay(start, end) : localDay(start) };
+};
+
 const defaultCalendarId = () => {
   if (props.event) return String(props.event.calendar_id);
   const first = calendarStore.writableCalendars[0];
   return first ? String(first.id) : '';
 };
 
+const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 const form = reactive({
   summary: props.event?.summary || '',
   description: props.event?.description || '',
   location: props.event?.location || '',
   calendar_id: defaultCalendarId(),
-  // Editing keeps the event's own flag; a drag-selection in the grid (initialAllDay)
-  // beats the preference because the user just expressed an explicit intent.
-  all_day: props.event?.all_day ?? props.initialAllDay ?? preferencesStore.defaultAllDay,
-  start: defaultStart(),
-  end: defaultEnd(),
-  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  all_day: defaultAllDay,
+  ...defaultRange(),
+  timezone: browserTimezone,
 });
 
-// When toggling all-day off, set start to the last full hour
+// When toggling all-day off, set start to the last full hour; when toggling it
+// on, keep the days the event touches
 watch(() => form.all_day, (newVal, oldVal) => {
+  if (newVal && form.start && form.end) {
+    form.end = lastAllDay(form.start, form.end);
+    form.start = localDay(form.start);
+  }
   if (oldVal && !newVal) {
     const now = new Date();
     const start = new Date(form.start);
@@ -510,8 +529,12 @@ const validate = (): boolean => {
   if (!form.end) {
     errors.end = 'End date is required';
   }
-  if (form.start && form.end && form.start >= form.end) {
-    errors.end = 'End must be after start';
+  if (form.start && form.end) {
+    if (form.all_day) {
+      if (localDay(form.end) < localDay(form.start)) errors.end = 'The last day must not be before the start';
+    } else if (form.start >= form.end) {
+      errors.end = 'End must be after start';
+    }
   }
   // Text that is not a date: the form still holds the previous date, which
   // must not be saved in its place (the same error as on Enter and blur).
@@ -547,9 +570,11 @@ const handleSubmit = () => {
     location: form.location,
     calendar_id: form.calendar_id,
     all_day: form.all_day,
-    start: form.start,
-    end: form.end,
-    timezone: form.timezone,
+    start: form.all_day ? localDay(form.start) : form.start,
+    end: form.all_day ? localDay(form.end, 1) : form.end,
+    // The days are midnights on this browser's clock; read in another zone they
+    // could be the day before.
+    timezone: form.all_day ? browserTimezone : form.timezone,
     recurrence: recurrenceData,
     ...(showReminders.value && remindersChanged(initialReminders, reminders.value)
       ? { reminders: toReminderInputs(reminders.value) }

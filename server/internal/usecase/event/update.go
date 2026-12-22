@@ -362,11 +362,14 @@ func (uc *UpdateEventUseCase) Execute(ctx context.Context, input UpdateEventInpu
 	if obj.EndTime != nil {
 		effectiveEnd = *obj.EndTime
 	}
-	if p := targetEvent.Props.Get(ical.PropDateTimeEnd); p != nil {
-		if t, err := p.DateTime(time.UTC); err == nil {
-			effectiveEnd = t
-		}
+	// The target's own end, also when it is a DURATION or the one day of a DATE
+	// start without DTEND: obj.EndTime is the master's, wrong for an override.
+	if t, err := targetEvent.DateTimeEnd(time.UTC); err == nil && !t.IsZero() {
+		effectiveEnd = t
 	}
+	// A stored DATE is a calendar date without a zone, read above as UTC
+	// midnight; converting it to a zone west of UTC would move it a day back.
+	_, storedDates := calendar.DatePropDay(targetEvent.Props.Get(ical.PropDateTimeStart))
 
 	if input.IsAllDay != nil {
 		if input.Scope == "all" {
@@ -393,8 +396,13 @@ func (uc *UpdateEventUseCase) Execute(ctx context.Context, input UpdateEventInpu
 	// Convert times to the named IANA timezone so go-ical produces TZID parameters
 	if input.Timezone != nil {
 		if loc, ok := calendar.LoadEventLocation(*input.Timezone); ok {
-			effectiveStart = effectiveStart.In(loc)
-			effectiveEnd = effectiveEnd.In(loc)
+			keepDates := storedDates && obj.IsAllDay
+			if input.Start != nil || !keepDates {
+				effectiveStart = effectiveStart.In(loc)
+			}
+			if input.End != nil || !keepDates {
+				effectiveEnd = effectiveEnd.In(loc)
+			}
 		}
 	}
 	// A time that is not in a named IANA zone (an RFC 3339 offset, the DB or
@@ -403,6 +411,11 @@ func (uc *UpdateEventUseCase) Execute(ctx context.Context, input UpdateEventInpu
 	if !obj.IsAllDay {
 		effectiveStart = icalDateTime(effectiveStart)
 		effectiveEnd = icalDateTime(effectiveEnd)
+		if effectiveEnd.Before(effectiveStart) {
+			return nil, errEndBeforeStart
+		}
+	} else if effectiveEnd, err = allDayEnd(effectiveStart, effectiveEnd); err != nil {
+		return nil, err
 	}
 
 	// Always set DTSTART and DTEND on targetEvent to ensure they match obj.IsAllDay format.
@@ -415,10 +428,6 @@ func (uc *UpdateEventUseCase) Execute(ctx context.Context, input UpdateEventInpu
 	} else {
 		targetEvent.Props.SetDateTime(ical.PropDateTimeStart, effectiveStart)
 		targetEvent.Props.SetDateTime(ical.PropDateTimeEnd, effectiveEnd)
-	}
-
-	if effectiveEnd.Before(effectiveStart) {
-		return nil, fmt.Errorf("%w: end time is before start time", ErrInvalidInput)
 	}
 
 	if input.Recurrence != nil {

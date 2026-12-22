@@ -16,7 +16,7 @@
         <i class="pi pi-clock text-surface-500 dark:text-surface-400 mt-0.5" />
         <div class="text-sm text-surface-700 dark:text-surface-300">
           <div>{{ formatDateTime(event.start, event.all_day) }}</div>
-          <div>to {{ formatDateTime(event.end, event.all_day) }}</div>
+          <div v-if="endText">to {{ endText }}</div>
           <div v-if="event.is_recurring" class="text-surface-500 dark:text-surface-400 mt-1">
             <i class="pi pi-replay text-xs mr-1" />
             {{ formatRecurrence(event.recurrence) }}
@@ -79,7 +79,7 @@
 
 <script setup lang="ts">
 import type { CalendarEvent, RecurrenceRule } from '~/types/calendar';
-import { useCalendarStore } from '~/stores/calendars';
+import { toRFC3339, useCalendarStore } from '~/stores/calendars';
 import { usePreferencesStore } from '~/stores/preferences';
 import RecurrenceScopeDialog from '~/components/calendar/RecurrenceScopeDialog.vue';
 import { useConfirm } from 'primevue/useconfirm';
@@ -135,6 +135,17 @@ const formatDateTime = (dateStr: string, allDay: boolean) => {
     hour12: is12h,
   });
 };
+
+// An all-day event shows its last day (the stored end is the day after), and
+// a one-day event only its date.
+const endText = computed(() => {
+  const event = props.event;
+  if (!event) return '';
+  if (!event.all_day) return formatDateTime(event.end, false);
+  const start = new Date(event.start);
+  const last = lastAllDay(start, new Date(event.end));
+  return last > start ? formatDateTime(toRFC3339(last), true) : '';
+});
 
 const formatRecurrence = (rule?: RecurrenceRule) => {
   if (!rule) return 'Recurring';

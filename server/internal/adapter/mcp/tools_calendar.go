@@ -71,7 +71,8 @@ func (s *Server) registerCalendarTools() {
 	s.register(Tool{
 		Name: "get_events",
 		Description: "List events in one calendar. Recurring series are expanded into their " +
-			"individual occurrences within the window. start and end are optional and independent: " +
+			"individual occurrences within the window. The end of an event is exclusive: an " +
+			"all-day event of one day ends on the next day. start and end are optional and independent: " +
 			"leaving one out leaves that side open, leaving out both reads the whole calendar. " +
 			"At most 200 occurrences are returned, the earliest first; truncated is true when " +
 			"there are more, which is always so for a series that never ends when end is left out. " +
@@ -93,7 +94,9 @@ func (s *Server) registerCalendarTools() {
 		Name: "create_event",
 		Description: "Create an event in a calendar. Times are RFC 3339; include an offset or a " +
 			"trailing Z so the event lands in the intended zone. For an all-day event set " +
-			"all_day true and pass dates. Only a calendar of kind events or both takes events: a " +
+			"all_day true and pass dates; its end is exclusive, the day after the last day: " +
+			"start 2026-03-06 with end 2026-03-07 lasts one day, and so does an end equal to " +
+			"start. Only a calendar of kind events or both takes events: a " +
 			"task list (kind tasks) refuses events; to-dos go there with create_task.",
 		InputSchema: json.RawMessage(`{
   "type": "object",
@@ -101,7 +104,7 @@ func (s *Server) registerCalendarTools() {
     "calendar_id": {"type": "string", "description": "Calendar UUID from list_calendars"},
     "title": {"type": "string", "description": "Event title (iCalendar SUMMARY)"},
     "start": {"type": "string", "description": "Start, RFC 3339 or YYYY-MM-DD for all-day"},
-    "end": {"type": "string", "description": "End, RFC 3339 or YYYY-MM-DD for all-day"},
+    "end": {"type": "string", "description": "End, RFC 3339 or YYYY-MM-DD for all-day. Exclusive: for all-day the day after the last day (the start date itself also means one day)"},
     "description": {"type": "string"},
     "location": {"type": "string"},
     "all_day": {"type": "boolean", "description": "Defaults to false"},
@@ -125,7 +128,7 @@ func (s *Server) registerCalendarTools() {
     "description": {"type": "string"},
     "location": {"type": "string"},
     "start": {"type": "string", "description": "RFC 3339"},
-    "end": {"type": "string", "description": "RFC 3339"},
+    "end": {"type": "string", "description": "RFC 3339. Exclusive: for an all-day event the day after its last day (the start date itself also means one day)"},
     "all_day": {"type": "boolean"},
     "timezone": {"type": "string", "description": "IANA timezone"},
     "recurrence_id": {"type": "string", "description": "Occurrence to edit, from get_events"},
@@ -363,6 +366,9 @@ func (s *Server) toolCreateEvent(cc *callContext, args json.RawMessage) (*toolCa
 	if err != nil {
 		return errorResult(err.Error()), nil
 	}
+	if in.AllDay {
+		start, end = dateIn(start, in.Start, in.Timezone), dateIn(end, in.End, in.Timezone)
+	}
 
 	obj, err := s.deps.EventCreate.Execute(cc.ctx, eventuc.CreateEventInput{
 		CalendarID:  calID,
@@ -385,6 +391,18 @@ func (s *Server) toolCreateEvent(cc *callContext, args json.RawMessage) (*toolCa
 		"created": true,
 		"event":   eventViewFromObject(obj, in.CalendarID),
 	})
+}
+
+// dateIn returns t, parsed from value, for an all-day event in timezone. A bare
+// date is that day whatever the zone, but parseTime reads it as UTC midnight,
+// still the day before in a zone west of UTC: it becomes noon in the zone. A
+// timestamp is an instant and stays as it is.
+func dateIn(t time.Time, value, timezone string) time.Time {
+	loc, ok := calendar.LoadEventLocation(timezone)
+	if !ok || len(value) != len(time.DateOnly) {
+		return t
+	}
+	return time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, loc)
 }
 
 func (s *Server) toolUpdateEvent(cc *callContext, args json.RawMessage) (*toolCallResult, *RPCError) {

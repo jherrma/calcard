@@ -437,7 +437,7 @@ describe('reminder refresh hook (#169)', () => {
   it.each([
     ['createEvent', (s: ReturnType<typeof useCalendarStore>) => s.createEvent('1', formData)],
     ['updateEvent', (s: ReturnType<typeof useCalendarStore>) => s.updateEvent('1', 'ev', formData)],
-    ['updateEventTime', (s: ReturnType<typeof useCalendarStore>) => s.updateEventTime('ev', '1', new Date(), new Date())],
+    ['updateEventTime', (s: ReturnType<typeof useCalendarStore>) => s.updateEventTime('ev', '1', new Date(), new Date(), false)],
     ['moveEvent', (s: ReturnType<typeof useCalendarStore>) => s.moveEvent('1', 'ev', '1')],
     ['deleteEvent', (s: ReturnType<typeof useCalendarStore>) => s.deleteEvent('1', 'ev')],
   ])('%s asks for one refresh after the request succeeded', async (_name, act) => {
@@ -482,7 +482,7 @@ describe('reminders in the event body (#169)', () => {
 
   it('updateEventTime never sends reminders', async () => {
     apiMock.mockResolvedValue(undefined);
-    await useCalendarStore().updateEventTime('e', '1', new Date(2026, 1, 9, 11), new Date(2026, 1, 9, 12));
-    expect(Object.keys(bodyOf()).sort()).toEqual(['end', 'start', 'timezone']);
+    await useCalendarStore().updateEventTime('e', '1', new Date(2026, 1, 9, 11), new Date(2026, 1, 9, 12), false);
+    expect(Object.keys(bodyOf()).sort()).toEqual(['all_day', 'end', 'start', 'timezone']);
   });
 });

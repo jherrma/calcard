@@ -234,6 +234,14 @@ latest Go 1.27 patch release, matching the Dockerfile's `golang:1.27`.
   only when it was 100
 - `DELETE /api/v1/calendars/:calendar_id/tasks/:task_id` is **permanent** (a hard delete; nothing to
   restore, so an "Undo" must re-create the task, not un-delete it); 204, then 404 `Task not found`
+- An event's `end` is **exclusive** (#315). For `all_day: true` that is the day after the last day, in answers (UTC
+  midnights) and on `POST`/`PATCH`: only the calendar dates count (a value with an offset is read in `timezone`, else in
+  its own offset), an `end` on the start's date means a one-day event and is stored and answered as the next day, an
+  earlier date is a 400, a later one is stored as sent. In the SPA pass every loaded event through `withLocalAllDay`
+  and show an all-day end with `lastAllDay`
+- A contact's `birthday` is the same date as its birthday in `dates` (#315): `YYYY-MM-DD`, `--MM-DD` without a year (never
+  the placeholder 1604 or 0000), the raw BDAY only when that is no date. Sending the stored birthday back, in this form or
+  as the raw BDAY (`1604-12-24`), changes nothing
 - Event and task `summary`, `description` and `location` are **plain text** (the server undoes and
   redoes the iCalendar escaping): show them as they are and send them back unchanged, never escape or
   unescape `,` `;` `\` or newlines in the SPA

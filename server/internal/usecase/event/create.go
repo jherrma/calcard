@@ -49,8 +49,9 @@ func (uc *CreateEventUseCase) Execute(ctx context.Context, input CreateEventInpu
 	if input.End.IsZero() {
 		return nil, fmt.Errorf("%w: end is required", ErrInvalidInput)
 	}
-	if input.End.Before(input.Start) {
-		return nil, fmt.Errorf("%w: end time is before start time", ErrInvalidInput)
+	// An all-day event compares dates, below, once they are in the event's zone.
+	if !input.IsAllDay && input.End.Before(input.Start) {
+		return nil, errEndBeforeStart
 	}
 	if input.RRule != "" {
 		if _, err := rrule.StrToRRule(input.RRule); err != nil {
@@ -81,6 +82,11 @@ func (uc *CreateEventUseCase) Execute(ctx context.Context, input CreateEventInpu
 	if !input.IsAllDay {
 		input.Start = icalDateTime(input.Start)
 		input.End = icalDateTime(input.End)
+	} else {
+		var err error
+		if input.End, err = allDayEnd(input.Start, input.End); err != nil {
+			return nil, err
+		}
 	}
 
 	icalData, err := uc.generateICal(input, eventUID)

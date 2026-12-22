@@ -387,12 +387,24 @@ const handleDateSelect = (arg: DateSelectArg) => {
 
 const handleEventDrop = async (arg: EventDropArg) => {
   const recurrenceId = arg.event.extendedProps.recurrenceId as string | undefined;
+  const start = arg.event.start!;
+  const { allDay } = arg.event;
+  // One occurrence cannot differ from its series: the server keeps the kind.
+  if (recurrenceId && allDay !== arg.oldEvent.allDay) {
+    arg.revert();
+    toast.error('A single occurrence cannot be switched between all-day and timed');
+    return;
+  }
+  // FullCalendar drops the end of an event moved into or out of the all-day row.
+  const end = arg.event.end
+    ?? (allDay ? localDay(start, 1) : new Date(start.getTime() + preferencesStore.defaultEventDuration * 60_000));
   try {
     await calendarStore.updateEventTime(
       arg.event.extendedProps.eventId as string,
       String(arg.event.extendedProps.calendarId),
-      arg.event.start!,
-      arg.event.end || arg.event.start!,
+      start,
+      end,
+      allDay,
       recurrenceId ? 'this' : undefined,
       recurrenceId
     );
@@ -416,6 +428,7 @@ const handleEventResize = async (arg: EventResizeDoneArg) => {
       String(arg.event.extendedProps.calendarId),
       arg.event.start!,
       arg.event.end!,
+      arg.event.allDay,
       recurrenceId ? 'this' : undefined,
       recurrenceId
     );
