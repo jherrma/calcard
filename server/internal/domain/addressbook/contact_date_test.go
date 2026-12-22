@@ -133,6 +133,23 @@ func TestParseContactDatesIsBirthday(t *testing.T) {
 	assert.Equal(t, []bool{false, false}, flags(parse("ANNIVERSARY:1990-01-01\r\nitem1.X-ABDATE:1991-02-02\r\nitem1.X-ABLabel:Birthday party\r\n")))
 }
 
+// A label is shown and written back as the user wrote it, "Birthday" on a date
+// that is not the birthday included (#254).
+func TestCustomBirthdayLabelIsKept(t *testing.T) {
+	card := decodeCard(t, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:X\r\nBDAY:1990-01-01\r\n"+
+		"item1.X-ABDATE:1991-02-02\r\nitem1.X-ABLabel:Birthday\r\nEND:VCARD\r\n")
+	dates := ParseContactDates(card)
+	require.Len(t, dates, 2)
+	assert.Equal(t, "Birthday", dates[1].Label)
+	assert.False(t, dates[1].IsBirthday)
+
+	WriteContactDates(card, dates)
+	assert.Equal(t, "1990-01-01", card.Value(vcard.FieldBirthday))
+	require.Len(t, card[FieldAppleLabel], 1)
+	assert.Equal(t, "Birthday", card[FieldAppleLabel][0].Value)
+	assert.Equal(t, dates, ParseContactDates(card))
+}
+
 func TestParseContactDatesInvalidBirthday(t *testing.T) {
 	for _, v := range []string{"foo", "2023-13-40", ""} {
 		card := decodeCard(t, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:X\r\nBDAY:"+v+"\r\nEND:VCARD\r\n")

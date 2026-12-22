@@ -289,7 +289,8 @@ func groupLabel(card vcard.Card, group string) string {
 //
 // At most one row is the birthday (IsBirthday): the BDAY, or, in a contact
 // without one, the first X-ABDATE labelled "birthday" in any case. Any other
-// date labelled so stays a contact date like the others.
+// date labelled so stays a contact date like the others, with its label as
+// written.
 func ParseContactDates(card vcard.Card) []ContactDate {
 	var out []ContactDate
 	hasBirthday := false
@@ -307,11 +308,6 @@ func ParseContactDates(card vcard.Card) []ContactDate {
 	}
 	for _, f := range card[FieldAppleDate] {
 		label := AppleLabelText(groupLabel(card, f.Group))
-		if label == LabelBirthday && hasBirthday {
-			// Keep the one-birthday rule: a custom date the user labelled
-			// "Birthday" is listed as an anniversary-style date of its own.
-			label = LabelBirthday + " (date)"
-		}
 		if row, ok := fieldDate(f, truncateLabel(label)); ok {
 			if !hasBirthday && IsBirthdayLabel(label) {
 				row.IsBirthday, hasBirthday = true, true
