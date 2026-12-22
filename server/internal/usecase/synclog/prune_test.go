@@ -30,14 +30,31 @@ func (f *fakePruner) calls() []time.Time {
 }
 
 func TestRunOncePrunesEveryLogAtNowMinusRetention(t *testing.T) {
-	cals, books := &fakePruner{err: errors.New("boom")}, &fakePruner{}
+	cals, books := &fakePruner{}, &fakePruner{}
 	j := NewPruneJob(map[string]Pruner{"calendars": cals, "address books": books}, 48*time.Hour, nil)
 	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.FixedZone("x", 3600))
 	j.now = func() time.Time { return now }
 	j.RunOnce(context.Background())
 	want := []time.Time{time.Date(2026, 6, 8, 11, 0, 0, 0, time.UTC)}
 	assert.Equal(t, want, cals.calls())
-	assert.Equal(t, want, books.calls(), "a failing log does not stop the others")
+	assert.Equal(t, want, books.calls())
+}
+
+// TestRunOnceGoesOnAfterAFailingLog: every log fails, so whichever the map
+// iteration visits first, a sweep that stopped at the first error would leave
+// the others uncalled. Independent of iteration order, unlike a test with one
+// failing and one healthy log.
+func TestRunOnceGoesOnAfterAFailingLog(t *testing.T) {
+	logs := map[string]Pruner{}
+	fakes := map[string]*fakePruner{}
+	for _, name := range []string{"calendars", "address books", "third"} {
+		f := &fakePruner{err: errors.New("boom")}
+		logs[name], fakes[name] = f, f
+	}
+	NewPruneJob(logs, time.Hour, nil).RunOnce(context.Background())
+	for name, f := range fakes {
+		assert.Len(t, f.calls(), 1, "%s: a failing log does not stop the others", name)
+	}
 }
 
 func TestRunSweepsAfterFirstDelayAndStops(t *testing.T) {
