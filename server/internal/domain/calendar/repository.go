@@ -244,7 +244,8 @@ type CalendarRepository interface {
 	RecordChange(ctx context.Context, calendarID uint, path, uid, changeType string) error
 
 	// ListEvents retrieves the events (ComponentEvent objects) of a calendar
-	// within a time range; tasks (VTODO) are excluded.
+	// within a time range; tasks (VTODO) are excluded. A zero start or end
+	// leaves that side unbounded.
 	ListEvents(ctx context.Context, calendarID uint, start, end time.Time) ([]*CalendarObject, error)
 
 	// SearchEvents finds events (ComponentEvent objects; tasks are excluded)

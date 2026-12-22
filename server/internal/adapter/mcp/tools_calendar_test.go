@@ -3,6 +3,7 @@ package mcp
 import (
 	"testing"
 
+	"github.com/jherrma/caldav-server/internal/domain/calendar"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -307,4 +308,45 @@ func mustCreate(t *testing.T, e *testEnv, userID uint, calendarUUID, title, star
 	})
 	require.False(t, isErr, "create_event(%s) failed: %v", title, created["error"])
 	return created["event"].(map[string]interface{})["id"].(string)
+}
+
+// TestGetEventsWithoutAWindow (#293): the description promises the whole
+// calendar when start and end are omitted; the answer used to be empty. One
+// bound alone leaves the other side open, and the 200-event cap keeps the
+// earliest ones whatever order the objects are stored in.
+func TestGetEventsWithoutAWindow(t *testing.T) {
+	e := newTestEnv(t)
+	alice := e.newUser("alice@example.com")
+	cal := e.newCalendar(alice.ID, "Work")
+	mustCreate(t, e, alice.ID, cal.UUID, "Second", "2026-03-06T09:00:00Z", "2026-03-06T10:00:00Z")
+	mustCreate(t, e, alice.ID, cal.UUID, "First", "1999-03-06T09:00:00Z", "1999-03-06T10:00:00Z")
+
+	for name, tc := range map[string]struct {
+		window map[string]interface{}
+		want   []string
+	}{
+		"no bounds":  {map[string]interface{}{}, []string{"First", "Second"}},
+		"start only": {map[string]interface{}{"start": "2026-01-01"}, []string{"Second"}},
+		"end only":   {map[string]interface{}{"end": "2026-01-01"}, []string{"First"}},
+	} {
+		tc.window["calendar_id"] = cal.UUID
+		got, isErr := e.call(alice.ID, "get_events", tc.window)
+		require.False(t, isErr, "%s: %v", name, got["error"])
+		assert.Equal(t, tc.want, eventTitles(t, got, "events"), name)
+		assert.NotContains(t, got, "truncated", name)
+	}
+
+	endless := &calendar.CalendarObject{UUID: "endless", CalendarID: cal.ID, UID: "endless", Path: "endless.ics", ETag: "e",
+		ICalData: "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nBEGIN:VEVENT\r\nUID:endless\r\nDTSTAMP:20260101T000000Z\r\n" +
+			"DTSTART:20000101T080000Z\r\nDTEND:20000101T081500Z\r\nRRULE:FREQ=DAILY\r\nSUMMARY:Endless\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"}
+	require.NoError(t, endless.PopulateDenormFieldsFromICal())
+	require.NoError(t, e.calRepo.CreateCalendarObject(e.ctx(), endless))
+
+	got, isErr := e.call(alice.ID, "get_events", map[string]interface{}{"calendar_id": cal.UUID, "start": "2026-03-06"})
+	require.False(t, isErr, "%v", got["error"])
+	titles := eventTitles(t, got, "events")
+	require.Len(t, titles, maxEventResults)
+	assert.Equal(t, []string{"Endless", "Second", "Endless"}, titles[:3], "the cap must keep the earliest events of every object")
+	assert.Equal(t, true, got["truncated"])
+	assert.Contains(t, got["note"], "later start")
 }
