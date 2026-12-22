@@ -42,7 +42,7 @@ export function contactDatesBesideBirthday(contact: Pick<Contact, 'dates'>): Con
  * The birthday as the server reads it: `YYYY-MM-DD`, or `--MM-DD` without a
  * year. `contact.birthday` is the raw BDAY, whose placeholder years (`0000`,
  * Apple's and Google's `1604`) are not real years (#284); it is used only when
- * the server could not read a date from it.
+ * the server could not read a date from it. The contact page shows it.
  */
 export function contactBirthday(contact: Pick<Contact, 'birthday' | 'dates'>): string | undefined {
   return contact.dates?.find(d => d.kind === 'birthday')?.date ?? contact.birthday;
@@ -54,12 +54,14 @@ export const ANNIVERSARY_LABEL = 'Anniversary';
 /** The server's cap for a new label, in characters (code points). */
 const MAX_DATE_LABEL_LENGTH = 100;
 
-/** One contact date as the contact form edits it (#274). Day and year are the typed text. */
+/** One contact date, the birthday included, as the contact form edits it (#274, #309). Day and year are the typed text. */
 export interface ContactDateRow {
   /** Identifies the row while the form is open. */
   key: number;
   /** The date as the server sent it; absent for a row the user added. */
   original?: ContactDate;
+  /** The row of the form's Birthday field, which has no label to edit. */
+  isBirthday?: boolean;
   label: string;
   day: string;
   /** 1 to 12, or null while none is picked. */
@@ -86,9 +88,19 @@ export function contactDateRow(key: number, original?: ContactDate): ContactDate
   };
 }
 
-/** An added row nothing was entered in; the form drops it. */
+/**
+ * The row of the form's Birthday field: the birthday the server read, or empty.
+ * A birthday the server cannot read stays empty and is kept until one is entered.
+ */
+export function contactBirthdayRow(contact?: Pick<Contact, 'dates'>): ContactDateRow {
+  const stored = contact?.dates?.find(d => d.kind === 'birthday');
+  return { ...contactDateRow(-1, stored), label: stored?.label ?? 'Birthday', isBirthday: true };
+}
+
+/** An added row nothing was entered in, or a birthday without a date; the form drops it. */
 export function isBlankContactDateRow(row: ContactDateRow): boolean {
-  return !row.original && !row.label.trim() && !row.day.trim() && row.month === null && !row.year.trim();
+  return !row.day.trim() && row.month === null && !row.year.trim()
+    && (!!row.isBirthday || (!row.original && !row.label.trim()));
 }
 
 /** The row's date as the API takes it, or null when it is not an existing day. */
@@ -112,7 +124,7 @@ export function contactDateRowError(row: ContactDateRow): string | undefined {
   const label = row.label.trim();
   if (!label) return 'Enter a label';
   // A label the contact already has is always accepted.
-  if (label !== row.original?.label) {
+  if (!row.isBirthday && label !== row.original?.label) {
     if ([...label].length > MAX_DATE_LABEL_LENGTH) return `Use at most ${MAX_DATE_LABEL_LENGTH} characters for the label`;
     if (label.toLowerCase() === 'birthday') return 'Use the Birthday field for the birthday';
   }
@@ -127,12 +139,13 @@ export function contactDateRowError(row: ContactDateRow): string | undefined {
  */
 function rowToContactDate(row: ContactDateRow): ContactDate {
   const label = row.label.trim();
+  const kind = label.toLowerCase() === ANNIVERSARY_LABEL.toLowerCase() ? 'anniversary' : 'other';
   return {
     label,
     date: rowDate(row)!,
-    kind: label.toLowerCase() === ANNIVERSARY_LABEL.toLowerCase() ? 'anniversary' : 'other',
+    kind: row.isBirthday ? 'birthday' : kind,
     // A date without a year always recurs.
-    yearly: !row.year.trim() || row.yearly,
+    yearly: row.isBirthday || !row.year.trim() || row.yearly,
     reminder: row.reminder === 'default' ? null : row.reminder,
   };
 }
@@ -147,23 +160,16 @@ function isUnchangedRow(row: ContactDateRow): boolean {
 }
 
 /**
- * The `dates` to send for the form's rows, or undefined when the user changed
- * none. The list replaces every date of the contact, so it carries the unchanged
- * ones as they were read, which the server keeps as stored, and the birthday,
- * unless the form sends its own `birthday`: the server applies
- * that one to a list without a birthday, and keeps the birthday's reminder.
+ * The `dates` to send for the form's rows (the birthday's among them), or
+ * undefined when the user changed none. The list replaces every date of the
+ * contact, so it carries the unchanged ones as they were read, which the server
+ * keeps as stored.
  */
 export function changedContactDates(
   contact: Pick<Contact, 'dates'> | undefined,
   rows: ContactDateRow[],
-  birthdayChanged: boolean,
 ): ContactDate[] | undefined {
-  const stored = contact?.dates ?? [];
-  const birthday = stored.filter(d => d.kind === 'birthday');
   const filled = rows.filter(row => !isBlankContactDateRow(row));
-  if (filled.length === stored.length - birthday.length && filled.every(isUnchangedRow)) return undefined;
-  return [
-    ...(birthdayChanged ? [] : birthday),
-    ...filled.map(row => (isUnchangedRow(row) ? row.original! : rowToContactDate(row))),
-  ];
+  if (filled.length === (contact?.dates ?? []).length && filled.every(isUnchangedRow)) return undefined;
+  return filled.map(row => (isUnchangedRow(row) ? row.original! : rowToContactDate(row)));
 }
