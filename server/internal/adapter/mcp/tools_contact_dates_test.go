@@ -187,3 +187,30 @@ func TestContactToolsDatesAccess(t *testing.T) {
 	require.False(t, isErr, "%v", updated)
 	assert.Equal(t, "1990-01-01", updated["contact"].(map[string]interface{})["birthday"])
 }
+
+// TestContactToolsStoredDatesGoBack: the dates of a contact a DAV client wrote
+// with a BDAY and a date labelled "birthday" can be sent back as they were
+// returned (#254).
+func TestContactToolsStoredDatesGoBack(t *testing.T) {
+	e := newTestEnv(t)
+	alice := e.newUser("alice@example.com")
+	id := e.storeBirthday(e.newAddressBook(alice.ID, "Personal"), "Jane",
+		":1990-01-01\r\nitem1.X-ABDATE:1991-02-02\r\nitem1.X-ABLabel:birthday")
+	want := []map[string]interface{}{
+		{"label": "Birthday", "date": "1990-01-01", "is_birthday": true, "yearly": true, "reminder": nil},
+		{"label": "birthday", "date": "1991-02-02", "is_birthday": false, "yearly": true, "reminder": nil},
+	}
+	read := contactDatesOf(t, readResourceJSON(t, e, alice.ID, "contacts://"+id))
+	require.Equal(t, want, read)
+
+	updated, isErr := e.call(alice.ID, "update_contact", map[string]interface{}{"contact_id": id, "dates": read})
+	require.False(t, isErr, "%v", updated)
+	assert.Equal(t, want, contactDatesOf(t, updated["contact"]))
+
+	for _, d := range read {
+		delete(d, "is_birthday")
+	}
+	updated, isErr = e.call(alice.ID, "update_contact", map[string]interface{}{"contact_id": id, "dates": read})
+	require.False(t, isErr, "without is_birthday: %v", updated)
+	assert.Equal(t, want, contactDatesOf(t, updated["contact"]))
+}

@@ -293,17 +293,32 @@ func groupLabel(card vcard.Card, group string) string {
 // written.
 func ParseContactDates(card vcard.Card) []ContactDate {
 	var out []ContactDate
+	for _, s := range storedDates(card) {
+		out = append(out, s.row)
+	}
+	return out
+}
+
+// storedDate is one parsed date with the property it came from.
+type storedDate struct {
+	field *vcard.Field
+	row   ContactDate
+}
+
+// storedDates is ParseContactDates with the property of each date.
+func storedDates(card vcard.Card) []storedDate {
+	var out []storedDate
 	hasBirthday := false
 	for _, f := range card[vcard.FieldBirthday] {
 		if row, ok := fieldDate(f, LabelBirthday); ok {
 			row.IsBirthday, hasBirthday = true, true
-			out = append(out, row)
+			out = append(out, storedDate{f, row})
 			break
 		}
 	}
 	for _, f := range card[vcard.FieldAnniversary] {
 		if row, ok := fieldDate(f, LabelAnniversary); ok {
-			out = append(out, row)
+			out = append(out, storedDate{f, row})
 		}
 	}
 	for _, f := range card[FieldAppleDate] {
@@ -312,7 +327,7 @@ func ParseContactDates(card vcard.Card) []ContactDate {
 			if !hasBirthday && IsBirthdayLabel(label) {
 				row.IsBirthday, hasBirthday = true, true
 			}
-			out = append(out, row)
+			out = append(out, storedDate{f, row})
 		}
 	}
 	return out

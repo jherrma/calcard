@@ -118,7 +118,12 @@ one-off date, `X-CALCARD-REMINDER` a date's own reminder. The rows are rebuilt b
 inside the transaction of every object write (`CreateObject`, `UpdateObject`, `MoveObject`,
 `DeleteObjectByUUID`), so REST, CardDAV, import and MCP are all covered; the collection cascade deletes them;
 the one-shot data migration `backfillContactDates` derives them for old rows. REST `dates` are written back by
-`addressbook.WriteContactDates` (vCard 4.0 ANNIVERSARY, 3.0 Apple X-ABDATE); a REST edit without `dates` keeps
+`addressbook.WriteContactDates` (vCard 4.0 ANNIVERSARY, 3.0 Apple X-ABDATE). It matches them against the stored
+dates: one sent back as it was read keeps its lines byte for byte (label included) and is never refused, whatever a
+DAV client stored (a second date labelled "birthday", a label over 100 characters, more than 50 dates); only changed
+and new entries are validated (`contactuc.ToDomainDates`), after the 404 for an unknown contact. Editing a date labelled
+"birthday" that is not the birthday needs its `is_birthday: false`. A date line that does not parse is not listed and
+goes with the next `dates` write. A REST edit without `dates` keeps
 every date line and an unchanged BDAY byte for byte. MCP has the same `dates`: every contact output
 (`get_contacts`, `search_contacts`, `contacts://{id}`, the `create_`/`update_contact` answers) carries them in
 the REST shape, and `create_contact`/`update_contact` take them through the same use cases (absent or null =

@@ -182,8 +182,8 @@ latest Go 1.26 patch release, matching the Dockerfile's `golang:1.26`.
   (one year back, two ahead), title `Name (32 years)`, `(1 year)`, `(0 years)` or just `Name` without a year,
   Feb 29 on Feb 28 in other years, one VALARM from the `birthday_reminder` preference
 - Contacts carry `dates`: `[{ label, date ("YYYY-MM-DD" | "--MM-DD"), is_birthday, yearly, reminder (null = default) }]`, the
-  birthday included (`is_birthday: true`, at most one; tell it by that, not by the label). Sending `dates` replaces every date; omit it to leave them alone. A bad
-  entry is a 400 `{ "error": … }`
+  birthday included (`is_birthday: true`, at most one; tell it by that, not by the label). Sending `dates` replaces every date; omit it to leave them alone. An
+  entry sent back as it was read is kept as stored and never refused; a bad new or changed one is a 400 `{ "error": … }`
 - `GET /api/v1/addressbooks` items carry `show_in_birthday_calendar`; `PUT /api/v1/addressbooks/:uuid/birthday-calendar`
   `{ "show_in_birthday_calendar": bool }` → 200 the same body (raw JSON); only for a book shared with the caller
   (own book 400, not shared 404)

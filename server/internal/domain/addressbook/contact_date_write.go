@@ -15,24 +15,25 @@ const (
 	appleOtherLabel       = "_$!<Other>!$_"
 )
 
-// isDateField reports whether name is one of the contact-date properties
-// WriteContactDates replaces.
-func isDateField(name string) bool {
-	return name == vcard.FieldBirthday || name == vcard.FieldAnniversary || name == FieldAppleDate
-}
-
-// RemoveContactDates deletes every date property of card — BDAY, ANNIVERSARY
-// and X-ABDATE — together with the X-ABLabel of a group that held nothing but
-// a removed date.
-func RemoveContactDates(card vcard.Card) {
+// removeDatesExcept deletes every date property of card — BDAY, ANNIVERSARY
+// and X-ABDATE — that is not in keep, together with the X-ABLabel of a group
+// that held nothing but removed dates.
+func removeDatesExcept(card vcard.Card, keep map[*vcard.Field]bool) {
 	groups := map[string]bool{}
 	for _, name := range []string{vcard.FieldBirthday, vcard.FieldAnniversary, FieldAppleDate} {
+		var kept []*vcard.Field
 		for _, f := range card[name] {
-			if f.Group != "" {
+			if keep[f] {
+				kept = append(kept, f)
+			} else if f.Group != "" {
 				groups[strings.ToLower(f.Group)] = true
 			}
 		}
-		delete(card, name)
+		if len(kept) == 0 {
+			delete(card, name)
+		} else {
+			card[name] = kept
+		}
 	}
 	if len(groups) == 0 {
 		return
@@ -40,7 +41,7 @@ func RemoveContactDates(card vcard.Card) {
 	// A group that still holds another property (other than its label) keeps
 	// its label.
 	for name, fields := range card {
-		if name == FieldAppleLabel || isDateField(name) {
+		if name == FieldAppleLabel {
 			continue
 		}
 		for _, f := range fields {
@@ -93,7 +94,10 @@ func formatDateValue(d ContactDate, version string, params vcard.Params) string 
 	return fmt.Sprintf("1604-%02d-%02d", d.Month, d.Day)
 }
 
-// WriteContactDates replaces every date property of card with dates. The
+// WriteContactDates makes dates the dates of card. A date the card already
+// holds (SameDate) keeps its property and label untouched, so writing back what
+// ParseContactDates returned changes no date line; every other date property is
+// removed, also one that does not parse, and every other date is added: the
 // birthday (IsBirthday, the first one) becomes BDAY; "Anniversary"
 // becomes ANNIVERSARY in vCard 4.0 and Apple's labelled X-ABDATE in 3.0 (Apple
 // Contacts reads no ANNIVERSARY there); any other label becomes a grouped
@@ -101,11 +105,25 @@ func formatDateValue(d ContactDate, version string, params vcard.Params) string 
 // X-CALCARD-YEARLY=FALSE, a date with its own reminder X-CALCARD-REMINDER.
 // ParseContactDates reads back exactly these dates.
 func WriteContactDates(card vcard.Card, dates []ContactDate) {
-	RemoveContactDates(card)
+	stored := storedDates(card)
+	keep := map[*vcard.Field]bool{}
+	birthdayDone := false
+	var added []ContactDate
+next:
+	for _, d := range dates {
+		for _, s := range stored {
+			if !keep[s.field] && s.row.SameDate(d) {
+				keep[s.field] = true
+				birthdayDone = birthdayDone || d.IsBirthday
+				continue next
+			}
+		}
+		added = append(added, d)
+	}
+	removeDatesExcept(card, keep)
 	version := card.Value(vcard.FieldVersion)
 	item := 0
-	birthdayDone := false
-	for _, d := range dates {
+	for _, d := range added {
 		params := make(vcard.Params)
 		value := formatDateValue(d, version, params)
 		if !d.Yearly && d.Year != nil {

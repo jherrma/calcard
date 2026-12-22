@@ -26,7 +26,7 @@ func (uc *CreateUseCase) Execute(ctx context.Context, userID uint, addressBookID
 		input.UID = uuid.New().String()
 	}
 	if input.Dates != nil {
-		if _, err := ToDomainDates(input.Dates); err != nil {
+		if _, err := ToDomainDates(input.Dates, nil); err != nil {
 			return nil, err
 		}
 	}

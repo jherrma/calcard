@@ -130,13 +130,25 @@ func applyContactToCard(card vcard.Card, c *contact.Contact) {
 		}
 	}
 
+	// A dates list is the contact's whole set of dates (#254), written against
+	// the stored ones so an unchanged date keeps its line. The Birthday field
+	// still applies when the list has no birthday. Validated by the use cases.
+	birthday := c.Birthday
+	if c.Dates != nil {
+		rows, _ := ToDomainDates(c.Dates, addressbook.ParseContactDates(card))
+		addressbook.WriteContactDates(card, rows)
+		if _, ok := addressbook.BirthdayOf(rows); ok {
+			birthday = ""
+		}
+	}
+
 	// Clear the managed fields before re-writing them, but only the plain
 	// (ungrouped) instances. Grouped entries such as item1.URL are part of an
 	// Apple-style custom-label linkage (item1.URL + item1.X-ABLabel); deleting
 	// them here would orphan the X-ABLabel, so they are left untouched.
 	for _, f := range managedVCardFields {
 		fields := card[f]
-		if len(fields) == 0 {
+		if len(fields) == 0 || (f == vcard.FieldBirthday && c.Dates != nil) {
 			continue
 		}
 		grouped := fields[:0:0]
@@ -179,19 +191,11 @@ func applyContactToCard(card vcard.Card, c *contact.Contact) {
 	if c.Title != "" {
 		card.SetValue(vcard.FieldTitle, c.Title)
 	}
-	if c.Dates != nil {
-		// A dates list replaces every date of the contact (#254). The
-		// Birthday field still applies when the list has no birthday.
-		rows, _ := ToDomainDates(c.Dates)
-		addressbook.WriteContactDates(card, rows)
-		if _, ok := addressbook.BirthdayOf(rows); !ok && c.Birthday != "" {
-			card.SetValue(vcard.FieldBirthday, c.Birthday)
-		}
-	} else if c.Birthday != "" {
-		if oldBirthday != nil && oldBirthday.Value == c.Birthday {
+	if birthday != "" {
+		if c.Dates == nil && oldBirthday != nil && oldBirthday.Value == birthday {
 			card.Add(vcard.FieldBirthday, oldBirthday)
 		} else {
-			card.SetValue(vcard.FieldBirthday, c.Birthday)
+			card.SetValue(vcard.FieldBirthday, birthday)
 		}
 	}
 	if c.Notes != "" {
