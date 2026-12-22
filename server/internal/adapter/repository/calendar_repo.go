@@ -950,10 +950,8 @@ func (r *CalendarRepository) replaceObjects(ctx context.Context, calendarID uint
 		// in recordChange (#288): without it a rename could commit a higher log
 		// id while the rows below are uncommitted, and a client that synced in
 		// between would never be told about them. It also serialises two
-		// refreshes or rebuilds of one calendar. A SQLite (WAL) transaction that
-		// reads before it writes fails at once with "database is locked" when
-		// another connection wrote in between, instead of waiting for the busy
-		// timeout.
+		// refreshes or rebuilds of one calendar. On SQLite the transaction holds
+		// the write lock from its BEGIN anyway (_txlock=immediate, #291).
 		if err := tx.Exec("UPDATE calendars SET id = id WHERE id = ?", calendarID).Error; err != nil {
 			return err
 		}
