@@ -1,13 +1,13 @@
 // @vitest-environment nuxt
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { DOMWrapper, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import type { TestingPinia } from '@pinia/testing';
 import PrimeVue from 'primevue/config';
 import EventForm from './EventForm.vue';
-import { clickSubmit, field, mountForm as mountRendered, typeInto as typeIntoField } from '~/test/support/forms';
-import { useCalendarStore } from '~/stores/calendars';
+import { chooseOption, clickSubmit, field, mountForm as mountRendered, typeInto as typeIntoField } from '~/test/support/forms';
+import { toRFC3339, useCalendarStore } from '~/stores/calendars';
 import {
   usePreferencesStore,
   PREF_DEFAULT_ALL_DAY,
@@ -847,6 +847,22 @@ describe('EventForm date popups close on a click outside at once', () => {
 // Through the rendered template (#277, finding 2): the tests above set the
 // component's state on wrapper.vm (shallow-mounted) and call handleSubmit.
 describe('EventForm submit through the rendered form (DOM)', () => {
+  // The row of an "Ends" option: its radio button and the input next to it.
+  const recEndRow = (wrapper: ReturnType<typeof mount>, radioId: string) =>
+    new DOMWrapper(field(wrapper, radioId).element.closest('.flex.items-center.gap-2')!);
+  // The element around the label with that text (the label's parent).
+  const labelledRow = (wrapper: ReturnType<typeof mount>, text: string) => {
+    const label = wrapper.findAll('label').find((l) => l.text().trim() === text);
+    if (!label) throw new Error(`no label "${text}"`);
+    return new DOMWrapper(label.element.parentElement!);
+  };
+  // PrimeVue's InputNumber takes the typed text into its model on blur.
+  const typeIntoNumber = async (row: DOMWrapper<Element>, text: string) => {
+    const input = row.find('.p-inputnumber input');
+    await input.setValue(text);
+    await input.trigger('blur');
+  };
+
   it('emits what is typed and switched when Save is clicked', async () => {
     seedStores();
     const wrapper = mountRendered(EventForm, { props: { event: baseEvent() }, global: { plugins: [pinia] } });
@@ -855,7 +871,10 @@ describe('EventForm submit through the rendered form (DOM)', () => {
     await typeIntoField(wrapper, 'event-location', 'Room 4');
     await typeIntoField(wrapper, 'event-description', 'Bring the numbers');
     await field(wrapper, 'event-recurrence').setValue(true);
+    await chooseOption(wrapper, labelledRow(wrapper, 'Frequency').find('.p-select'), 'Monthly');
+    await typeIntoNumber(labelledRow(wrapper, 'Every'), '2');
     await field(wrapper, 'rec-count').setValue(true);
+    await typeIntoNumber(recEndRow(wrapper, 'rec-count'), '7');
 
     await clickSubmit(wrapper);
 
@@ -870,9 +889,72 @@ describe('EventForm submit through the rendered form (DOM)', () => {
       start: new Date(2026, 1, 9, 11, 0),
       end: new Date(2026, 1, 9, 12, 0),
     });
-    expect(payload.recurrence).toBeDefined();
-    expect(payload.recurrence!.count).toBeGreaterThan(0);
-    expect(payload.recurrence!.until).toBeUndefined();
+    expect(payload.recurrence).toEqual({ frequency: 'MONTHLY', interval: 2, count: 7 });
+    wrapper.unmount();
+  });
+
+  it('emits the until date picked in the "On" option and no count', async () => {
+    seedStores();
+    const wrapper = mountRendered(EventForm, { props: { event: baseEvent() }, global: { plugins: [pinia] } });
+    await nextTick();
+    await field(wrapper, 'event-recurrence').setValue(true);
+    await field(wrapper, 'rec-until').setValue(true);
+    const until = recEndRow(wrapper, 'rec-until').find('input:not([type="radio"])');
+    await until.setValue('2026-12-31');
+    await until.trigger('blur');
+
+    await clickSubmit(wrapper);
+
+    const payload = wrapper.emitted('submit')![0]![0] as EventFormData;
+    expect(payload.recurrence).toEqual({
+      frequency: 'WEEKLY',
+      interval: 1,
+      until: toRFC3339(new Date(2026, 11, 31, 0, 0, 0)),
+    });
+    wrapper.unmount();
+  });
+
+  it('emits neither count nor until once "Never" is picked again', async () => {
+    seedStores();
+    const event = baseEvent({ is_recurring: true, recurrence: { frequency: 'DAILY', interval: 1, count: 5 } } as never);
+    const wrapper = mountRendered(EventForm, { props: { event }, global: { plugins: [pinia] } });
+    await nextTick();
+    expect((field(wrapper, 'rec-count').element as HTMLInputElement).checked).toBe(true);
+    await field(wrapper, 'rec-never').setValue(true);
+
+    await clickSubmit(wrapper);
+
+    const payload = wrapper.emitted('submit')![0]![0] as EventFormData;
+    expect(payload.recurrence).toEqual({ frequency: 'DAILY', interval: 1 });
+    wrapper.unmount();
+  });
+
+  it('emits the calendar picked in the select', async () => {
+    const { store } = seedStores();
+    store.calendars = [
+      ...store.calendars,
+      { id: 2, uuid: 'u2', path: '/c/2', name: 'Home', color: '#22c55e', shared: false, created_at: '', updated_at: '' } as never,
+    ];
+    const wrapper = mountRendered(EventForm, { props: { event: baseEvent() }, global: { plugins: [pinia] } });
+    await nextTick();
+    await chooseOption(wrapper, 'event-calendar', 'Home');
+
+    await clickSubmit(wrapper);
+
+    expect((wrapper.emitted('submit')![0]![0] as EventFormData).calendar_id).toBe('2');
+    wrapper.unmount();
+  });
+
+  it('emits an all-day event when the All day switch is turned on', async () => {
+    seedStores();
+    const wrapper = mountRendered(EventForm, { props: { event: baseEvent() }, global: { plugins: [pinia] } });
+    await nextTick();
+    await field(wrapper, 'event-allday').setValue(true);
+
+    await clickSubmit(wrapper);
+
+    const payload = wrapper.emitted('submit')![0]![0] as EventFormData;
+    expect(payload.all_day).toBe(true);
     wrapper.unmount();
   });
 
