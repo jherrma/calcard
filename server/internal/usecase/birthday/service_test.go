@@ -324,3 +324,33 @@ func TestContactChangedContinuesAfterAFailure(t *testing.T) {
 	assert.Len(t, f.events(reader), 3, "the reader's calendar has the birthday")
 	assert.Empty(t, f.events(owner), "the owner's rebuild failed; the contact is stored all the same")
 }
+
+// Run rebuilds at boot, before the first tick (#254): a server that restarts
+// more often than once a day still moves the window.
+func TestJobRebuildsAtStart(t *testing.T) {
+	f := newFixture(t)
+	alice := f.user("alice")
+	f.books.SetBirthdaySync(nil) // only the job can fill the calendar
+	f.contact(f.book(alice).ID, "Zed", ":1990-07-01")
+
+	ctx, cancel := context.WithCancel(f.ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		birthday.NewJob(f.service, time.Hour).Run(ctx)
+	}()
+	assert.Eventually(t, func() bool {
+		cal, err := f.cals.GetGeneratedCalendar(f.ctx, alice)
+		if err != nil {
+			return false
+		}
+		objs, err := f.cals.GetCalendarObjects(f.ctx, cal.ID)
+		return err == nil && len(objs) == 3
+	}, 10*time.Second, 10*time.Millisecond, "filled long before the first tick")
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not return after its context was cancelled")
+	}
+}

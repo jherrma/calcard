@@ -720,3 +720,22 @@ func TestMCPContactDates(t *testing.T) {
 	require.Len(t, rest.Dates, 1)
 	assert.Equal(t, restDate{Label: "Anniversary", Date: "2001-01-01", Yearly: false}, rest.Dates[0])
 }
+
+// TestBirthdayCalendarForADAVOnlyClient: an account that never asks the REST
+// API for its calendars finds the birthday calendar in its first CalDAV listing
+// (#254).
+func TestBirthdayCalendarForADAVOnlyClient(t *testing.T) {
+	email := "bday-dav-first@example.test"
+	token, username := registerAndLoginFull(t, email, "BirthdayPass!123", "DAV first")
+	_, davPass := createAppPassword(t, token, "dav-first")
+
+	status, _, body := davCall(t, "PROPFIND", "/dav/"+username+"/calendars/", email, davPass,
+		`<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:prop><D:displayname/></D:prop></D:propfind>`,
+		depthHeader("1"))
+	require.Equalf(t, http.StatusMultiStatus, status, "PROPFIND: %s", body)
+	listed := string(body)
+	assert.Contains(t, listed, ">Birthdays<")
+
+	// REST lists the same calendar, not a second one.
+	assert.Contains(t, listed, birthdayCalendarOf(t, token).Path)
+}
