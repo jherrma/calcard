@@ -274,11 +274,33 @@ func (d failingDates) ListBirthdaysForUser(ctx context.Context, userID uint, con
 func TestRegenerateAllContinuesAfterAFailure(t *testing.T) {
 	f := newFixture(t)
 	a, b := f.user("a"), f.user("b")
+	// Written without the repository's hook: only RegenerateAll can bring Zed
+	// into b's calendar.
+	f.books.SetBirthdaySync(nil)
 	f.contact(f.book(b).ID, "Zed", ":1990-07-01")
+	_, err := f.cals.GetGeneratedCalendar(f.ctx, b)
+	require.ErrorIs(t, err, calendar.ErrNotFound, "b has no birthday calendar before the run")
 	svc := birthday.NewService(f.books, f.cals, f.cals, failingDates{f.dates, a}, f.prefs, func() time.Time { return f.now })
 
 	failed, err := svc.RegenerateAll(f.ctx)
 	require.NoError(t, err)
 	assert.Equal(t, 1, failed, "user a failed and was logged")
-	assert.Contains(t, f.events(b), "2026-07-01 Zed (36 years)", "user b was regenerated after a's failure")
+	assert.Equal(t, []string{"2025-07-01 Zed (35 years)", "2026-07-01 Zed (36 years)", "2027-07-01 Zed (37 years)"},
+		f.events(b), "user b was regenerated after a's failure")
+}
+
+// One reader's failure does not keep a contact change from the others: the
+// failing user comes first (the owner), the reader after it.
+func TestContactChangedContinuesAfterAFailure(t *testing.T) {
+	f := newFixture(t)
+	owner, reader := f.user("owner"), f.user("reader")
+	book := f.book(owner)
+	require.NoError(t, f.db.Create(&sharing.AddressBookShare{UUID: uuid.NewString(), AddressBookID: book.ID,
+		SharedWithID: reader, Permission: "read"}).Error)
+	f.books.SetBirthdaySync(birthday.NewService(f.books, f.cals, f.cals, failingDates{f.dates, owner}, f.prefs,
+		func() time.Time { return f.now }))
+
+	f.contact(book.ID, "Zed", ":1990-07-01")
+	assert.Len(t, f.events(reader), 3, "the reader's calendar has the birthday")
+	assert.Empty(t, f.events(owner), "the owner's rebuild failed; the contact is stored all the same")
 }

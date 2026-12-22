@@ -763,9 +763,15 @@ describe('upcoming contact dates (#254)', () => {
 
   it('marks a failed load and keeps what it had', async () => {
     const store = useDashboardStore();
+    const loaded = [{
+      contact_id: 'c1', name: 'John', address_book_id: 'ab', address_book_name: 'B', label: 'Birthday',
+      is_birthday: true, date: '1994-07-31', next_occurrence: '2026-07-31', years: 32, days_until: 1,
+    }];
+    store.upcomingDates = loaded;
     apiMock.mockRejectedValue(new Error('boom'));
     await store.fetchUpcomingDates();
     expect(store.datesFailed).toBe(true);
-    expect(store.upcomingDates).toEqual([]);
+    expect(store.upcomingDates).toEqual(loaded);
+    expect(store.isLoadingDates).toBe(false);
   });
 });

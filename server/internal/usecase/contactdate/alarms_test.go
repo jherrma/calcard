@@ -13,6 +13,7 @@ import (
 	"github.com/jherrma/caldav-server/internal/domain/user"
 	"github.com/jherrma/caldav-server/internal/infrastructure/database"
 	addressbookuc "github.com/jherrma/caldav-server/internal/usecase/addressbook"
+	alarmuc "github.com/jherrma/caldav-server/internal/usecase/alarm"
 	"github.com/jherrma/caldav-server/internal/usecase/contactdate"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -65,23 +66,29 @@ func TestContactDateAlarms(t *testing.T) {
 	assert.Equal(t, time.Date(2026, 6, 16, 7, 0, 0, 0, time.UTC), byLabel["Wedding anniversary"])
 	// The day before at 09:00: Jun 16, 09:00 Berlin, for Jun 17.
 	assert.Equal(t, time.Date(2026, 6, 16, 7, 0, 0, 0, time.UTC), byLabel["Jubilee"])
-	for _, a := range got {
-		if a.ContactDate.Label == "Wedding anniversary" {
-			assert.Equal(t, john, a.ContactDate.ContactUUID)
-			assert.Equal(t, "2026-06-16", a.ContactDate.Date)
-			assert.Equal(t, ab.UUID, a.ContactDate.AddressBookUUID)
+	// labelled picks the one alarm of the date with that label.
+	labelled := func(alarms []alarmuc.Upcoming, label string) alarmuc.Upcoming {
+		t.Helper()
+		var found []alarmuc.Upcoming
+		for _, a := range alarms {
+			if a.ContactDate.Label == label {
+				found = append(found, a)
+			}
 		}
+		require.Len(t, found, 1, "alarms of %q", label)
+		return found[0]
 	}
+	wedding := labelled(got, "Wedding anniversary")
+	assert.Equal(t, john, wedding.ContactDate.ContactUUID)
+	assert.Equal(t, "2026-06-16", wedding.ContactDate.Date)
+	assert.Equal(t, ab.UUID, wedding.ContactDate.AddressBookUUID)
 
 	// The default comes from contact_date_reminder.
 	require.NoError(t, prefs.Upsert(ctx, &user.UserPreference{UserID: u.ID, Key: user.PrefContactDateReminder, Value: "same_day_0600"}))
 	got, err = src.ContactDateAlarms(ctx, u.ID, from, until)
 	require.NoError(t, err)
-	for _, a := range got {
-		if a.ContactDate.Label == "Wedding anniversary" {
-			assert.Equal(t, time.Date(2026, 6, 16, 4, 0, 0, 0, time.UTC), a.TriggerAt)
-		}
-	}
+	assert.Equal(t, time.Date(2026, 6, 16, 4, 0, 0, 0, time.UTC), labelled(got, "Wedding anniversary").TriggerAt)
+	assert.Equal(t, time.Date(2026, 6, 16, 7, 0, 0, 0, time.UTC), labelled(got, "Jubilee").TriggerAt, "its own reminder stays")
 	require.NoError(t, prefs.Upsert(ctx, &user.UserPreference{UserID: u.ID, Key: user.PrefContactDateReminder, Value: "none"}))
 	got, err = src.ContactDateAlarms(ctx, u.ID, from, until)
 	require.NoError(t, err)
