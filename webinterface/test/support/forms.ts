@@ -3,7 +3,8 @@
 // `@submit.prevent` or `v-model` removed. These helpers drive the rendered
 // template instead: they type into the real inputs (PrimeVue components are
 // rendered, not stubbed) and submit with a click on the form's submit button,
-// so the test fails if either wiring is lost.
+// so the test fails if the submit wiring or the v-model of a field it drives
+// is lost. A field the test never touches stays unproven.
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import ToastService from 'primevue/toastservice';

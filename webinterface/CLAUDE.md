@@ -900,10 +900,20 @@ pnpm gen:licenses               # Regenerate public/open-source.json (story 101)
   with PrimeVue, ToastService and ConfirmationService (real PrimeVue components, attached to the
   document, teleports in place, `NuxtLink` rendering its slot), `typeInto(wrapper, id, value)` types
   into the input with that id (or the input inside it, as with PrimeVue's `Password`),
-  `clickButton(wrapper, label)` clicks a button by its text, and `clickSubmit()` submits with a click
-  on the form's submit button. Assert on the request the store or `useApi` mock received and on
-  what the page renders. The auth pages, the settings forms, `EventForm`, `TaskForm`, `ContactForm`,
-  `DavCredentialManager` and the `SharePanel` invite form are tested this way.
+  `clickButton(wrapper, label)` clicks a button by its text, `chooseOption(wrapper, select, label)`
+  opens a PrimeVue `Select` and picks an option (PrimeVue selects on `mousedown`), and
+  `clickSubmit()` submits with a click on the form's submit button. Assert on the request the store
+  or `useApi` mock received and on what the page renders. The auth pages, the settings forms,
+  `EventForm`, `TaskForm`, `ContactForm`, `DavCredentialManager` and the `SharePanel` invite form
+  are tested this way, but what that proves is the submit handler and the typed text fields: most
+  selects, switches, date pickers and number inputs are not driven, so their `v-model` can be made
+  one-way without a spec failing. The exceptions, each checked by making the binding one-way:
+  `EventForm` calendar select, All day switch, recurrence frequency, interval and all three "Ends"
+  options with the count and until inputs; `ContactForm` address-book select, name parts, one
+  phone, address and link row with their type selects; `TaskForm` status and list selects, start
+  picker and All day switch; the `SharePanel` invite permission. Still undriven, for example: the
+  event time zone and reminders, the task due date and reminders, the DAV credential expiry, the
+  subscription refresh interval and colour, and the calendar settings' duration and time zone.
 - **CI** (`.github/workflows/ci.yml`) runs `pnpm install --frozen-lockfile`, `pnpm nuxt typecheck`
   and `pnpm test` on every pull request against `master`, so a lockfile out of step with
   `package.json` fails the run.
