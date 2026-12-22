@@ -34,6 +34,9 @@ type mockCalendarRepo struct {
 	// createErr, when set, fails CreateCalendarObject for the UIDs it returns
 	// true for.
 	createErr func(uid string) error
+	// deleteErr, when set, fails DeleteCalendarObject for the UUIDs it returns
+	// an error for.
+	deleteErr func(uuid string) error
 }
 
 func (m *mockCalendarRepo) GetByUUID(_ context.Context, _ string) (*calendar.Calendar, error) {
@@ -66,6 +69,11 @@ func (m *mockCalendarRepo) CreateCalendarObject(_ context.Context, obj *calendar
 }
 
 func (m *mockCalendarRepo) DeleteCalendarObject(_ context.Context, obj *calendar.CalendarObject) error {
+	if m.deleteErr != nil {
+		if err := m.deleteErr(obj.UUID); err != nil {
+			return err
+		}
+	}
 	for i, o := range m.objects {
 		if o == obj {
 			m.objects = append(m.objects[:i], m.objects[i+1:]...)

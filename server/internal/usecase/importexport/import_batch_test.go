@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jherrma/caldav-server/internal/domain/addressbook"
+	"github.com/jherrma/caldav-server/internal/domain/calendar"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -115,4 +117,113 @@ func TestContactImportStoresInBatches(t *testing.T) {
 	assert.Equal(t, 3, repo.applyImportCalls, "nothing to store, no further batch")
 	assert.Equal(t, 2, repo.listObjectKeysCalls)
 	assert.Zero(t, repo.lookupCalls)
+}
+
+// importCard is a minimal vCard; a version of "" leaves the VERSION line out,
+// which the import refuses.
+func importCard(uid, fn, version string) string {
+	if version != "" {
+		version = "VERSION:" + version + "\r\n"
+	}
+	return "BEGIN:VCARD\r\n" + version + "UID:" + uid + "\r\nFN:" + fn + "\r\nEND:VCARD\r\n"
+}
+
+// TestContactImportBatchFailureIsRetriedPerContact is
+// TestImportBatchFailureIsRetriedPerObject for contacts.
+func TestContactImportBatchFailureIsRetriedPerContact(t *testing.T) {
+	repo := &importStubRepo{applyImportErr: errors.New("batch failed"), createErr: func(uid string) error {
+		if uid == "c-1" {
+			return errors.New("disk full")
+		}
+		return nil
+	}}
+	file := importCard("c-0", "A", "3.0") + importCard("c-1", "B", "3.0") + importCard("c-2", "C", "3.0") + importCard("c-3", "D", "")
+	res, err := NewContactImportUseCase(repo).Execute(context.Background(), 1, 1, []byte(file), ImportOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, 2, res.Imported)
+	assert.Equal(t, 2, res.Failed)
+	require.Len(t, res.Errors, 2)
+	assert.Equal(t, ImportError{Index: 1, UID: "c-1", Summary: "B", Error: "failed to create: disk full"}, res.Errors[0])
+	assert.Equal(t, 3, res.Errors[1].Index, "the errors are in file order")
+	require.Len(t, repo.created, 2)
+	assert.Equal(t, "c-0", repo.created[0].UID)
+	assert.Equal(t, "c-2", repo.created[1].UID)
+}
+
+// TestContactImportReplaceWaitsForPendingContact: a card replacing one from
+// the same file stores the earlier one first, so each replace names a stored
+// contact.
+func TestContactImportReplaceWaitsForPendingContact(t *testing.T) {
+	repo := &importStubRepo{}
+	file := importCard("dup", "A", "3.0") + importCard("dup", "B", "3.0") + importCard("dup", "C", "3.0")
+	res, err := NewContactImportUseCase(repo).Execute(context.Background(), 1, 1, []byte(file), ImportOptions{DuplicateHandling: "replace"})
+	require.NoError(t, err)
+	assert.Equal(t, 3, res.Imported)
+	assert.Equal(t, 3, repo.applyImportCalls, "the pending card is stored before each replace")
+	assert.Len(t, repo.deleted, 2)
+	require.Len(t, repo.created, 1)
+	assert.Equal(t, "C", repo.created[0].FormattedName)
+}
+
+// TestImportFailedReplacementKeepsTheObject: when the replacement of a stored
+// object cannot be stored (it does not encode, or the delete fails in the
+// per-object retry), the old one stays, and a later item with its UID still
+// replaces it, on its path, instead of being added next to it.
+func TestImportFailedReplacementKeepsTheObject(t *testing.T) {
+	replace := ImportOptions{DuplicateHandling: "replace"}
+	ctx := context.Background()
+	onceErr := func() func(string) error {
+		failed := false
+		return func(string) error {
+			if failed {
+				return nil
+			}
+			failed = true
+			return errors.New("locked")
+		}
+	}
+
+	t.Run("event that does not encode", func(t *testing.T) {
+		uc, repo := newImportFixture()
+		old := &calendar.CalendarObject{ID: 99, UUID: "old", UID: "x", Path: "legacy.ics"}
+		repo.objects = append(repo.objects, old)
+		// A second DTSTART makes the first event unencodable.
+		data := strings.Replace(string(icalWithDuplicateUID("x", 2)), "DTEND:", "DTSTART:20260102T120000Z\r\nDTEND:", 1)
+		res, err := uc.Execute(ctx, 42, "cal-uuid", []byte(data), replace)
+		require.NoError(t, err)
+		require.Equal(t, 1, res.Failed, "%+v", res)
+		assert.Contains(t, res.Errors[0].Error, "failed to encode")
+		assert.Equal(t, 1, res.Imported)
+		assert.Equal(t, []*calendar.CalendarObject{old}, repo.deleted, "replaced by the second event only")
+		require.Len(t, repo.objects, 1)
+		assert.Equal(t, "legacy.ics", repo.objects[0].Path)
+	})
+	t.Run("event whose delete fails", func(t *testing.T) {
+		uc, repo := newImportFixture()
+		old := &calendar.CalendarObject{ID: 99, UUID: "old", UID: "x", Path: "legacy.ics"}
+		repo.objects = append(repo.objects, old)
+		repo.applyImportErr = errors.New("batch failed")
+		repo.deleteErr = onceErr()
+		res, err := uc.Execute(ctx, 42, "cal-uuid", icalWithDuplicateUID("x", 2), replace)
+		require.NoError(t, err)
+		assert.Equal(t, 1, res.Failed)
+		assert.Equal(t, 1, res.Imported)
+		assert.Equal(t, []*calendar.CalendarObject{old}, repo.deleted)
+		require.Len(t, repo.objects, 1)
+		assert.Equal(t, "legacy.ics", repo.objects[0].Path)
+	})
+	t.Run("contact whose delete fails", func(t *testing.T) {
+		old := &addressbook.AddressObject{ID: 1, UUID: "old", UID: "x", Path: "legacy.vcf"}
+		repo := &importStubRepo{nextID: 1, created: []*addressbook.AddressObject{old}, applyImportErr: errors.New("batch failed"), deleteErr: onceErr()}
+		file := importCard("x", "First", "3.0") + importCard("x", "Second", "3.0")
+		res, err := NewContactImportUseCase(repo).Execute(ctx, 1, 1, []byte(file), replace)
+		require.NoError(t, err)
+		require.Equal(t, 1, res.Failed, "%+v", res)
+		assert.Equal(t, "failed to delete existing: locked", res.Errors[0].Error)
+		assert.Equal(t, 1, res.Imported)
+		assert.Equal(t, []string{"old"}, repo.deleted)
+		require.Len(t, repo.created, 1)
+		assert.Equal(t, "Second", repo.created[0].FormattedName)
+		assert.Equal(t, "legacy.vcf", repo.created[0].Path)
+	})
 }

@@ -2,6 +2,8 @@ package importexport
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,6 +24,14 @@ type importStubRepo struct {
 	applyImportCalls    int
 	listObjectKeysCalls int
 	lookupCalls         int // GetObjectByUID + GetObjectByPath
+
+	deleted []string // UUIDs
+	// applyImportErr fails every batch before anything is stored, createErr
+	// and deleteErr the per-contact calls for the UIDs and UUIDs they return
+	// an error for.
+	applyImportErr error
+	createErr      func(uid string) error
+	deleteErr      func(uuid string) error
 }
 
 func (s *importStubRepo) GetUserPermission(ctx context.Context, addressBookID, userID uint) (addressbook.AddressBookPermission, error) {
@@ -43,7 +53,25 @@ func (s *importStubRepo) GetObjectByUID(ctx context.Context, addressBookID uint,
 }
 
 func (s *importStubRepo) CreateObject(ctx context.Context, object *addressbook.AddressObject) error {
+	if s.createErr != nil {
+		if err := s.createErr(object.UID); err != nil {
+			return err
+		}
+	}
+	s.nextID++
+	object.ID = s.nextID
 	s.created = append(s.created, object)
+	return nil
+}
+
+func (s *importStubRepo) DeleteObjectByUUID(ctx context.Context, uuid string) error {
+	if s.deleteErr != nil {
+		if err := s.deleteErr(uuid); err != nil {
+			return err
+		}
+	}
+	s.created = slices.DeleteFunc(s.created, func(o *addressbook.AddressObject) bool { return o.UUID == uuid })
+	s.deleted = append(s.deleted, uuid)
 	return nil
 }
 
@@ -151,10 +179,23 @@ func (s *importStubRepo) ListObjectKeys(ctx context.Context, addressBookID uint)
 
 func (s *importStubRepo) ApplyImport(ctx context.Context, addressBookID uint, writes []addressbook.ImportWrite) error {
 	s.applyImportCalls++
+	if s.applyImportErr != nil {
+		return s.applyImportErr
+	}
 	for _, w := range writes {
-		s.nextID++
-		w.Create.ID = s.nextID
-		s.created = append(s.created, w.Create)
+		if w.Replace != nil {
+			// The repository deletes by id, so the replaced contact must
+			// have been stored.
+			if w.Replace.ID == 0 {
+				return errors.New("replacing a contact that is not stored")
+			}
+			if err := s.DeleteObjectByUUID(ctx, w.Replace.UUID); err != nil {
+				return err
+			}
+		}
+		if err := s.CreateObject(ctx, w.Create); err != nil {
+			return err
+		}
 	}
 	return nil
 }
