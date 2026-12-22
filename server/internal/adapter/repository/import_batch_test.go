@@ -148,3 +148,28 @@ func TestApplyImportInsertsInBulk(t *testing.T) {
 	assert.Positive(t, book3)
 	assert.Equal(t, book3, book60, "contacts, photos and change-log rows")
 }
+
+// TestListObjectKeysIsInIDOrder: the import takes the first contact of a UID,
+// so the keys come in id order, not in the order of the path index.
+func TestListObjectKeysIsInIDOrder(t *testing.T) {
+	db := perfDB(t)
+	ctx := context.Background()
+	repo := repository.NewAddressBookRepository(db)
+	ab := &addressbook.AddressBook{UUID: "keys-ab", UserID: 1, Path: "keys-ab", Name: "ab"}
+	require.NoError(t, repo.Create(ctx, ab))
+	for _, name := range []string{"z", "m", "a"} {
+		card := "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:dup\r\nFN:" + name + "\r\nEND:VCARD\r\n"
+		require.NoError(t, repo.CreateObject(ctx, &addressbook.AddressObject{UUID: name, AddressBookID: ab.ID, Path: name + ".vcf", UID: "dup", ETag: "e", VCardData: card, VCardVersion: "3.0"}))
+	}
+	// Without an ORDER BY, SQLite would answer in path order (once only the path
+	// index is left) and PostgreSQL in physical order (an updated row is last).
+	require.NoError(t, db.Migrator().DropIndex(&addressbook.AddressObject{}, "idx_address_objects_address_book_id"))
+	require.NoError(t, db.Model(&addressbook.AddressObject{}).Where("uuid = ?", "z").Update("phone", "1").Error)
+	keys, err := repo.ListObjectKeys(ctx, ab.ID)
+	require.NoError(t, err)
+	var got []string
+	for _, k := range keys {
+		got = append(got, k.UUID)
+	}
+	assert.Equal(t, []string{"z", "m", "a"}, got)
+}

@@ -227,3 +227,35 @@ func TestImportFailedReplacementKeepsTheObject(t *testing.T) {
 		assert.Equal(t, "legacy.vcf", repo.created[0].Path)
 	})
 }
+
+// TestContactImportGivesEveryCardItsOwnPath: a path a card of the same file
+// takes is occupied for the cards after it. A replaced contact keeps its path
+// "y.vcf", so a new card with the UID "y" must get another one; two contacts at
+// one path would make every CardDAV lookup of it ambiguous.
+func TestContactImportGivesEveryCardItsOwnPath(t *testing.T) {
+	repo := &importStubRepo{nextID: 1, created: []*addressbook.AddressObject{{ID: 1, UUID: "old", UID: "x", Path: "y.vcf"}}}
+	file := importCard("x", "Replacement", "3.0") + importCard("y", "New", "3.0")
+	res, err := NewContactImportUseCase(repo).Execute(context.Background(), 1, 1, []byte(file), ImportOptions{DuplicateHandling: "replace"})
+	require.NoError(t, err)
+	require.Equal(t, 2, res.Imported, "%+v", res)
+	require.Len(t, repo.created, 2)
+	assert.Equal(t, "Replacement", repo.created[0].FormattedName)
+	assert.Equal(t, "y.vcf", repo.created[0].Path, "a replaced contact keeps its path")
+	assert.Equal(t, "New", repo.created[1].FormattedName)
+	assert.NotEqual(t, "y.vcf", repo.created[1].Path)
+	assert.NotEmpty(t, repo.created[1].Path)
+}
+
+// TestContactImportReplacesTheLowestIDOfADuplicateUID: when a book already
+// holds two contacts with one UID, the import replaces the one with the lower
+// id, which is the one GetObjectByUID finds.
+func TestContactImportReplacesTheLowestIDOfADuplicateUID(t *testing.T) {
+	repo := &importStubRepo{nextID: 2, created: []*addressbook.AddressObject{
+		{ID: 1, UUID: "first", UID: "dup", Path: "first.vcf"}, {ID: 2, UUID: "second", UID: "dup", Path: "second.vcf"}}}
+	res, err := NewContactImportUseCase(repo).Execute(context.Background(), 1, 1, []byte(importCard("dup", "New", "3.0")), ImportOptions{DuplicateHandling: "replace"})
+	require.NoError(t, err)
+	require.Equal(t, 1, res.Imported, "%+v", res)
+	assert.Equal(t, []string{"first"}, repo.deleted)
+	require.Len(t, repo.created, 2)
+	assert.Equal(t, "first.vcf", repo.created[1].Path)
+}

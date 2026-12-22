@@ -19,7 +19,7 @@ import (
 // overlapFixtures are VCALENDAR bodies around the windows the test queries:
 // singles inside and far outside, running and ended series, RDATE, an override
 // moved far from its master, floating and all-day values, a +14:00 zone, a
-// task, an event without DTEND and one whose DTEND lies days before its
+// task, an event whose row has no start_time, one without DTEND and one whose DTEND lies days before its
 // DTSTART (go-webdav matches it on its start alone).
 var overlapFixtures = map[string]string{
 	"single-jan":  "BEGIN:VEVENT\r\nUID:single-jan\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260110T100000Z\r\nDTEND:20260110T110000Z\r\nEND:VEVENT\r\n",
@@ -35,6 +35,7 @@ var overlapFixtures = map[string]string{
 	"kiritimati": "BEGIN:VEVENT\r\nUID:kiritimati\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;TZID=Pacific/Kiritimati:20260115T010000\r\nDTEND;TZID=Pacific/Kiritimati:20260115T020000\r\nEND:VEVENT\r\n",
 	"no-dtend":   "BEGIN:VEVENT\r\nUID:no-dtend\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260116T100000Z\r\nEND:VEVENT\r\n",
 	"inverted":   "BEGIN:VEVENT\r\nUID:inverted\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260115T100000Z\r\nDTEND:20260110T100000Z\r\nEND:VEVENT\r\n",
+	"unindexed":  "BEGIN:VEVENT\r\nUID:unindexed\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260111T100000Z\r\nDTEND:20260111T110000Z\r\nEND:VEVENT\r\n",
 	"task-2020":  "BEGIN:VTODO\r\nUID:task-2020\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20200101T080000Z\r\nDUE:20200102T080000Z\r\nEND:VTODO\r\n",
 }
 
@@ -71,6 +72,8 @@ func TestGetCalendarObjectsOverlapping(t *testing.T) {
 		require.NoError(t, o.PopulateDenormFieldsFromICal())
 		require.NoError(t, repo.CreateCalendarObject(ctx, o))
 	}
+	// A row without the denormalized start: nothing bounds it.
+	require.NoError(t, db.Model(&calendar.CalendarObject{}).Where("uuid = ?", "unindexed").Update("start_time", nil).Error)
 	all, err := repo.GetCalendarObjects(ctx, cal.ID)
 	require.NoError(t, err)
 
@@ -105,6 +108,7 @@ func TestGetCalendarObjectsOverlapping(t *testing.T) {
 	assert.Contains(t, paths, "daily.ics")
 	assert.Contains(t, paths, "override.ics", "an object with overrides is always a candidate")
 	assert.Contains(t, paths, "task-2020.ics", "a task is left to the exact filter")
+	assert.Contains(t, paths, "unindexed.ics", "a row without start_time is always a candidate")
 
 	pre, err = repo.GetCalendarObjectsOverlapping(ctx, cal.ID, day(15), day(16))
 	require.NoError(t, err)

@@ -6,10 +6,14 @@ import (
 	"time"
 
 	"github.com/jherrma/caldav-server/internal/config"
+	"github.com/jherrma/caldav-server/internal/domain/addressbook"
+	"github.com/jherrma/caldav-server/internal/domain/calendar"
+	"github.com/jherrma/caldav-server/internal/domain/user"
 	"github.com/jherrma/caldav-server/internal/infrastructure/database"
 	subscriptionusecase "github.com/jherrma/caldav-server/internal/usecase/subscription"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func newBackgroundTestServer(t *testing.T, alarms config.AlarmConfig, subs config.SubscriptionConfig) *Server {
@@ -43,10 +47,11 @@ func TestBackgroundServicesWiring(t *testing.T) {
 	})
 }
 
-// TestSyncLogPruneIsWired (#268): a retention builds the change-log pruning job
-// and the server runs it, also when it is the only job; 0 builds none.
+// TestSyncLogPruneIsWired (#268): a retention builds the change-log pruning
+// job, over the calendars' and the address books' log, and the server runs it,
+// also when it is the only job; 0 builds none.
 func TestSyncLogPruneIsWired(t *testing.T) {
-	build := func(retention time.Duration) *Server {
+	build := func(retention time.Duration) (*Server, *gorm.DB) {
 		cfg := &config.Config{
 			DataDir:  t.TempDir(),
 			Database: config.DatabaseConfig{Driver: "sqlite", Name: "bg"},
@@ -56,18 +61,43 @@ func TestSyncLogPruneIsWired(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, db.Migrate(database.Models()...))
 		t.Cleanup(func() { _ = db.Close() })
-		return New(cfg, db)
+		return New(cfg, db), db.DB()
 	}
-	assert.Nil(t, build(0).services.SyncLogPrune)
+	off, _ := build(0)
+	assert.Nil(t, off.services.SyncLogPrune)
 
-	s := build(24 * time.Hour)
+	s, db := build(24 * time.Hour)
 	require.NotNil(t, s.services.SyncLogPrune)
+
+	// The job prunes both logs: of two old rows, only the newest stays.
+	ctx := context.Background()
+	old := time.Now().UTC().Add(-48 * time.Hour)
+	owner := &user.User{UUID: "u", Email: "u@example.com", Username: "u", PasswordHash: "x"}
+	require.NoError(t, db.Create(owner).Error)
+	cal := &calendar.Calendar{UUID: "c", UserID: owner.ID, Path: "c", Name: "c", Color: "#000000", Timezone: "UTC", SyncToken: "new", CTag: "new"}
+	require.NoError(t, db.Omit("Owner").Create(cal).Error)
+	book := &addressbook.AddressBook{UUID: "b", UserID: owner.ID, Path: "b", Name: "b", SyncToken: "new", CTag: "new"}
+	require.NoError(t, db.Omit("User").Create(book).Error)
+	for _, token := range []string{"old", "new"} {
+		require.NoError(t, db.Create(&calendar.SyncChangeLog{CalendarID: cal.ID, ChangeType: "created", SyncToken: token, CreatedAt: old}).Error)
+		require.NoError(t, db.Create(&addressbook.SyncChangeLog{AddressBookID: book.ID, ChangeType: "created", SyncToken: token, CreatedAt: old}).Error)
+	}
+	s.services.SyncLogPrune.RunOnce(ctx)
+	for name, model := range map[string]interface{}{"calendars": &calendar.SyncChangeLog{}, "address books": &addressbook.SyncChangeLog{}} {
+		var tokens []string
+		require.NoError(t, db.Model(model).Pluck("sync_token", &tokens).Error)
+		assert.Equal(t, []string{"new"}, tokens, name)
+	}
+
+	// The server starts it, with every other job off.
 	require.Nil(t, s.services.AlarmAckCleanup)
+	require.Nil(t, s.services.SubscriptionWorker)
+	s.services.BirthdayCalendars = nil
 	s.startBackground()
 	require.NotNil(t, s.bgDone, "the pruning job alone starts the background context")
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	stopCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	s.stopBackgroundAndWait(ctx)
+	s.stopBackgroundAndWait(stopCtx)
 }
 
 func TestStartBackgroundRunsCleanupWithSubscriptionsOff(t *testing.T) {

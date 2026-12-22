@@ -9,6 +9,7 @@ import (
 	"github.com/jherrma/caldav-server/internal/domain/calendar"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // TestGetObjectETags (#268, finding 3): path -> ETag of the live objects of one
@@ -54,4 +55,30 @@ func TestGetObjectETags(t *testing.T) {
 	cards, err = abRepo.GetObjectETags(ctx, abID, []string{"card-1.vcf"})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"card-1.vcf": "e-1"}, cards)
+}
+
+// TestGetObjectETagsIsChunked: a long path list is split into IN lists of at
+// most 500 paths, so a large delta stays below the databases' limits on bound
+// variables.
+func TestGetObjectETagsIsChunked(t *testing.T) {
+	db := perfDB(t)
+	ctx := context.Background()
+	ids := seedPerfCalendars(t, db, 1, 1)
+	abID := seedPerfAddressBook(t, db, 1)
+	paths := make([]string, 1001)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("p-%d", i)
+	}
+	var vars []int
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register("perf268:etag-vars", func(tx *gorm.DB) {
+		vars = append(vars, len(tx.Statement.Vars))
+	}))
+
+	_, err := repository.NewCalendarRepository(db).GetObjectETags(ctx, ids[0], paths)
+	require.NoError(t, err)
+	assert.Equal(t, []int{501, 501, 2}, vars, "the calendar id plus at most 500 paths per query")
+	vars = nil
+	_, err = repository.NewAddressBookRepository(db).GetObjectETags(ctx, abID, paths)
+	require.NoError(t, err)
+	assert.Equal(t, []int{501, 501, 2}, vars)
 }

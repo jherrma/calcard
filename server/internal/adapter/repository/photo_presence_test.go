@@ -80,6 +80,27 @@ func TestPhotoPresencePastOneChunk(t *testing.T) {
 	}
 }
 
+// TestPhotoPresenceIgnoresEmptyPhotoRow: a photo row without data is no photo,
+// as for the hydrated read, which injects nothing for it.
+func TestPhotoPresenceIgnoresEmptyPhotoRow(t *testing.T) {
+	db := perfDB(t)
+	abID := seedPerfAddressBook(t, db, 2)
+	var ids []uint
+	require.NoError(t, db.Model(&addressbook.AddressObject{}).Where("address_book_id = ?", abID).Order("id").Pluck("id", &ids).Error)
+	require.Len(t, ids, 2)
+	require.NoError(t, db.Create(&[]addressbook.ContactPhoto{
+		{AddressObjectID: ids[0], PhotoData: "", PhotoType: "JPEG"},
+		{AddressObjectID: ids[1], PhotoData: "aGVsbG8=", PhotoType: "JPEG"},
+	}).Error)
+
+	objs, _, err := repository.NewAddressBookRepository(db).ListObjects(addressbook.WithPhotoPresenceOnly(context.Background()), abID, -1, 0, "", "")
+	require.NoError(t, err)
+	require.Len(t, objs, 2)
+	for _, o := range objs {
+		assert.Equal(t, o.ID == ids[1], o.HasPhoto, o.UID)
+	}
+}
+
 // TestUpdateObjectKeepsUnchangedPhotoRow (#268, finding 8): an edit that does
 // not touch the photo writes no photo row; a changed photo still is.
 func TestUpdateObjectKeepsUnchangedPhotoRow(t *testing.T) {
