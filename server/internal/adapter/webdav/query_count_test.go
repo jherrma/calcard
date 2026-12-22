@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -113,20 +114,11 @@ func syncBody(token string) string {
 // objects, and still report every ETag.
 func TestSyncCollectionQueryCount(t *testing.T) {
 	f := newQueryCountFixture(t)
-	ctx := context.Background()
-	abRepo := repository.NewAddressBookRepository(f.db)
 
 	measure := func(t *testing.T, n int) (initial, delta, cardInitial, cardDelta int64) {
 		path := fmt.Sprintf("sync-%d", n)
-		cal, first := f.seedCalendar(t, f.user, path, n)
-		_ = cal
-		ab := &addressbook.AddressBook{UUID: "ab-" + path, UserID: f.user.ID, Path: "ab-" + path, Name: "ab"}
-		require.NoError(t, abRepo.Create(ctx, ab))
-		abFirst := ab.SyncToken
-		for i := 0; i < n; i++ {
-			card := fmt.Sprintf("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:c-%d\r\nFN:C %d\r\nEND:VCARD\r\n", i, i)
-			require.NoError(t, abRepo.CreateObject(ctx, &addressbook.AddressObject{UUID: fmt.Sprintf("%s-c-%d", path, i), AddressBookID: ab.ID, Path: fmt.Sprintf("c-%d.vcf", i), UID: fmt.Sprintf("c-%d", i), ETag: fmt.Sprintf("ce-%d", i), VCardData: card, VCardVersion: "3.0"}))
-		}
+		_, first := f.seedCalendar(t, f.user, path, n)
+		_, abFirst := f.seedAddressBook(t, f.user, "ab-"+path, n)
 
 		calURL := "/dav/qcuser/calendars/" + path + "/"
 		abURL := "/dav/qcuser/addressbooks/ab-" + path + "/"
@@ -169,31 +161,100 @@ func multigetBody(base string, n int) string {
 	return b.String()
 }
 
-// TestMultigetResolvesCollectionOnce (#268, finding 4): a calendar-multiget
-// on a calendar shared with the caller resolves the collection once per
-// request, so every further href costs exactly its own object lookup.
+func addressMultigetBody(base string, n int) string {
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="utf-8" ?><C:addressbook-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav"><D:prop><D:getetag/><C:address-data/></D:prop>`)
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "<D:href>%sc-%d.vcf</D:href>", base, i)
+	}
+	b.WriteString(`</C:addressbook-multiget>`)
+	return b.String()
+}
+
+// seedAddressBook creates an address book at path owned by owner, with n
+// contacts written through the repository, and returns it with its first token.
+func (f *queryCountFixture) seedAddressBook(t *testing.T, owner *user.User, path string, n int) (*addressbook.AddressBook, string) {
+	t.Helper()
+	ctx := context.Background()
+	repo := repository.NewAddressBookRepository(f.db)
+	ab := &addressbook.AddressBook{UUID: "uuid-" + path, UserID: owner.ID, Path: path, Name: path}
+	require.NoError(t, repo.Create(ctx, ab))
+	first := ab.SyncToken
+	for i := 0; i < n; i++ {
+		card := fmt.Sprintf("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:c-%d\r\nFN:C %d\r\nEND:VCARD\r\n", i, i)
+		require.NoError(t, repo.CreateObject(ctx, &addressbook.AddressObject{UUID: fmt.Sprintf("%s-c-%d", path, i), AddressBookID: ab.ID, Path: fmt.Sprintf("c-%d.vcf", i), UID: fmt.Sprintf("c-%d", i), ETag: fmt.Sprintf("ce-%d", i), VCardData: card, VCardVersion: "3.0"}))
+	}
+	return ab, first
+}
+
+func (f *queryCountFixture) shareCalendar(t *testing.T, cal *calendar.Calendar) {
+	t.Helper()
+	require.NoError(t, repository.NewCalendarShareRepository(f.db).Create(context.Background(),
+		&sharing.CalendarShare{UUID: "share-" + cal.UUID, CalendarID: cal.ID, SharedWithID: f.user.ID, Permission: "read"}))
+}
+
+func (f *queryCountFixture) shareAddressBook(t *testing.T, ab *addressbook.AddressBook) {
+	t.Helper()
+	require.NoError(t, repository.NewAddressBookShareRepository(f.db).Create(context.Background(),
+		&sharing.AddressBookShare{UUID: "share-" + ab.UUID, AddressBookID: ab.ID, SharedWithID: f.user.ID, Permission: "read"}))
+}
+
+// collectionTable matches a statement that reads a collection or share table,
+// i.e. one that resolves a collection rather than loading its objects.
+var collectionTable = regexp.MustCompile("(?:FROM|JOIN) [`\"]?(?:calendars|calendar_shares|address_books|addressbook_shares)\\b")
+
+func collectionQueries(stmts []string) int {
+	n := 0
+	for _, s := range stmts {
+		if collectionTable.MatchString(s) {
+			n++
+		}
+	}
+	return n
+}
+
+// TestMultigetResolvesCollectionOnce (#268, finding 4): a multiget resolves
+// its collection once per request, owned or shared, calendar or address book,
+// so 40 hrefs cost as many collection and share queries as 5.
 func TestMultigetResolvesCollectionOnce(t *testing.T) {
 	f := newQueryCountFixture(t)
-	ctx := context.Background()
 	owner := &user.User{UUID: "qc-owner", Email: "owner@example.com", Username: "qcowner", PasswordHash: "x", IsActive: true}
-	require.NoError(t, repository.NewUserRepository(f.db).Create(ctx, owner))
-	shared, _ := f.seedCalendar(t, owner, "shared-cal", 40)
-	require.NoError(t, repository.NewCalendarShareRepository(f.db).Create(ctx, &sharing.CalendarShare{UUID: "qc-share", CalendarID: shared.ID, SharedWithID: f.user.ID, Permission: "read"}))
+	require.NoError(t, repository.NewUserRepository(f.db).Create(context.Background(), owner))
+	sharedCal, _ := f.seedCalendar(t, owner, "shared-cal", 40)
+	f.shareCalendar(t, sharedCal)
 	f.seedCalendar(t, f.user, "own-cal", 40)
+	sharedBook, _ := f.seedAddressBook(t, owner, "shared-book", 40)
+	f.shareAddressBook(t, sharedBook)
+	f.seedAddressBook(t, f.user, "own-book", 40)
+	stmts := recordSQL(t, f.db)
 
-	for _, base := range []string{"/dav/qcuser/calendars/" + shared.UUID + "/", "/dav/qcuser/calendars/own-cal/"} {
-		_, _, q5 := f.do(t, "REPORT", base, "", multigetBody(base, 5))
-		status, body, q40 := f.do(t, "REPORT", base, "", multigetBody(base, 40))
-		require.Equal(t, http.StatusMultiStatus, status, body)
-		assert.Equal(t, 40, strings.Count(body, "BEGIN:VCALENDAR"), "every href is served")
-		t.Logf("%s: %d queries for 5 hrefs, %d for 40", base, q5, q40)
-		assert.Equal(t, int64(35), q40-q5, "35 more hrefs cost 35 object lookups and nothing else")
+	for _, tc := range []struct {
+		name, base, marker string
+		body               func(string, int) string
+	}{
+		{"shared calendar", "/dav/qcuser/calendars/" + sharedCal.UUID + "/", "BEGIN:VCALENDAR", multigetBody},
+		{"own calendar", "/dav/qcuser/calendars/own-cal/", "BEGIN:VCALENDAR", multigetBody},
+		{"shared address book", "/dav/qcuser/addressbooks/" + sharedBook.UUID + "/", "BEGIN:VCARD", addressMultigetBody},
+		{"own address book", "/dav/qcuser/addressbooks/own-book/", "BEGIN:VCARD", addressMultigetBody},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			measure := func(n int) int {
+				stmts()
+				status, body, _ := f.do(t, "REPORT", tc.base, "", tc.body(tc.base, n))
+				require.Equal(t, http.StatusMultiStatus, status, body)
+				require.Equal(t, n, strings.Count(body, tc.marker), "every href is served")
+				return collectionQueries(stmts())
+			}
+			five, forty := measure(5), measure(40)
+			assert.Positive(t, five, "the collection is resolved from the database")
+			assert.Equal(t, five, forty, "collection queries for 5 and for 40 hrefs")
+		})
 	}
 
 	// The share is resolved per request: once revoked, the next request 404s.
 	require.NoError(t, f.db.Exec("DELETE FROM calendar_shares").Error)
 	// (A multiget answers each href in its own response.)
-	_, body, _ := f.do(t, "REPORT", "/dav/qcuser/calendars/"+shared.UUID+"/", "", multigetBody("/dav/qcuser/calendars/"+shared.UUID+"/", 1))
+	_, body, _ := f.do(t, "REPORT", "/dav/qcuser/calendars/"+sharedCal.UUID+"/", "", multigetBody("/dav/qcuser/calendars/"+sharedCal.UUID+"/", 1))
 	assert.Contains(t, body, "404")
 	assert.NotContains(t, body, "BEGIN:VCALENDAR")
 }
