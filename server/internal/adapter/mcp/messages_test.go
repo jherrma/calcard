@@ -63,7 +63,10 @@ func TestRefusalTextsAreExact(t *testing.T) {
 		{"update_event", map[string]interface{}{"event_id": bobsEvent, "title": "x"},
 			"You have read-only access to the calendar holding that event."},
 		{"update_event", map[string]interface{}{"event_id": event, "start": "tomorrow morning"},
-			"start must be an RFC 3339 timestamp, got tomorrow morning"},
+			"start must be an RFC 3339 timestamp (a plain date is only for an all-day event), got tomorrow morning"},
+		// all_day changes the whole series only, so this occurrence stays timed.
+		{"update_event", map[string]interface{}{"event_id": event, "start": "2026-03-07", "all_day": true, "scope": "this", "recurrence_id": "20260306T090000Z"},
+			"start must be an RFC 3339 timestamp (a plain date is only for an all-day event), got 2026-03-07"},
 		{"update_event", map[string]interface{}{"event_id": event, "start": "2026-03-06T11:00:00Z", "end": "2026-03-06T10:00:00Z"},
 			"invalid event input: end time is before start time"},
 		// delete_event

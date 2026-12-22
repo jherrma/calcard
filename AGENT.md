@@ -235,8 +235,8 @@ latest Go 1.27 patch release, matching the Dockerfile's `golang:1.27`.
 - `DELETE /api/v1/calendars/:calendar_id/tasks/:task_id` is **permanent** (a hard delete; nothing to
   restore, so an "Undo" must re-create the task, not un-delete it); 204, then 404 `Task not found`
 - An event's `end` is **exclusive** (#315). For `all_day: true` that is the day after the last day, in answers (UTC
-  midnights) and on `POST`/`PATCH`: only the calendar dates count (a value with an offset is read in `timezone`, else in
-  its own offset), an `end` on the start's date means a one-day event and is stored and answered as the next day, an
+  midnights) and on `POST`/`PATCH`: only the calendar dates count, kept as they are written whatever the offset or
+  `timezone` (#317), an `end` on the start's date means a one-day event and is stored and answered as the next day, an
   earlier date is a 400, a later one is stored as sent. In the SPA pass every loaded event through `withLocalAllDay`
   and show an all-day end with `lastAllDay`
 - A contact's `birthday` is the same date as its birthday in `dates` (#315): `YYYY-MM-DD`, `--MM-DD` without a year (never
