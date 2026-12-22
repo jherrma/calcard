@@ -119,7 +119,7 @@ are reduced to their date; anything else gives no row and never fails a save. `X
 one-off date (REST/MCP `yearly: false`), except on the birthday, which is always yearly: `yearly` and the parameter are
 ignored there, so calendar, widget and MCP agree. `X-CALCARD-REMINDER` is a date's own reminder. The rows are re-derived by `AddressBookRepository`
 inside the transaction of every object write (`CreateObject`, `UpdateObject`, `MoveObject`,
-`DeleteObjectByUUID`), so REST, CardDAV, import and MCP are all covered (rows that did not change are left alone); the collection cascade deletes them;
+`DeleteObjectByUUID`, and the import's bulk `ApplyImport`), so REST, CardDAV, import and MCP are all covered (rows that did not change are left alone); the collection cascade deletes them;
 the one-shot data migration `backfillContactDates` derives them for old rows. REST `dates` are written back by
 `addressbook.WriteContactDates` (vCard 4.0 ANNIVERSARY, 3.0 Apple X-ABDATE). It matches them against the stored
 dates: one sent back as it was read keeps its lines byte for byte (label included) and is never refused, whatever a
@@ -144,7 +144,7 @@ collection DELETE), people sharing, import and widening are refused; rename, rec
 `TRIGGER:PT9H|PT6H|-PT15H` from `birthday_reminder` or the date's own reminder) and stores them with
 `CalendarRepository.ReplaceGeneratedObjects` (the feed diff scoped to a UID prefix, hard deletes), so a rebuild
 without input change writes nothing and keeps ctag and sync token. Triggers: the address-book repository after
-a commit that changed a birthday or a birthday contact's name (per contact, for the owner and every reader);
+a commit that changed a birthday or a birthday contact's name (per contact, for the owner and every reader; an import once per batch of 200, their whole calendars);
 share create/revoke, the toggle, `birthday_reminder` and the deletion of an account whose books were shared
 (the readers' whole calendars, after the commit; `gormUserRepo.SetBirthdaySync`); the background job
 `birthday.Job` at boot and every 24 h (a failing user is logged, the others go on). Sources: the user's own books

@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/jherrma/caldav-server/internal/domain/addressbook"
 	"github.com/jherrma/caldav-server/internal/domain/calendar"
@@ -85,6 +86,10 @@ func (r *AddressBookRepository) ListObjectKeys(ctx context.Context, addressBookI
 // finding 7); see the interface. The PHOTOs are split off before the
 // transaction opens, so no vCard is decoded while it holds the write lock. The
 // book row is written before the change-log rows, for the reason given above.
+//
+// The contact_dates rows are derived as in every other write path (#254), and
+// the birthday listener is told once per batch, after the commit: UsersChanged
+// for the book's owner and readers, not ContactChanged per contact.
 func (r *AddressBookRepository) ApplyImport(ctx context.Context, addressBookID uint, writes []addressbook.ImportWrite) error {
 	if len(writes) == 0 {
 		return nil
@@ -118,6 +123,7 @@ func (r *AddressBookRepository) ApplyImport(ctx context.Context, addressBookID u
 		w.Create.ContentLength = len(stripped)
 		photos[i] = photo{data, typ}
 	}
+	birthdays := false
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var logRows []addressbook.SyncChangeLog
 		record := func(path, uid, changeType string) {
@@ -132,6 +138,11 @@ func (r *AddressBookRepository) ApplyImport(ctx context.Context, addressBookID u
 				if err := tx.Where("address_object_id = ?", w.Replace.ID).Delete(&addressbook.ContactPhoto{}).Error; err != nil {
 					return err
 				}
+				hadBirthday, err := deleteContactDates(tx, w.Replace.ID)
+				if err != nil {
+					return err
+				}
+				birthdays = birthdays || hadBirthday
 				record(w.Replace.Path, w.Replace.UID, "deleted")
 			}
 			w.Create.AddressBookID = addressBookID
@@ -152,6 +163,13 @@ func (r *AddressBookRepository) ApplyImport(ctx context.Context, addressBookID u
 				return err
 			}
 		}
+		for _, w := range writes {
+			change, err := replaceContactDates(tx, w.Create, "")
+			if err != nil {
+				return err
+			}
+			birthdays = birthdays || change.birthday
+		}
 		lastToken := logRows[len(logRows)-1].SyncToken
 		if err := tx.Model(&addressbook.AddressBook{}).Where("id = ?", addressBookID).Updates(map[string]interface{}{
 			"sync_token": lastToken,
@@ -163,6 +181,28 @@ func (r *AddressBookRepository) ApplyImport(ctx context.Context, addressBookID u
 	})
 	if err != nil {
 		restore()
+		return err
 	}
-	return err
+	if birthdays {
+		r.notifyBook(ctx, addressBookID)
+	}
+	return nil
+}
+
+// notifyBook tells the birthday listener, after a commit, that many contacts
+// of a book changed: the whole calendars of its owner and readers are rebuilt.
+// A failure is only logged, because the contacts are already stored.
+func (r *AddressBookRepository) notifyBook(ctx context.Context, addressBookID uint) {
+	if r.birthdays == nil {
+		return
+	}
+	users, err := affectedUsers(r.db.WithContext(ctx), []uint{addressBookID})
+	if err != nil {
+		slog.Error("birthday calendar: could not resolve the users of an address book",
+			slog.Uint64("address_book_id", uint64(addressBookID)), slog.Any("error", err))
+		return
+	}
+	if len(users) > 0 {
+		r.birthdays.UsersChanged(ctx, users...)
+	}
 }

@@ -15,8 +15,8 @@ import (
 
 type AddressBookRepository struct {
 	db *gorm.DB
-	// birthdays is told after a commit which contacts' dates changed (#254),
-	// so the generated birthday calendars follow. Nil in most tests.
+	// birthdays is told after a commit which contacts' dates changed (#254; an
+	// import tells it once per batch which users are affected), so the generated birthday calendars follow. Nil in most tests.
 	birthdays addressbook.BirthdaySync
 }
 
@@ -38,7 +38,8 @@ type contactDateChange struct {
 
 // replaceContactDates re-derives the contact_dates rows of obj from its vCard
 // inside tx (#254), the way PopulateDenormFieldsFromICal keeps the calendar
-// columns: every write path of an address object goes through here, so the
+// columns: every write path of an address object goes through here
+// (CreateObject, UpdateObject, MoveObject and the bulk ApplyImport), so the
 // rows never drift from the vCard. A value that does not parse yields no row
 // and never fails the write. oldName is the contact's name before the write
 // ("" for a new contact). It reports whether the birthday calendar is
