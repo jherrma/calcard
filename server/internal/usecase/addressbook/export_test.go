@@ -196,6 +196,8 @@ func (m *mockRepo) ListObjectKeys(context.Context, uint) ([]addressbook.AddressO
 	return nil, nil
 }
 
-func (m *mockRepo) ApplyImport(context.Context, uint, []addressbook.ImportWrite) error {
-	return nil
+func (m *mockRepo) ApplyImport(context.Context, uint, []addressbook.ImportWrite) (bool, error) {
+	return false, nil
 }
+
+func (m *mockRepo) RebuildBirthdays(context.Context, uint) {}

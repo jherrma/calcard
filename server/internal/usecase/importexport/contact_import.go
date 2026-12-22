@@ -165,6 +165,9 @@ func (uc *ContactImportUseCase) Execute(ctx context.Context, userID uint, addres
 		batch.add(addressbook.ImportWrite{Replace: replace, Create: obj}, ImportError{Index: i, UID: uid, Summary: fn})
 	}
 	batch.flush()
+	if batch.birthdays {
+		uc.addressBookRepo.RebuildBirthdays(ctx, addressBookID)
+	}
 	sortImportErrors(result)
 
 	// ApplyImport advanced the address book's sync_token/ctag (and wrote the
@@ -186,6 +189,7 @@ type contactImportBatch struct {
 	result        *ImportResult
 	byUID         map[string]*addressbook.AddressObject
 	paths         map[string]bool
+	birthdays     bool // a stored batch changed birthdays
 
 	writes []addressbook.ImportWrite
 	items  []ImportError
@@ -225,7 +229,8 @@ func (b *contactImportBatch) flush() {
 	}
 	writes, items := b.writes, b.items
 	b.writes, b.items = nil, nil
-	if err := b.uc.addressBookRepo.ApplyImport(b.ctx, b.addressBookID, writes); err == nil {
+	if birthdays, err := b.uc.addressBookRepo.ApplyImport(b.ctx, b.addressBookID, writes); err == nil {
+		b.birthdays = b.birthdays || birthdays
 		b.result.Imported += len(writes)
 		return
 	}

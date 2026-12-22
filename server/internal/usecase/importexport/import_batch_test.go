@@ -119,6 +119,30 @@ func TestContactImportStoresInBatches(t *testing.T) {
 	assert.Zero(t, repo.lookupCalls)
 }
 
+// TestContactImportRebuildsBirthdaysOnce (#283): however many batches store
+// birthdays, the birthday calendars are rebuilt once, after the last batch (here
+// one without a birthday), and not at all without one.
+func TestContactImportRebuildsBirthdaysOnce(t *testing.T) {
+	cards := func(n, birthdays int) []byte {
+		var b strings.Builder
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:c-%d\r\nFN:Person %d\r\n", i, i)
+			if i < birthdays {
+				b.WriteString("BDAY:1990-01-02\r\n")
+			}
+			b.WriteString("END:VCARD\r\n")
+		}
+		return []byte(b.String())
+	}
+	for birthdays, want := range map[int]int{0: 0, 400: 1} {
+		repo := &importStubRepo{}
+		_, err := NewContactImportUseCase(repo).Execute(context.Background(), 1, 1, cards(450, birthdays), ImportOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, 3, repo.applyImportCalls)
+		assert.Equalf(t, want, repo.rebuildCalls, "%d birthdays", birthdays)
+	}
+}
+
 // importCard is a minimal vCard; a version of "" leaves the VERSION line out,
 // which the import refuses.
 func importCard(uid, fn, version string) string {

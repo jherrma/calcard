@@ -134,7 +134,7 @@ func TestApplyImportConcurrentWriteHidesNothingPostgres(t *testing.T) {
 		var got []string
 		var token string
 		duringImport(t, db, "addressbook_sync_change_logs",
-			func() error { return repo.ApplyImport(ctx, ab.ID, writes) },
+			func() error { _, err := repo.ApplyImport(ctx, ab.ID, writes); return err },
 			func() error { return repo.CreateObject(ctx, put) },
 			func() {
 				assert.NoError(t, db.Model(&addressbook.AddressBook{}).Where("id = ?", ab.ID).Pluck("sync_token", &token).Error)

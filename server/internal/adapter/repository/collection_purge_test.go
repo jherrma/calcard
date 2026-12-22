@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"testing"
 	"time"
 
@@ -266,12 +267,17 @@ func TestPurgeDeletedCollections(t *testing.T) {
 	require.NoError(t, db.Create(&addressbook.ContactPhoto{AddressObjectID: missing, PhotoData: "AA==", PhotoType: "JPEG"}).Error)
 
 	// Live collections, including soft-deleted objects inside them (an event
-	// or contact DELETE leaves those): none of it may be touched.
+	// or contact DELETE leaves those): none of it may be touched, except the
+	// derived dates of the deleted contact (#283).
 	liveCal := seedFullCalendar(t, db, owner, "live", false, bob)
 	liveBook := seedFullAddressBook(t, db, owner, "live", bob)
 	liveCalBefore, liveBookBefore := calendarRows(t, db, liveCal.cal.ID), bookRows(t, db, liveBook)
 	requireAllSeeded(t, liveCalBefore)
 	requireAllSeeded(t, liveBookBefore)
+	liveBookAfter := maps.Clone(liveBookBefore)
+	liveBookAfter["contact_dates"] = 1
+	require.NoError(t, db.Create(&addressbook.ContactDate{AddressObjectID: missing, AddressBookID: liveBook.book.ID,
+		Kind: addressbook.KindBirthday, Label: addressbook.LabelBirthday, Month: 1, Day: 2, Yearly: true}).Error)
 
 	var counts map[string]int64
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
@@ -292,7 +298,8 @@ func TestPurgeDeletedCollections(t *testing.T) {
 	assert.Zero(t, countRows(t, db, &addressbook.ContactPhoto{}, "address_object_id = ?", missing))
 
 	assert.Equal(t, liveCalBefore, calendarRows(t, db, liveCal.cal.ID), "a live calendar keeps everything")
-	assert.Equal(t, liveBookBefore, bookRows(t, db, liveBook), "a live address book keeps everything")
+	assert.Equal(t, liveBookAfter, bookRows(t, db, liveBook), "a live address book keeps everything but orphaned dates")
+	assert.EqualValues(t, 1, countRows(t, db, &addressbook.ContactDate{}, "address_object_id = ?", liveBook.contacts[0]), "the live contact keeps its date")
 
 	assert.Equal(t, map[string]int64{
 		"calendar_shares":              1,
@@ -302,7 +309,7 @@ func TestPurgeDeletedCollections(t *testing.T) {
 		"calendars":                    1,
 		"addressbook_shares":           1,
 		"contact_photos":               3, // two of the old book, one orphan
-		"contact_dates":                2, // the old book's two contacts
+		"contact_dates":                4, // two of the old book, the live book's deleted contact, one orphan
 		"address_objects":              2,
 		"addressbook_sync_change_logs": 3, // two of the old book, one orphan
 		"address_books":                1,
@@ -316,5 +323,5 @@ func TestPurgeDeletedCollections(t *testing.T) {
 	}))
 	assert.Empty(t, counts, "a second run must be a no-op")
 	assert.Equal(t, liveCalBefore, calendarRows(t, db, liveCal.cal.ID))
-	assert.Equal(t, liveBookBefore, bookRows(t, db, liveBook))
+	assert.Equal(t, liveBookAfter, bookRows(t, db, liveBook))
 }

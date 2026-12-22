@@ -93,7 +93,12 @@ type Repository interface {
 	// logged "deleted", then Create (its PHOTO moved to the photo table) is
 	// inserted and logged "created". Every change-log row gets its own sync
 	// token; the book's token and ctag are written once. All or nothing.
-	ApplyImport(ctx context.Context, addressBookID uint, writes []ImportWrite) error
+	// birthdays reports whether a stored or replaced contact has a birthday: the
+	// caller then calls RebuildBirthdays once, after its last batch (#283).
+	ApplyImport(ctx context.Context, addressBookID uint, writes []ImportWrite) (birthdays bool, err error)
+	// RebuildBirthdays rebuilds the birthday calendars of the book's owner and
+	// readers (BirthdaySync.UsersChanged). A failure is only logged.
+	RebuildBirthdays(ctx context.Context, addressBookID uint)
 	RecordChange(ctx context.Context, addressBookID uint, path, uid, changeType string) error
 }
 

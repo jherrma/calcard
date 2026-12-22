@@ -61,7 +61,7 @@ The domain layer defines:
 - `vcard_util.go` — vCard repairs: `EnsureFormattedName`, comma-list fields (`SplitCommaListFields`, `RestoreVCardCommaLists`).
 - `photo.go` — Contact photo model.
 - `sync_changelog.go` — WebDAV-Sync change tracking for contacts; `idx_ab_sync_log_book_token (address_book_id, sync_token)` and pruning as for calendars (#268).
-- `repository.go` — Repository interfaces for address books, contacts, and sync; #268 added `GetObjectETags`, `PruneChangeLog`, `ListObjectKeys` and `ApplyImport` with `ImportWrite`.
+- `repository.go` — Repository interfaces for address books, contacts, and sync; #268 added `GetObjectETags`, `PruneChangeLog`, `ListObjectKeys` and `ApplyImport` with `ImportWrite`, #283 `RebuildBirthdays`.
 
 ### [contact/](contact/)
 
