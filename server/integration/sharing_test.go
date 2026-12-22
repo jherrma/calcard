@@ -205,6 +205,13 @@ func TestAddressBookSharing(t *testing.T) {
 	status, raw = restCall(t, http.MethodDelete, "/addressbooks/"+abUUID+"/shares/"+shareUUID, ownerToken, nil)
 	require.Equalf(t, http.StatusNoContent, status, "revoke: %s", errorMessage(raw))
 
+	// The share is gone: another update or revoke is a 404 (#279).
+	status, raw = restCall(t, http.MethodPatch, "/addressbooks/"+abUUID+"/shares/"+shareUUID, ownerToken,
+		map[string]string{"permission": "read"})
+	assert.Equalf(t, http.StatusNotFound, status, "PATCH revoked share: %s", string(raw))
+	status, raw = restCall(t, http.MethodDelete, "/addressbooks/"+abUUID+"/shares/"+shareUUID, ownerToken, nil)
+	assert.Equalf(t, http.StatusNotFound, status, "DELETE revoked share: %s", string(raw))
+
 	// After revoke the target's home no longer lists the shared book.
 	davStatus, _, davBody = davCall(t, "PROPFIND",
 		"/dav/"+targetUsername+"/addressbooks/",

@@ -46,6 +46,25 @@ func (h *AddressBookShareHandler) resolveOwnedAddressBookID(c fiber.Ctx, userID 
 	return ab.ID, true
 }
 
+// addressBookShareError maps an error of the create, update and revoke use
+// cases: an unknown share id is a 404 (the body the calendar share routes
+// give), a failed share lookup a logged 500 that does not describe it, and
+// anything else a 400 with its message.
+func addressBookShareError(c fiber.Ctx, err error) error {
+	switch {
+	case errors.Is(err, sharing.ErrAddressBookShareNotFound):
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
+	case errors.Is(err, sharing.ErrAddressBookShareLookup):
+		slog.Error("address book share request failed",
+			slog.String("method", c.Method()),
+			slog.String("path", c.Path()),
+			slog.Any("error", err),
+		)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal_error"})
+	}
+	return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+}
+
 // POST /api/v1/addressbooks/:id/shares
 func (h *AddressBookShareHandler) Create(c fiber.Ctx) error {
 	u := c.Locals("user").(*user.User)
@@ -61,16 +80,8 @@ func (h *AddressBookShareHandler) Create(c fiber.Ctx) error {
 	req.AddressBookID = addressBookID
 
 	output, err := h.createUC.Execute(c.Context(), u.ID, req)
-	if errors.Is(err, sharing.ErrAddressBookShareLookup) {
-		slog.Error("address book share request failed",
-			slog.String("method", c.Method()),
-			slog.String("path", c.Path()),
-			slog.Any("error", err),
-		)
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal_error"})
-	}
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		return addressBookShareError(c, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(output)
@@ -103,12 +114,15 @@ func (h *AddressBookShareHandler) Update(c fiber.Ctx) error {
 
 	var req sharing.UpdateAddressBookShareInput
 	if err := c.Bind().JSON(&req); err != nil {
+		if err := h.updateUC.CheckShare(c.Context(), addressBookID, shareUUID); err != nil {
+			return addressBookShareError(c, err)
+		}
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid_request"})
 	}
 
 	output, err := h.updateUC.Execute(c.Context(), u.ID, addressBookID, shareUUID, req)
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		return addressBookShareError(c, err)
 	}
 
 	return c.JSON(output)
@@ -124,7 +138,7 @@ func (h *AddressBookShareHandler) Revoke(c fiber.Ctx) error {
 	shareUUID := c.Params("share_id")
 
 	if err := h.revokeUC.Execute(c.Context(), u.ID, addressBookID, shareUUID); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		return addressBookShareError(c, err)
 	}
 
 	return c.SendStatus(fiber.StatusNoContent)

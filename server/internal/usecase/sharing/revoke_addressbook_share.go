@@ -43,12 +43,9 @@ func (uc *RevokeAddressBookShareUseCase) Execute(ctx context.Context, requesting
 	}
 
 	// 2. Get share
-	share, err := uc.shareRepo.GetByUUID(ctx, shareUUID)
-	if err != nil || share == nil {
-		return fmt.Errorf("share not found")
-	}
-	if share.AddressBookID != addressBookID {
-		return fmt.Errorf("share not found")
+	share, err := loadAddressBookShare(ctx, uc.shareRepo, addressBookID, shareUUID)
+	if err != nil {
+		return err
 	}
 
 	// 3. Revoke

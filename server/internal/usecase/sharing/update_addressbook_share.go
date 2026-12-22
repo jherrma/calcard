@@ -27,6 +27,15 @@ func NewUpdateAddressBookShareUseCase(
 	}
 }
 
+// CheckShare reports whether the share exists in the address book, with the
+// errors Execute gives (ErrAddressBookShareNotFound, ErrAddressBookShareLookup).
+// The handler asks it before refusing a malformed body, so that an unknown
+// share is a 404 whatever the body says.
+func (uc *UpdateAddressBookShareUseCase) CheckShare(ctx context.Context, addressBookID uint, shareUUID string) error {
+	_, err := loadAddressBookShare(ctx, uc.shareRepo, addressBookID, shareUUID)
+	return err
+}
+
 func (uc *UpdateAddressBookShareUseCase) Execute(ctx context.Context, requestingUserID, addressBookID uint, shareUUID string, input UpdateAddressBookShareInput) (*CreateAddressBookShareOutput, error) {
 	// 1. Verify ownership
 	ab, err := uc.addressBookRepo.GetByID(ctx, addressBookID)
@@ -38,12 +47,9 @@ func (uc *UpdateAddressBookShareUseCase) Execute(ctx context.Context, requesting
 	}
 
 	// 2. Get share
-	share, err := uc.shareRepo.GetByUUID(ctx, shareUUID)
-	if err != nil || share == nil {
-		return nil, fmt.Errorf("share not found")
-	}
-	if share.AddressBookID != addressBookID {
-		return nil, fmt.Errorf("share not found")
+	share, err := loadAddressBookShare(ctx, uc.shareRepo, addressBookID, shareUUID)
+	if err != nil {
+		return nil, err
 	}
 
 	// 3. Validate permission

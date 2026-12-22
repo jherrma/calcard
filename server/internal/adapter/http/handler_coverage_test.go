@@ -161,15 +161,30 @@ func TestAddressBookShareHandler(t *testing.T) {
 		require.Equal(t, http.StatusOK, status, raw)
 		assert.Contains(t, raw, `"permission":"read-write"`)
 
-		// A share of another of the owner's books, or an unknown one: the
-		// address-book routes answer these with 400 "share not found" (the
-		// calendar routes answer 404).
-		status, raw, _ = e.call("PATCH", "/api/v1/addressbooks/"+other.UUID+"/shares/"+shareID, ownerToken, `{"permission":"read"}`)
-		assert.Equal(t, http.StatusBadRequest, status)
-		assert.Equal(t, "share not found", rawError(t, raw))
-		status, raw, _ = e.call("DELETE", base+"/no-such-share", ownerToken, "")
-		assert.Equal(t, http.StatusBadRequest, status)
-		assert.Equal(t, "share not found", rawError(t, raw))
+		// A share of another of the owner's books and an unknown one are the
+		// same 404, whatever the body says (#279).
+		for _, path := range []string{"/api/v1/addressbooks/" + other.UUID + "/shares/" + shareID, base + "/no-such-share"} {
+			for _, tc := range []struct{ method, body string }{
+				{"PATCH", `{"permission":"read"}`},
+				{"PATCH", `{"permission":"all"}`},
+				{"PATCH", `{"permission":`},
+				{"DELETE", ""},
+			} {
+				status, raw, _ = e.call(tc.method, path, ownerToken, tc.body)
+				assert.Equal(t, http.StatusNotFound, status, "%s %s %s", tc.method, path, tc.body)
+				assert.JSONEq(t, `{"error":"share not found"}`, raw, "%s %s %s", tc.method, path, tc.body)
+			}
+		}
+
+		// On a share that exists, a bad request stays a 400.
+		for body, want := range map[string]string{
+			`{"permission":"all"}`: "invalid permission",
+			`{"permission":`:       "invalid_request",
+		} {
+			status, raw, _ = e.call("PATCH", base+"/"+shareID, ownerToken, body)
+			assert.Equal(t, http.StatusBadRequest, status, body)
+			assert.Equal(t, want, rawError(t, raw), body)
+		}
 
 		status, _, _ = e.call("DELETE", base+"/"+shareID, ownerToken, "")
 		assert.Equal(t, http.StatusNoContent, status)

@@ -13,9 +13,28 @@ import (
 )
 
 // ErrAddressBookShareLookup wraps a storage failure of the lookup for an
-// existing share. The handler answers it with a 500; the other errors of the
-// use case are 400s with their message.
+// existing share (create, update, revoke). The handler answers it with a 500.
 var ErrAddressBookShareLookup = errors.New("failed to look up existing share")
+
+// ErrAddressBookShareNotFound is returned when the share addressed by the URL
+// does not exist or belongs to a different address book. The handler answers it
+// with a 404, like the calendar share routes (ErrCalendarShareNotFound).
+var ErrAddressBookShareNotFound = errors.New("share not found")
+
+// loadAddressBookShare loads the share a request names within an address book
+// whose ownership the caller has checked.
+func loadAddressBookShare(ctx context.Context, repo sharing.AddressBookShareRepository, addressBookID uint, shareUUID string) (*sharing.AddressBookShare, error) {
+	// The repository answers (nil, nil) for an unknown id; an error is a
+	// storage failure, not a missing share.
+	share, err := repo.GetByUUID(ctx, shareUUID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAddressBookShareLookup, err)
+	}
+	if share == nil || share.AddressBookID != addressBookID {
+		return nil, ErrAddressBookShareNotFound
+	}
+	return share, nil
+}
 
 type CreateAddressBookShareInput struct {
 	AddressBookID  uint   `json:"addressbook_id"`
