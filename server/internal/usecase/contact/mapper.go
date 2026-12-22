@@ -45,6 +45,20 @@ func ToContact(vcardData string) (*contact.Contact, error) {
 		c.Nickname = nn
 	}
 
+	readLists(card, c)
+
+	// Photo (base64)
+	if field := card.Get(vcard.FieldPhoto); field != nil {
+		c.Photo = field.Value
+		c.PhotoType = extractType(field.Params)
+	}
+
+	return c, nil
+}
+
+// readLists reads the multi-value properties, one entry per line in card order;
+// writeList relies on that to match entries to lines.
+func readLists(card vcard.Card, c *contact.Contact) {
 	// Emails
 	for _, field := range card[vcard.FieldEmail] {
 		c.Emails = append(c.Emails, contact.Email{
@@ -85,40 +99,14 @@ func ToContact(vcardData string) (*contact.Contact, error) {
 			Type:  extractType(field.Params),
 		})
 	}
-
-	// Photo (base64)
-	if field := card.Get(vcard.FieldPhoto); field != nil {
-		c.Photo = field.Value
-		c.PhotoType = extractType(field.Params)
-	}
-
-	return c, nil
 }
 
-// managedVCardFields are the properties applyContactToCard clears and writes
-// again. BDAY is not among them: it is written only when it changed (#254).
-// PatchVCard clears these before re-writing them, so a web-UI edit refreshes
-// the managed values while leaving every other property (CATEGORIES, X-*,
-// IMPP, grouped props, …) untouched. VERSION and UID are deliberately NOT
-// listed: VERSION is set only when absent and UID only when the contact
-// carries one, so an existing card's identity is never clobbered.
-var managedVCardFields = []string{
-	vcard.FieldFormattedName,
-	vcard.FieldName,
-	vcard.FieldNickname,
-	vcard.FieldOrganization,
-	vcard.FieldTitle,
-	vcard.FieldNote,
-	vcard.FieldEmail,
-	vcard.FieldTelephone,
-	vcard.FieldAddress,
-	vcard.FieldURL,
-	vcard.FieldPhoto,
-	vcard.FieldRevision,
-}
-
-// applyContactToCard writes the managed contact fields onto card, replacing any
-// existing managed values but preserving unmanaged properties already present.
+// applyContactToCard writes the contact's fields onto card. Only what differs
+// from what ToContact reads from the card is written: an unchanged field keeps
+// its lines, grouped (Apple's item1.EMAIL + item1.X-ABLabel) or not, with every
+// parameter (#286), and so do the properties the API does not know
+// (CATEGORIES, X-*, IMPP, …). VERSION is set only when absent and UID only when
+// the contact carries one, so an existing card's identity is never clobbered.
 func applyContactToCard(card vcard.Card, c *contact.Contact) {
 	// A dates list is the contact's whole set of dates (#254), written against
 	// the stored ones so an unchanged date keeps its line. The Birthday field
@@ -138,27 +126,9 @@ func applyContactToCard(card vcard.Card, c *contact.Contact) {
 		addressbook.SetBirthday(card, c.Birthday, oldBirthday.Reminder)
 	}
 
-	// Clear the managed fields before re-writing them, but only the plain
-	// (ungrouped) instances. Grouped entries such as item1.URL are part of an
-	// Apple-style custom-label linkage (item1.URL + item1.X-ABLabel); deleting
-	// them here would orphan the X-ABLabel, so they are left untouched.
-	for _, f := range managedVCardFields {
-		fields := card[f]
-		if len(fields) == 0 {
-			continue
-		}
-		grouped := fields[:0:0]
-		for _, fld := range fields {
-			if fld.Group != "" {
-				grouped = append(grouped, fld)
-			}
-		}
-		if len(grouped) > 0 {
-			card[f] = grouped
-		} else {
-			delete(card, f)
-		}
-	}
+	// What the card's lines say now, one entry per line.
+	var current contact.Contact
+	readLists(card, &current)
 
 	if card.Value(vcard.FieldVersion) == "" {
 		card.SetValue(vcard.FieldVersion, "3.0")
@@ -166,105 +136,24 @@ func applyContactToCard(card vcard.Card, c *contact.Contact) {
 	if c.UID != "" {
 		card.SetValue(vcard.FieldUID, c.UID)
 	}
-	card.SetValue(vcard.FieldFormattedName, c.FormattedName)
+	writeSingle(card, vcard.FieldFormattedName, c.FormattedName)
+	writeName(card, c)
+	writeSingle(card, vcard.FieldNickname, c.Nickname)
+	writeSingle(card, vcard.FieldOrganization, c.Organization)
+	writeSingle(card, vcard.FieldTitle, c.Title)
+	writeSingle(card, vcard.FieldNote, c.Notes)
 
-	// Name
-	name := &vcard.Name{
-		FamilyName:      c.FamilyName,
-		GivenName:       c.GivenName,
-		AdditionalName:  c.MiddleName,
-		HonorificPrefix: c.Prefix,
-		HonorificSuffix: c.Suffix,
-	}
-	card.SetName(name)
-
-	if c.Nickname != "" {
-		card.SetValue(vcard.FieldNickname, c.Nickname)
-	}
-	if c.Organization != "" {
-		card.SetValue(vcard.FieldOrganization, c.Organization)
-	}
-	if c.Title != "" {
-		card.SetValue(vcard.FieldTitle, c.Title)
-	}
-	if c.Notes != "" {
-		card.SetValue(vcard.FieldNote, c.Notes)
-	}
-
-	// Emails
-	for _, e := range c.Emails {
-		params := make(vcard.Params)
-		if e.Type != "" {
-			params.Set(vcard.ParamType, e.Type)
-		}
-		if e.Primary {
-			addTypeParam(params, "PREF")
-		}
-		card.Add(vcard.FieldEmail, &vcard.Field{Value: e.Value, Params: params})
-	}
-
-	// Phones
-	for _, p := range c.Phones {
-		params := make(vcard.Params)
-		if p.Type != "" {
-			params.Set(vcard.ParamType, p.Type)
-		}
-		if p.Primary {
-			addTypeParam(params, "PREF")
-		}
-		card.Add(vcard.FieldTelephone, &vcard.Field{Value: p.Value, Params: params})
-	}
-
-	// Addresses
-	for _, a := range c.Addresses {
-		addr := &vcard.Address{
-			StreetAddress: a.Street,
-			Locality:      a.City,
-			Region:        a.State,
-			PostalCode:    a.PostalCode,
-			Country:       a.Country,
-		}
-
-		// Create field and params manually to ensure we attach them correctly
-		// Since card.AddAddress uses address.field() which might not have our params yet
-		if addr.Field == nil {
-			addr.Field = &vcard.Field{}
-		}
-		if addr.Field.Params == nil {
-			addr.Field.Params = make(vcard.Params)
-		}
-
-		if a.Type != "" {
-			addr.Field.Params.Set(vcard.ParamType, a.Type)
-		}
-
-		card.AddAddress(addr)
-	}
-
-	// URLs
-	for _, u := range c.URLs {
-		params := make(vcard.Params)
-		if u.Type != "" {
-			params.Set(vcard.ParamType, u.Type)
-		}
-		card.Add(vcard.FieldURL, &vcard.Field{Value: u.Value, Params: params})
-	}
-
-	// Photo
-	if c.Photo != "" {
-		params := make(vcard.Params)
-		params.Set("ENCODING", "b")
-		t := "JPEG"
-		if c.PhotoType != "" {
-			t = c.PhotoType
-		}
-		params.Set("TYPE", t)
-		card.Add(vcard.FieldPhoto, &vcard.Field{Value: c.Photo, Params: params})
-	}
+	writeList(card, vcard.FieldEmail, emailEntries(current.Emails), emailEntries(c.Emails))
+	writeList(card, vcard.FieldTelephone, phoneEntries(current.Phones), phoneEntries(c.Phones))
+	writeList(card, vcard.FieldAddress, addressEntries(current.Addresses), addressEntries(c.Addresses))
+	writeList(card, vcard.FieldURL, urlEntries(current.URLs), urlEntries(c.URLs))
+	writePhoto(card, c.Photo, c.PhotoType)
 
 	// A contact saved without a formatted name still needs an FN (RFC 6350
 	// §6.2.1): derive it from the name, organization, … written above.
-	addressbook.EnsureFormattedName(card)
+	if !addressbook.EnsureFormattedName(card) && card.Get(vcard.FieldFormattedName) == nil {
+		card.SetValue(vcard.FieldFormattedName, "")
+	}
 
 	// Revision. The "Z" suffix promises UTC, so the clock must be UTC too — a
 	// local wall clock here is a wrong instant, off by the server's offset (F04).
@@ -278,9 +167,8 @@ func ToVCard(c *contact.Contact) (string, error) {
 	return encodeCard(card)
 }
 
-// PatchVCard applies the managed fields of c onto an existing vCard blob,
-// preserving every unmanaged property (CATEGORIES, X-*, IMPP, grouped props,
-// custom params) that a web-UI edit would otherwise silently drop. Falls back
+// PatchVCard applies the fields of c onto an existing vCard blob, preserving
+// everything the edit does not change (see applyContactToCard). Falls back
 // to a fresh ToVCard when the existing data can't be decoded.
 func PatchVCard(existingVCardData string, c *contact.Contact) (string, error) {
 	card, err := vcard.NewDecoder(strings.NewReader(existingVCardData)).Decode()
@@ -320,10 +208,6 @@ func isPrimary(params vcard.Params) bool {
 		return false
 	}
 	return params.HasType("PREF") || params.Get("PREF") != ""
-}
-
-func addTypeParam(params vcard.Params, t string) {
-	params.Add(vcard.ParamType, t)
 }
 
 // FromAddressObject maps an AddressObject to a Contact by parsing the

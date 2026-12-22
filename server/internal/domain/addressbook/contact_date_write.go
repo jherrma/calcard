@@ -2,6 +2,7 @@ package addressbook
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -19,7 +20,7 @@ const (
 // and X-ABDATE — that is not in keep, together with the X-ABLabel of a group
 // that held nothing but removed dates.
 func removeDatesExcept(card vcard.Card, keep map[*vcard.Field]bool) {
-	removeFieldsExcept(card, keep, vcard.FieldBirthday, vcard.FieldAnniversary, FieldAppleDate)
+	RemoveFieldsExcept(card, keep, vcard.FieldBirthday, vcard.FieldAnniversary, FieldAppleDate)
 }
 
 // SetBirthday makes value the card's only BDAY, or removes the birthday when
@@ -29,7 +30,7 @@ func removeDatesExcept(card vcard.Card, keep map[*vcard.Field]bool) {
 // new date's own reminder: a caller that moves the birthday passes the one the
 // contact had (BirthdayOf), so it fires for the new date.
 func SetBirthday(card vcard.Card, value, reminder string) {
-	removeFieldsExcept(card, nil, vcard.FieldBirthday)
+	RemoveFieldsExcept(card, nil, vcard.FieldBirthday)
 	if value == "" {
 		return
 	}
@@ -40,9 +41,14 @@ func SetBirthday(card vcard.Card, value, reminder string) {
 	card.Set(vcard.FieldBirthday, &vcard.Field{Value: value, Params: params})
 }
 
-// removeFieldsExcept deletes the named properties of card that are not in keep,
-// together with the X-ABLabel of a group that held nothing but removed ones.
-func removeFieldsExcept(card vcard.Card, keep map[*vcard.Field]bool, names ...string) {
+// groupCompanions are the properties that only describe another one of their
+// group: Apple's custom label and an address's country code.
+var groupCompanions = []string{FieldAppleLabel, FieldAppleCountry}
+
+// RemoveFieldsExcept deletes the named properties of card that are not in keep,
+// together with the X-ABLabel and X-ABADR of a group that held nothing but
+// removed ones.
+func RemoveFieldsExcept(card vcard.Card, keep map[*vcard.Field]bool, names ...string) {
 	groups := map[string]bool{}
 	for _, name := range names {
 		var kept []*vcard.Field
@@ -62,26 +68,58 @@ func removeFieldsExcept(card vcard.Card, keep map[*vcard.Field]bool, names ...st
 	if len(groups) == 0 {
 		return
 	}
-	// A group that still holds another property (other than its label) keeps
-	// its label.
+	// A group that still holds another property keeps its label.
 	for name, fields := range card {
-		if name == FieldAppleLabel {
+		if slices.Contains(groupCompanions, name) {
 			continue
 		}
 		for _, f := range fields {
 			delete(groups, strings.ToLower(f.Group))
 		}
 	}
-	labels := card[FieldAppleLabel][:0:0]
-	for _, l := range card[FieldAppleLabel] {
-		if !groups[strings.ToLower(l.Group)] {
-			labels = append(labels, l)
+	for _, name := range groupCompanions {
+		removeOfGroups(card, name, groups)
+	}
+}
+
+// removeOfGroups deletes the property name from the given (lower-case) groups.
+func removeOfGroups(card vcard.Card, name string, groups map[string]bool) {
+	var kept []*vcard.Field
+	for _, f := range card[name] {
+		if !groups[strings.ToLower(f.Group)] {
+			kept = append(kept, f)
 		}
 	}
-	if len(labels) == 0 {
-		delete(card, FieldAppleLabel)
+	if len(kept) == 0 {
+		delete(card, name)
 	} else {
-		card[FieldAppleLabel] = labels
+		card[name] = kept
+	}
+}
+
+// RemoveGroupLabel deletes the X-ABLabel of the line f, unless another property
+// shares the group.
+func RemoveGroupLabel(card vcard.Card, f *vcard.Field) {
+	if f.Group == "" {
+		return
+	}
+	for other, fields := range card {
+		if slices.Contains(groupCompanions, other) {
+			continue
+		}
+		for _, o := range fields {
+			if o != f && strings.EqualFold(o.Group, f.Group) {
+				return
+			}
+		}
+	}
+	removeOfGroups(card, FieldAppleLabel, map[string]bool{strings.ToLower(f.Group): true})
+}
+
+// RemoveGroupCountry deletes the X-ABADR country code of the address f.
+func RemoveGroupCountry(card vcard.Card, f *vcard.Field) {
+	if f.Group != "" {
+		removeOfGroups(card, FieldAppleCountry, map[string]bool{strings.ToLower(f.Group): true})
 	}
 }
 

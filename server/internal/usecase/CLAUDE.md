@@ -96,6 +96,11 @@ Contact management:
 - `mapper.go` — Contact-to-DTO mapping utilities. `dates.go` (#254): `ToDomainDates` validates REST `dates` (400 `ErrInvalidInput`), `FromDomainDates` renders them.
   `applyContactToCard` fills a missing FN from N / ORG / NICKNAME / EMAIL / TEL (RFC 6350 §6.2.1,
   `addressbook.EnsureFormattedName`), so a REST contact saved without `formatted_name` is never nameless.
+- `properties.go` — writes a contact onto its stored vCard (#286, REST, MCP and web alike): only what differs from
+  what `ToContact` reads is written, so an unchanged e-mail, phone, address, URL, name, note, photo, … keeps its
+  line byte for byte, grouped (Apple's `item1.EMAIL` + `item1.X-ABLabel`) or not. The API has no entry ids: `writeList`
+  matches an entry to a stored line by equality, then value, then type. A changed entry is updated in its line (a newly
+  picked type drops the custom label, which would hide it); a removed one goes with its group's `X-ABLabel`/`X-ABADR`.
 
 ### [search/](search/)
 
