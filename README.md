@@ -179,6 +179,19 @@ For frontend development, run the SPA separately with `cd webinterface && pnpm d
 (serves on `:3000` against the API on `:8080`); in that mode the UI defaults
 `apiBaseUrl` to `http://localhost:8080`.
 
+### Tests and CI
+
+```bash
+cd server && go test ./...                                 # unit / handler tests
+cd server && go test -tags=integration ./integration/...   # in-process end-to-end suite
+cd webinterface && pnpm nuxt typecheck && pnpm test        # typecheck + Vitest specs
+```
+
+Every pull request against `master` runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
+the Go build, vet and tests, the integration suite on SQLite and on PostgreSQL, the web
+interface's typecheck and specs, and the [`e2e/`](e2e/README.md) suite against a server built
+from the pull request.
+
 ---
 
 ## Documentation

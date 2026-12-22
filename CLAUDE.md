@@ -110,6 +110,22 @@ cd docker-compose && docker compose up                                    # SQLi
 cd docker-compose && docker compose -f docker-compose.postgres.yml up     # PostgreSQL
 ```
 
+**CI**: `.github/workflows/ci.yml` runs on every pull request against `master` (and by hand via
+`workflow_dispatch`), in parallel jobs: server (`go build`, `go vet`, `go test ./...`), integration
+(SQLite), PostgreSQL (the repository/database tests with `CALCARD_TEST_POSTGRES_DSN` +
+`CALCARD_TEST_REQUIRE_POSTGRES=1`, then the integration suite with `CALCARD_TEST_DB_DRIVER=postgres`),
+webinterface (`pnpm install --frozen-lockfile`, `pnpm nuxt typecheck`, `pnpm test`) and e2e (the
+`e2e/` suite against a server built from the pull request). The owner's budget for one run is five
+minutes of wall time; a job that cannot fit belongs on `workflow_dispatch` or a schedule, not on the
+pull request trigger. The integration suite (SQLite and PostgreSQL alike) runs as two shards,
+`.github/scripts/integration-shard.sh <index> 2`, which deal the top-level `Test` functions
+round-robin; each shard boots its own server, so tests must not depend on one another.
+A last job, `ci-ok`, needs every other job and fails unless all of them succeeded: it is the one
+check branch protection requires, so add any new job to its `needs:` list. Actions are pinned to
+exact releases (as in `docker-publish.yml`), checkouts keep no credentials, and the Go jobs use the
+latest Go 1.26 patch release, matching the Dockerfile's `golang:1.26`.
+`docker-publish.yml` is separate and manual.
+
 ## Key Technologies
 
 - **Backend**: Go 1.22+, Fiber v3, GORM

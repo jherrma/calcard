@@ -34,7 +34,7 @@ func New(cfg *config.Config, db database.Database) *Server {
 	// (zero) so directly-constructed configs and tests keep working.
 	bodyLimit := int(cfg.Security.MaxRequestSize)
 	if bodyLimit <= 0 {
-		bodyLimit = 10 * 1024 * 1024 // 10 MB
+		bodyLimit = int(config.DefaultMaxRequestSize)
 	}
 	reqTimeout := cfg.Security.RequestTimeout
 	if reqTimeout <= 0 {

@@ -879,3 +879,63 @@ func TestSharedAddressBookNeverLeaksOwnerRow(t *testing.T) {
 		}
 	}
 }
+
+// TestCalendarShareCreateRefusals pins the three refusals of
+// POST /calendars/:id/shares (#277, finding 3): a share with yourself and a
+// second share for the same user are 400s with their message, and a caller
+// who does not own the calendar gets the same 404 as for an unknown calendar.
+// None of them stores a share. The non-owner's 404 comes from the handler's
+// owner-scoped calendar lookup (resolveOwnedCalendarID), which runs before the
+// use case; the use case's own ownership check is pinned by
+// TestCreateCalendarShareRefusals in internal/usecase/sharing.
+func TestCalendarShareCreateRefusals(t *testing.T) {
+	const password = "shareRefusals!123"
+	ownerEmail := "share-refuse-owner@example.test"
+	targetEmail := "share-refuse-target@example.test"
+	ownerToken := registerAndLogin(t, ownerEmail, password, "Refuse Owner")
+	_, targetUsername := registerAndLoginFull(t, targetEmail, password, "Refuse Target")
+	strangerToken := registerAndLogin(t, "share-refuse-stranger@example.test", password, "Refuse Stranger")
+	_, calUUID := createCalendar(t, ownerToken, "Refusals", "#556677")
+
+	share := func(token, who, perm string) (int, string) {
+		code, raw := restCall(t, http.MethodPost, "/calendars/"+calUUID+"/shares", token,
+			map[string]string{"user_identifier": who, "permission": perm})
+		if code >= 400 {
+			return code, errorMessage(raw)
+		}
+		return code, ""
+	}
+	listShares := func() []string {
+		var list struct {
+			Shares []struct {
+				Permission string `json:"permission"`
+				SharedWith struct {
+					Email string `json:"email"`
+				} `json:"shared_with"`
+			} `json:"shares"`
+		}
+		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/calendars/"+calUUID+"/shares", ownerToken, nil, &list))
+		out := []string{}
+		for _, s := range list.Shares {
+			out = append(out, s.SharedWith.Email+"="+s.Permission)
+		}
+		return out
+	}
+
+	code, msg := share(ownerToken, ownerEmail, "read")
+	assert.Equal(t, http.StatusBadRequest, code)
+	assert.Equal(t, "cannot share calendar with yourself", msg)
+
+	code, msg = share(strangerToken, targetEmail, "read")
+	// Refused by the handler's owner-scoped calendar lookup, not the use case.
+	assert.Equal(t, http.StatusNotFound, code, "only the owner may share")
+	assert.Equal(t, "not_found", msg)
+	assert.Empty(t, listShares(), "no refused request stored a share")
+
+	code, _ = share(ownerToken, targetEmail, "read")
+	require.Equal(t, http.StatusCreated, code)
+	code, msg = share(ownerToken, targetUsername, "read-write")
+	assert.Equal(t, http.StatusBadRequest, code, "the same user again, here by username")
+	assert.Equal(t, "calendar is already shared with this user", msg)
+	assert.Equal(t, []string{targetEmail + "=read"}, listShares(), "the first share is kept as it was")
+}

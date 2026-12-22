@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -92,25 +91,15 @@ func TestAboutHandler_OpenSource_Shape(t *testing.T) {
 	var body openSourceResponse
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 
+	// The handler answers the use case's manifest unchanged, in the
+	// SuccessResponse envelope. What a complete entry is, is pinned once, on
+	// the embedded manifest (usecase/about), and the real route by the
+	// integration suite (#277, finding 20).
+	want, err := aboutuc.NewListOpenSourceUseCase().Execute()
+	require.NoError(t, err)
 	assert.Equal(t, "ok", body.Status)
-	assert.NotEmpty(t, body.Data.Generator)
-	assert.Contains(t, body.Data.Note, "best-effort")
-	assert.NotEmpty(t, body.Data.Packages)
-	assert.Equal(t, len(body.Data.Packages), body.Data.Count)
-
-	// Every entry must be complete: the frontend renders name/version/license and
-	// links the URL, so an empty field would surface as a broken row.
-	for _, p := range body.Data.Packages {
-		assert.NotEmpty(t, p.Name)
-		assert.NotEmpty(t, p.Version)
-		assert.NotEmpty(t, p.License)
-		assert.True(t, strings.HasPrefix(p.URL, "https://"), "expected https URL for %q, got %q", p.Name, p.URL)
-	}
-
-	// Sanity check that the manifest really describes THIS project's deps.
-	names := make([]string, 0, len(body.Data.Packages))
-	for _, p := range body.Data.Packages {
-		names = append(names, p.Name)
-	}
-	assert.Contains(t, names, "github.com/gofiber/fiber/v3")
+	assert.Equal(t, want.Generator, body.Data.Generator)
+	assert.Equal(t, want.Note, body.Data.Note)
+	assert.Equal(t, want.Count, body.Data.Count)
+	assert.Equal(t, want.Packages, body.Data.Packages)
 }

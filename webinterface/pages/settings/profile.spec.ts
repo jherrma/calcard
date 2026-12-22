@@ -5,6 +5,9 @@ import { nextTick } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import ProfilePage from './profile.vue';
+import { clickSubmit, mountForm, typeInto } from '~/test/support/forms';
+import { flushPromises } from '@vue/test-utils';
+import { useAuthStore } from '~/stores/auth';
 import type { UserProfile } from '~/types/settings';
 
 // SCOPE: the Username field. GET /users/me used to omit the username, so the
@@ -97,5 +100,27 @@ describe('username', () => {
 
     expect(wrapper.find('#profile-username').html()).not.toContain('undefined');
     expect(wrapper.find('[aria-label="Copy username"]').attributes('disabled')).toBe('true');
+  });
+});
+
+// Through the rendered template (#277, finding 2).
+describe('profile form (DOM)', () => {
+  it('saves the typed display name', async () => {
+    apiMock.mockResolvedValue(profile());
+    const pinia = createTestingPinia({ stubActions: true });
+    const wrapper = mountForm(ProfilePage, { global: { plugins: [pinia] } });
+    await flushPromises();
+    await typeInto(wrapper, 'display_name', 'Renamed Person');
+    apiMock.mockClear();
+
+    await clickSubmit(wrapper);
+
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/users/me', {
+      method: 'PATCH',
+      body: { display_name: 'Renamed Person' },
+    });
+    expect(useAuthStore(pinia).fetchUser).toHaveBeenCalled();
+    expect(toastSpies.success).toHaveBeenCalledWith('Profile updated successfully');
+    wrapper.unmount();
   });
 });

@@ -12,6 +12,7 @@ import (
 	"github.com/emersion/go-webdav"
 	"github.com/emersion/go-webdav/carddav"
 	"github.com/google/uuid"
+	"github.com/jherrma/caldav-server/internal/config"
 	"github.com/jherrma/caldav-server/internal/domain/addressbook"
 	"github.com/jherrma/caldav-server/internal/domain/sharing"
 	"github.com/jherrma/caldav-server/internal/domain/user"
@@ -581,7 +582,7 @@ func (b *CardDAVBackend) mapAddressBook(username string, ab *addressbook.Address
 		// body cap, security.max_request_size, default 10MB). The previous 100KB
 		// value was a fiction: emersion doesn't enforce it, so its only effect was
 		// to make spec-honoring clients pre-reject any contact with a normal photo.
-		MaxResourceSize: 10 * 1024 * 1024,
+		MaxResourceSize: config.DefaultMaxRequestSize,
 		SupportedAddressData: []carddav.AddressDataType{
 			{ContentType: "text/vcard", Version: "3.0"},
 			{ContentType: "text/vcard", Version: "4.0"},

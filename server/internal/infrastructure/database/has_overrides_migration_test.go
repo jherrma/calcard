@@ -33,6 +33,11 @@ func TestHasOverridesUpgradeSQLite(t *testing.T) {
 func TestHasOverridesUpgradePostgres(t *testing.T) {
 	dsn := os.Getenv(hasOverridesPostgresEnv)
 	if dsn == "" {
+		// CI sets CALCARD_TEST_REQUIRE_POSTGRES, so its PostgreSQL job cannot
+		// pass by skipping (#277, finding 15).
+		if os.Getenv("CALCARD_TEST_REQUIRE_POSTGRES") != "" {
+			t.Fatal(hasOverridesPostgresEnv + " not set, but CALCARD_TEST_REQUIRE_POSTGRES is")
+		}
 		t.Skip(hasOverridesPostgresEnv + " not set")
 	}
 	admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})

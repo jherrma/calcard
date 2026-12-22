@@ -157,6 +157,13 @@ func TestFindFreeSlotsValidatesTheWindow(t *testing.T) {
 	e := newTestEnv(t)
 	alice := e.newUser("alice@example.com")
 
+	// Each refusal names its own reason (#277, finding 21).
+	wantText := map[string]string{
+		"end before start":        "end must be after start.",
+		"zero duration":           "duration_minutes must be a positive number of minutes.",
+		"duration exceeds window": "duration_minutes is longer than the whole window.",
+		"window too wide":         "The window may span at most 90 days; narrow start/end.",
+	}
 	for name, args := range map[string]map[string]interface{}{
 		"end before start": {
 			"start": "2026-03-06T13:00:00Z", "end": "2026-03-06T09:00:00Z", "duration_minutes": 60,
@@ -173,5 +180,42 @@ func TestFindFreeSlotsValidatesTheWindow(t *testing.T) {
 	} {
 		result := e.callRaw(alice.ID, "find_free_slots", args)
 		assert.True(t, result.IsError, "%s must be refused", name)
+		require.NotEmpty(t, result.Content)
+		assert.Equal(t, wantText[name], result.Content[0].Text, name)
 	}
+}
+
+// TestFindFreeSlotsCapsTheOpenings pins the cap of 50 openings and the
+// truncated flag (#277, finding 6): 60 half-hour meetings two hours apart leave
+// 60 openings of 90 minutes.
+func TestFindFreeSlotsCapsTheOpenings(t *testing.T) {
+	e := newTestEnv(t)
+	alice := e.newUser("alice@example.com")
+	cal := e.newCalendar(alice.ID, "Busy")
+	base := time.Date(2026, 3, 6, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < 60; i++ {
+		s := base.Add(time.Duration(2*i) * time.Hour)
+		mustCreate(t, e, alice.ID, cal.UUID, "Meeting", s.Format(time.RFC3339), s.Add(30*time.Minute).Format(time.RFC3339))
+	}
+	args := func(end time.Time) map[string]interface{} {
+		return map[string]interface{}{
+			"start": base.Format(time.RFC3339), "end": end.Format(time.RFC3339), "duration_minutes": 60,
+		}
+	}
+
+	payload, isErr := e.call(alice.ID, "find_free_slots", args(base.Add(120*time.Hour)))
+	require.False(t, isErr, "find_free_slots failed: %v", payload["error"])
+	slots := payload["free_slots"].([]interface{})
+	assert.Len(t, slots, 50, "at most 50 openings are returned")
+	assert.Equal(t, float64(50), payload["count"])
+	assert.Equal(t, true, payload["truncated"])
+	assert.Equal(t, base.Add(30*time.Minute).Format(time.RFC3339), slots[0].(map[string]interface{})["start"],
+		"the earliest openings are kept")
+
+	// Below the cap nothing is cut and the flag is absent.
+	payload, isErr = e.call(alice.ID, "find_free_slots", args(base.Add(20*time.Hour)))
+	require.False(t, isErr)
+	assert.Len(t, payload["free_slots"].([]interface{}), 10)
+	_, flagged := payload["truncated"]
+	assert.False(t, flagged)
 }

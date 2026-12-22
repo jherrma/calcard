@@ -64,17 +64,20 @@ func TestCalendarImportKeepsRecurrenceOverrides(t *testing.T) {
 		"/events/?start=2030-06-30T00:00:00Z&end=2030-07-10T00:00:00Z&expand=true", token, nil, &resp)
 	require.Equal(t, http.StatusOK, code)
 	var instances int
+	foundOverride := false
 	for _, ev := range resp.Events {
 		if ev.UID != uid {
 			continue
 		}
 		instances++
 		if ev.RecurrenceID == "20300702T100000Z" {
+			foundOverride = true
 			assert.Equal(t, "Series (moved)", ev.Summary, "the overridden instance keeps its summary")
 			assert.Equal(t, "2030-07-02T15:00:00Z", ev.Start, "the overridden instance keeps its moved time")
 		}
 	}
 	assert.Equal(t, 3, instances, "the series has three instances")
+	assert.True(t, foundOverride, "the overridden instance is listed (#277, finding 21)")
 
 	// DAV clients see one resource holding master and override.
 	collection := "/dav/" + username + "/calendars/" + personal.UUID + ".ics/"

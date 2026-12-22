@@ -5,6 +5,8 @@ import { nextTick } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import SharePanel from './SharePanel.vue';
+import { flushPromises } from '@vue/test-utils';
+import { chooseOption, clickButton, mountForm } from '~/test/support/forms';
 import { useSharingStore } from '~/stores/sharing';
 import type { Share, SharePermission, ShareResourceType } from '~/types/sharing';
 
@@ -17,7 +19,10 @@ import type { Share, SharePermission, ShareResourceType } from '~/types/sharing'
 // useConfirm() needs a ConfirmationService provider a bare mount lacks. The stub
 // captures the options so a test can inspect the copy and fire accept() itself.
 const { confirmRequire } = vi.hoisted(() => ({ confirmRequire: vi.fn() }));
-vi.mock('primevue/useconfirm', () => ({
+vi.mock('primevue/useconfirm', async (importOriginal) => ({
+  // The rest of the module (PrimeVueConfirmSymbol) stays real: the DOM test
+  // installs PrimeVue's ConfirmationService, which imports it.
+  ...(await importOriginal<typeof import('primevue/useconfirm')>()),
   useConfirm: () => ({ require: confirmRequire }),
 }));
 
@@ -287,5 +292,57 @@ describe('resource noun (#170 story 27)', () => {
     await nextTick();
 
     expect(wrapper.text()).toContain('This address book is private');
+  });
+});
+
+// Through the rendered template (#277, finding 2): the invite is sent with
+// what is typed and the permission picked, by the Share button and by Enter
+// in the field.
+describe('invite (DOM)', () => {
+  async function mountRenderedPanel() {
+    const pinia = createTestingPinia({ stubActions: true });
+    const store = useSharingStore(pinia);
+    vi.mocked(store.createShare).mockResolvedValue(share('s9', 'friend@example.com', 'read'));
+    const wrapper = mountForm(SharePanel, {
+      props: { resourceType: 'calendar', resourceUuid: 'cal-uuid-1' },
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+    return { wrapper, store };
+  }
+
+  it('shares with the typed identifier when Share is clicked, then clears the field', async () => {
+    const { wrapper, store } = await mountRenderedPanel();
+    const input = wrapper.find('input[placeholder="Email address or username"]');
+    await input.setValue('friend@example.com');
+
+    await clickButton(wrapper, 'Share');
+
+    expect(store.createShare).toHaveBeenCalledWith('calendar', 'cal-uuid-1', 'friend@example.com', 'read');
+    expect((input.element as HTMLInputElement).value).toBe('');
+    expect(wrapper.emitted('changed')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it('shares with the permission picked in the select', async () => {
+    const { wrapper, store } = await mountRenderedPanel();
+    await wrapper.find('input[placeholder="Email address or username"]').setValue('friend@example.com');
+    await chooseOption(wrapper, wrapper.find('.p-select'), 'Can edit');
+
+    await clickButton(wrapper, 'Share');
+
+    expect(store.createShare).toHaveBeenCalledWith('calendar', 'cal-uuid-1', 'friend@example.com', 'read-write');
+    wrapper.unmount();
+  });
+
+  it('shares on Enter in the field', async () => {
+    const { wrapper, store } = await mountRenderedPanel();
+    const input = wrapper.find('input[placeholder="Email address or username"]');
+    await input.setValue('friend');
+    await input.trigger('keyup', { key: 'Enter' });
+    await flushPromises();
+
+    expect(store.createShare).toHaveBeenCalledWith('calendar', 'cal-uuid-1', 'friend', 'read');
+    wrapper.unmount();
   });
 });

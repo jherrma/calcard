@@ -4,6 +4,8 @@ import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import SubscriptionsPage from './subscriptions.vue';
+import { flushPromises } from '@vue/test-utils';
+import { clickButton, clickSubmit, mountForm, typeInto } from '~/test/support/forms';
 import type { CalendarSubscription } from '~/types/calendar';
 
 // SCOPE: the parts of story 100's settings page that are load-bearing and
@@ -14,7 +16,10 @@ import type { CalendarSubscription } from '~/types/calendar';
 // names the revert it catches.
 
 const { confirmRequire } = vi.hoisted(() => ({ confirmRequire: vi.fn() }));
-vi.mock('primevue/useconfirm', () => ({
+vi.mock('primevue/useconfirm', async (importOriginal) => ({
+  // The rest of the module (PrimeVueConfirmSymbol) stays real: the DOM tests
+  // install PrimeVue's ConfirmationService, which imports it.
+  ...(await importOriginal<typeof import('primevue/useconfirm')>()),
   useConfirm: () => ({ require: confirmRequire }),
 }));
 
@@ -267,5 +272,50 @@ describe('removing', () => {
     // Removing it optimistically would tell the user a still-live feed is gone.
     expect(vm.subscriptions).toHaveLength(1);
     expect(toastSpies.error).toHaveBeenCalledWith('Failed to remove the subscription');
+  });
+});
+
+// Through the rendered template (#277, finding 2): the tests above set addForm
+// and call handleAdd themselves.
+describe('subscription forms (DOM)', () => {
+  beforeEach(() => {
+    apiMock.mockReset();
+    apiMock.mockImplementation((_url: string, opts?: { method?: string }) =>
+      Promise.resolve(opts?.method ? sub() : { subscriptions: [sub()] }));
+    fetchCalendarsMock.mockResolvedValue(undefined);
+  });
+
+  it('subscribes to the typed feed URL and name', async () => {
+    const wrapper = mountForm(SubscriptionsPage);
+    await flushPromises();
+    await clickButton(wrapper, 'Add Subscription');
+    await typeInto(wrapper, 'sub-url', ' https://example.com/feed.ics ');
+    await typeInto(wrapper, 'sub-name', 'Feed');
+
+    await clickSubmit(wrapper);
+
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/calendar-subscriptions', {
+      method: 'POST',
+      body: { url: 'https://example.com/feed.ics', name: 'Feed', refresh_interval: '1h' },
+    });
+    expect(fetchCalendarsMock).toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('saves the edited name and URL of a subscription', async () => {
+    const wrapper = mountForm(SubscriptionsPage);
+    await flushPromises();
+    await wrapper.find('[aria-label="Edit subscription"]').trigger('click');
+    await flushPromises();
+    await typeInto(wrapper, 'edit-name', 'Renamed holidays');
+    await typeInto(wrapper, 'edit-url', 'https://example.com/other.ics');
+
+    await clickSubmit(wrapper);
+
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/calendar-subscriptions/sub-1', {
+      method: 'PATCH',
+      body: { name: 'Renamed holidays', color: '#3788d8', url: 'https://example.com/other.ics', refresh_interval: '1h' },
+    });
+    wrapper.unmount();
   });
 });

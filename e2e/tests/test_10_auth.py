@@ -299,7 +299,7 @@ def test_oauth_surface(t, e2e, u1):
     if not t.status(r, 200):
         return
     t.json(r, "has_password", True, "a password account must report has_password")
-    t.status_class(e2e.anon("GET", f"/auth/oauth/not-a-provider-{e2e.run_id}"), "4xx")
+    t.status(e2e.anon("GET", f"/auth/oauth/not-a-provider-{e2e.run_id}"), 400)
     t.status(e2e.anon("GET", "/auth/oauth/providers"), 401)
 
 
@@ -317,7 +317,7 @@ def test_delete_account(t, e2e, st):
     t.status(r, 401, msg="a wrong password must not delete the account")
     r = udel.api("DELETE", "/users/me", json={"password": pw, "confirmation": "yes please"})
     t.status(r, 400, 401, msg="a wrong confirmation text must not delete the account")
-    t.status_class(udel.api("DELETE", "/users/me", json={"password": pw}), "4xx")
+    t.status(udel.api("DELETE", "/users/me", json={"password": pw}), 400)
     if not t.status(udel.api("GET", "/users/me"), 200, msg="account must survive the failed attempts"):
         return
     if not t.status(udel.api("DELETE", "/users/me", json={"password": pw, "confirmation": "DELETE"}), 204):

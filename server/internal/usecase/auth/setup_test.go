@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/jherrma/caldav-server/internal/config"
@@ -24,6 +23,7 @@ func newSetupUC(repo *mockUserRepo, cfg *config.Config) (*SetupUseCase, *mockCal
 // table is empty, and then closes for good.
 func TestSetupUseCase_CreatesAdminOnEmptyServer(t *testing.T) {
 	repo := new(mockUserRepo)
+	verifyMock(t, repo)
 	// SMTP configured: the admin must still be active and verified at once.
 	uc, calRepo, abRepo := newSetupUC(repo, &config.Config{SMTP: config.SMTPConfig{Host: "smtp.example.com"}})
 	ctx := context.Background()
@@ -49,6 +49,7 @@ func TestSetupUseCase_CreatesAdminOnEmptyServer(t *testing.T) {
 
 func TestSetupUseCase_RefusesOnceAnyUserExists(t *testing.T) {
 	repo := new(mockUserRepo)
+	verifyMock(t, repo)
 	uc, _, _ := newSetupUC(repo, &config.Config{})
 	ctx := context.Background()
 	repo.On("Count", ctx).Return(int64(1), nil)
@@ -68,12 +69,13 @@ func TestSetupUseCase_Validation(t *testing.T) {
 		{"bad characters", "ad min", "a@example.com", "SecurePass123!", ErrInvalidUsername},
 		{"bad email", "admin", "not-an-email", "SecurePass123!", user.ErrInvalidEmail},
 		{"weak password", "admin", "a@example.com", "short", user.ErrPasswordTooShort},
-		// bcrypt refuses more than 72 bytes; the policy must say so first.
-		{"password over 72 bytes", "admin", "a@example.com", "Aa1!" + strings.Repeat("x", 69), user.ErrPasswordTooLong},
+		// The 72-byte limit is pinned once per layer: domain/user (the rule) and
+		// adapter/http/password_max_length_test.go (every endpoint; #277, finding 20).
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := new(mockUserRepo)
+			verifyMock(t, repo)
 			uc, _, _ := newSetupUC(repo, &config.Config{})
 			ctx := context.Background()
 			repo.On("Count", ctx).Return(int64(0), nil)
@@ -89,6 +91,7 @@ func TestSetupUseCase_Validation(t *testing.T) {
 // A repository error must fail closed: never create an account on a failed check.
 func TestSetupUseCase_CountErrorFailsClosed(t *testing.T) {
 	repo := new(mockUserRepo)
+	verifyMock(t, repo)
 	uc, _, _ := newSetupUC(repo, &config.Config{})
 	ctx := context.Background()
 	boom := errors.New("db down")
@@ -102,6 +105,7 @@ func TestSetupUseCase_CountErrorFailsClosed(t *testing.T) {
 
 func TestSetupUseCase_CreateErrorIsReturned(t *testing.T) {
 	repo := new(mockUserRepo)
+	verifyMock(t, repo)
 	uc, calRepo, _ := newSetupUC(repo, &config.Config{})
 	ctx := context.Background()
 	boom := errors.New("unique constraint")
@@ -123,6 +127,7 @@ func tokenCfg(token string) *config.Config {
 func TestSetupUseCase_RequiresConfiguredToken(t *testing.T) {
 	for _, given := range []string{"", "wrong", "s3cret-tokeN", "s3cret-token-extra"} {
 		repo := new(mockUserRepo)
+		verifyMock(t, repo)
 		uc, _, _ := newSetupUC(repo, tokenCfg("s3cret-token"))
 		ctx := context.Background()
 		repo.On("Count", ctx).Return(int64(0), nil)
@@ -138,6 +143,7 @@ func TestSetupUseCase_RequiresConfiguredToken(t *testing.T) {
 // otherwise invalid input is refused as a token error, not a validation error.
 func TestSetupUseCase_TokenCheckedBeforeValidation(t *testing.T) {
 	repo := new(mockUserRepo)
+	verifyMock(t, repo)
 	uc, _, _ := newSetupUC(repo, tokenCfg("s3cret-token"))
 	ctx := context.Background()
 	repo.On("Count", ctx).Return(int64(0), nil)
@@ -149,6 +155,7 @@ func TestSetupUseCase_TokenCheckedBeforeValidation(t *testing.T) {
 
 func TestSetupUseCase_AcceptsConfiguredToken(t *testing.T) {
 	repo := new(mockUserRepo)
+	verifyMock(t, repo)
 	uc, calRepo, abRepo := newSetupUC(repo, tokenCfg("s3cret-token"))
 	ctx := context.Background()
 	repo.On("Count", ctx).Return(int64(0), nil)
@@ -166,6 +173,7 @@ func TestSetupUseCase_AcceptsConfiguredToken(t *testing.T) {
 // With no token configured the token field is ignored: previous behaviour.
 func TestSetupUseCase_EmptyTokenConfigIgnoresTokenField(t *testing.T) {
 	repo := new(mockUserRepo)
+	verifyMock(t, repo)
 	uc, calRepo, abRepo := newSetupUC(repo, tokenCfg(""))
 	ctx := context.Background()
 	repo.On("Count", ctx).Return(int64(0), nil)
@@ -182,6 +190,7 @@ func TestSetupUseCase_EmptyTokenConfigIgnoresTokenField(t *testing.T) {
 // about the token.
 func TestSetupUseCase_ConfiguredServerAnswersConflictBeforeToken(t *testing.T) {
 	repo := new(mockUserRepo)
+	verifyMock(t, repo)
 	uc, _, _ := newSetupUC(repo, tokenCfg("s3cret-token"))
 	ctx := context.Background()
 	repo.On("Count", ctx).Return(int64(1), nil)
@@ -193,6 +202,7 @@ func TestSetupUseCase_ConfiguredServerAnswersConflictBeforeToken(t *testing.T) {
 
 func TestRegisterUseCase_RefusedUntilSetupWhenTokenConfigured(t *testing.T) {
 	repo := new(mockUserRepo)
+	verifyMock(t, repo)
 	uc := NewRegisterUseCase(repo, new(mockCalendarRepo), new(mockAddressBookRepo), new(mockEmailService), tokenCfg("s3cret-token"))
 	ctx := context.Background()
 	repo.On("Count", ctx).Return(int64(0), nil)
@@ -205,8 +215,11 @@ func TestRegisterUseCase_RefusedUntilSetupWhenTokenConfigured(t *testing.T) {
 
 func TestRegisterUseCase_OpenOnceSetupDone(t *testing.T) {
 	repo := new(mockUserRepo)
+	verifyMock(t, repo)
 	calRepo := new(mockCalendarRepo)
+	verifyMock(t, calRepo)
 	abRepo := new(mockAddressBookRepo)
+	verifyMock(t, abRepo)
 	uc := NewRegisterUseCase(repo, calRepo, abRepo, new(mockEmailService), tokenCfg("s3cret-token"))
 	ctx := context.Background()
 	repo.On("Count", ctx).Return(int64(1), nil)
@@ -224,8 +237,11 @@ func TestRegisterUseCase_OpenOnceSetupDone(t *testing.T) {
 // Without a token configured registration never even looks at the user count.
 func TestRegisterUseCase_NoTokenNeverChecksCount(t *testing.T) {
 	repo := new(mockUserRepo)
+	verifyMock(t, repo)
 	calRepo := new(mockCalendarRepo)
+	verifyMock(t, calRepo)
 	abRepo := new(mockAddressBookRepo)
+	verifyMock(t, abRepo)
 	uc := NewRegisterUseCase(repo, calRepo, abRepo, new(mockEmailService), tokenCfg(""))
 	ctx := context.Background()
 	repo.On("GetByEmail", ctx, "user@example.com").Return(nil, nil)

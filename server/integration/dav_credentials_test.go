@@ -321,3 +321,44 @@ func TestDAVCredentialUsernameReusableAfterRevoke(t *testing.T) {
 		})
 	}
 }
+
+// TestDAVCredentialRevokeUnknownIsNotFound: revoking a credential that does
+// not exist, belongs to another account or is already revoked is the same
+// 404 for both kinds. The CardDAV repository answers (nil, nil) for an unknown
+// id and the use case dereferenced it: a nil-pointer panic, answered as a 500
+// whose body was the Go runtime error (found by #277).
+func TestDAVCredentialRevokeUnknownIsNotFound(t *testing.T) {
+	token, _ := registerAndLoginFull(t, "cred-revoke-404@example.test", "credSecret!123", "Cred Revoke User")
+	other, _ := registerAndLoginFull(t, "cred-revoke-404b@example.test", "credSecret!123", "Cred Revoke Other")
+
+	for _, kind := range []string{"caldav", "carddav"} {
+		t.Run(kind, func(t *testing.T) {
+			endpoint := "/" + kind + "-credentials/"
+			var created struct {
+				ID string `json:"id"`
+			}
+			require.Equal(t, http.StatusCreated, doJSONRaw(t, http.MethodPost, endpoint, token, map[string]any{
+				"name": "revoke", "username": credUsername("revnf" + kind), "password": "RevokePass_123", "permission": "read",
+			}, &created))
+
+			for name, call := range map[string]func() (int, []byte){
+				"unknown id": func() (int, []byte) {
+					return restCall(t, http.MethodDelete, endpoint+"00000000-0000-0000-0000-000000000000", token, nil)
+				},
+				"another account's credential": func() (int, []byte) {
+					return restCall(t, http.MethodDelete, endpoint+created.ID, other, nil)
+				},
+			} {
+				status, raw := call()
+				assert.Equalf(t, http.StatusNotFound, status, "%s: %s", name, string(raw))
+				assert.Equal(t, "Credential not found", errorMessage(raw), name)
+			}
+
+			status, raw := restCall(t, http.MethodDelete, endpoint+created.ID, token, nil)
+			require.Equalf(t, http.StatusNoContent, status, "revoke: %s", string(raw))
+			status, raw = restCall(t, http.MethodDelete, endpoint+created.ID, token, nil)
+			assert.Equalf(t, http.StatusNotFound, status, "revoking twice: %s", string(raw))
+			assert.Equal(t, "Credential not found", errorMessage(raw))
+		})
+	}
+}

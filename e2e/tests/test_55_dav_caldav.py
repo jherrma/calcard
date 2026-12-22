@@ -134,9 +134,9 @@ def test_mkcol_outside(t, e2e, u1):
         return
     nested, loose = e2e.uniq("nested"), e2e.uniq("loose")
     r = u1.dav("MKCALENDAR", f"{u1.home_cal}{nested}/deeper/", xml=mkcal_body("nested"))
-    t.status_class(r, "4xx", msg="a calendar inside a calendar")
+    t.status(r, 403, msg="a calendar inside a calendar")
     r = u1.dav("MKCALENDAR", f"/dav/{u1.username}/{loose}/", xml=mkcal_body("loose"))
-    t.status_class(r, "4xx", msg="a calendar outside the calendar home")
+    t.status(r, 403, msg="a calendar outside the calendar home")
     for path in (f"{u1.home_cal}{nested}/", f"{u1.home_cal}{nested}/deeper/", f"/dav/{u1.username}/{loose}/"):
         r = u1.dav("PROPFIND", path, depth=0, xml=PROPFIND_LIST)
         # Outside the homes the server answers an empty 207 (FINDINGS.md, observations).
@@ -312,7 +312,7 @@ def test_put_invalid(t, e2e, u1, st):
     bad1 = e2e.uniq("bad1")
     r = u1.dav("PUT", f"{st.col}{bad1}.ics", data=ics_event(bad1, "x", "20300601T100000Z", "20300601T110000Z"),
                ctype="application/json")
-    t.status_class(r, "4xx", msg="non-iCalendar media type")
+    t.status(r, 400, msg="non-iCalendar media type")
     r = u1.dav("PUT", f"{st.col}{e2e.uniq('bad2')}.ics", data="this is not iCalendar", ctype="text/calendar")
     t.status(r, 400, msg="malformed iCalendar")
     bad4 = e2e.uniq("bad4")
@@ -323,25 +323,25 @@ def test_put_invalid(t, e2e, u1, st):
                      .splitlines(keepends=True)[3:])
     two = first[:-1] + "\r\n" + second
     r = u1.dav("PUT", f"{st.col}{bad4}.ics", ics=two)
-    t.status_class(r, "4xx", msg="malformed object with two UIDs")
+    t.status(r, 400, msg="malformed object with two UIDs")
 
 
 def test_put_two_uids(t, e2e, u1, st):
-    """PUT of a well-formed object with two different UIDs is a 4xx, nothing stored"""
+    """PUT of a well-formed object with two different UIDs is a 409, nothing stored"""
     uid = e2e.uniq("twouid")
     body = ics_calendar(ics_vevent(f"{uid}-a", "a", "20300601T100000Z", "20300601T110000Z"),
                         ics_vevent(f"{uid}-b", "b", "20300601T100000Z", "20300601T110000Z"))
     r = u1.dav("PUT", f"{st.col}{uid}.ics", ics=body)
-    if t.status_class(r, "4xx", msg="two different UIDs in one object (RFC 4791 4.1), fixed in #194"):
+    if t.status(r, 409, msg="two different UIDs in one object (RFC 4791 4.1), fixed in #194"):
         t.contains(r, "valid-calendar-object-resource", "names the failed precondition")
     t.status(u1.dav("GET", f"{st.col}{uid}.ics"), 404, msg="nothing was stored")
 
 
 def test_put_empty(t, e2e, u1, st):
-    """PUT of a VCALENDAR without components is a 4xx, nothing stored"""
+    """PUT of a VCALENDAR without components is a 409, nothing stored"""
     obj = f"{st.col}{e2e.uniq('empty')}.ics"
     r = u1.dav("PUT", obj, ics="BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//EN\r\nEND:VCALENDAR\r\n")
-    if t.status_class(r, "4xx", msg="a VCALENDAR without any component is invalid client input, "
+    if t.status(r, 409, msg="a VCALENDAR without any component is invalid client input, "
                       "not a server error (was a 500 before F16 was fixed)"):
         t.contains(r, "valid-calendar-object-resource", "RFC 4791 4.1: names the failed precondition")
     t.status(u1.dav("GET", obj), 404, msg="nothing was stored")

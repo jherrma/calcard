@@ -8,6 +8,7 @@ import (
 
 	"github.com/emersion/go-ical"
 	"github.com/jherrma/caldav-server/internal/domain/calendar"
+	"github.com/stretchr/testify/require"
 )
 
 // vtimezoneIDs lists the TZIDs of an object's VTIMEZONE components and checks
@@ -45,9 +46,8 @@ func vtimezoneIDs(t *testing.T, data string) []string {
 // F20: REST and MCP event create with a timezone wrote DTSTART;TZID=… without
 // the VTIMEZONE the TZID must reference.
 func TestCreateEvent_TimezoneAddsVTimezone(t *testing.T) {
-	if _, err := time.LoadLocation("Europe/Berlin"); err != nil {
-		t.Skip(err)
-	}
+	_, err := time.LoadLocation("Europe/Berlin")
+	require.NoError(t, err, "the zone database is embedded (zoneinfo_test.go)")
 	uc := NewCreateEventUseCase(&stubCalendarRepo{})
 	obj, err := uc.Execute(context.Background(), CreateEventInput{
 		CalendarID: 1,
@@ -100,9 +100,8 @@ func TestCreateEvent_UTCAndLocalGetNoVTimezone(t *testing.T) {
 // Changing the zone on update swaps the VTIMEZONE: the new zone gets one, the
 // old one (no longer referenced) goes.
 func TestUpdateEvent_TimezoneChangeSwapsVTimezone(t *testing.T) {
-	if _, err := time.LoadLocation("America/New_York"); err != nil {
-		t.Skip(err)
-	}
+	_, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err, "the zone database is embedded (zoneinfo_test.go)")
 	created, err := NewCreateEventUseCase(&stubCalendarRepo{}).Execute(context.Background(), CreateEventInput{
 		CalendarID: 1,
 		Summary:    "Berlin",
@@ -142,9 +141,8 @@ func TestUpdateEvent_TimezoneChangeSwapsVTimezone(t *testing.T) {
 // A stored object without VTIMEZONE (written before F20 was fixed) heals on
 // its next edit.
 func TestUpdateEvent_AddsMissingVTimezone(t *testing.T) {
-	if _, err := time.LoadLocation("Europe/Berlin"); err != nil {
-		t.Skip(err)
-	}
+	_, err := time.LoadLocation("Europe/Berlin")
+	require.NoError(t, err, "the zone database is embedded (zoneinfo_test.go)")
 	const legacy = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//CalCard//EN\r\nBEGIN:VEVENT\r\n" +
 		"UID:legacy\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;TZID=Europe/Berlin:20300601T100000\r\n" +
 		"DTEND;TZID=Europe/Berlin:20300601T110000\r\nSUMMARY:old\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"

@@ -4,6 +4,8 @@ import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import DavCredentialManager from './DavCredentialManager.vue';
+import { flushPromises } from '@vue/test-utils';
+import { clickButton, clickSubmit, field, mountForm, typeInto } from '~/test/support/forms';
 import type { DavCredentialCreateResponse } from '~/types/settings';
 
 // SCOPE: the create dialog of the CalDAV/CardDAV credential pages — the
@@ -11,7 +13,10 @@ import type { DavCredentialCreateResponse } from '~/types/settings';
 // server enforces, the one-time display of the password, and the 409 path.
 
 const { confirmRequire } = vi.hoisted(() => ({ confirmRequire: vi.fn() }));
-vi.mock('primevue/useconfirm', () => ({
+vi.mock('primevue/useconfirm', async (importOriginal) => ({
+  // The rest of the module (PrimeVueConfirmSymbol) stays real: the DOM test
+  // installs PrimeVue's ConfirmationService, which imports it.
+  ...(await importOriginal<typeof import('primevue/useconfirm')>()),
   useConfirm: () => ({ require: confirmRequire }),
 }));
 
@@ -246,5 +251,47 @@ describe('creation', () => {
     await vm.handleCreate();
     expect(vm.createError).toBe('Password must be at least 8 characters');
     expect(apiMock).not.toHaveBeenCalled();
+  });
+});
+
+// Through the rendered template (#277, finding 2): the tests above set
+// createForm and call handleCreate themselves.
+describe('create credential form (DOM)', () => {
+  it('creates the credential with what is typed and picked', async () => {
+    apiMock.mockImplementation((_url: string, opts?: { method?: string }) =>
+      Promise.resolve(opts?.method === 'POST' ? created('myphone') : { credentials: [] }));
+    const wrapper = mountForm(DavCredentialManager, {
+      props: { title: 'CalDAV Credentials', description: 'd', apiEndpoint: ENDPOINT, icon: 'pi pi-calendar' },
+    });
+    await flushPromises();
+    await clickButton(wrapper, 'Create Credential');
+    await typeInto(wrapper, 'cred-name', ' Phone ');
+    await typeInto(wrapper, 'cred-username', 'myphone');
+    await typeInto(wrapper, 'cred-password', 'a-long-typed-password');
+    await field(wrapper, 'perm-read').setValue(true);
+
+    await clickSubmit(wrapper);
+
+    expect(apiMock).toHaveBeenCalledWith(ENDPOINT, {
+      method: 'POST',
+      body: { name: 'Phone', username: 'myphone', password: 'a-long-typed-password', permission: 'read' },
+    });
+    expect((field(wrapper, 'created-password').element as HTMLInputElement).value).toBe('a-long-typed-password');
+    wrapper.unmount();
+  });
+
+  it('sends nothing for a username the server would refuse', async () => {
+    const wrapper = mountForm(DavCredentialManager, {
+      props: { title: 'CalDAV Credentials', description: 'd', apiEndpoint: ENDPOINT, icon: 'pi pi-calendar' },
+    });
+    await flushPromises();
+    await clickButton(wrapper, 'Create Credential');
+    await typeInto(wrapper, 'cred-name', 'Phone');
+    await typeInto(wrapper, 'cred-username', 'My-Phone');
+
+    await clickSubmit(wrapper);
+
+    expect(apiMock).not.toHaveBeenCalledWith(ENDPOINT, expect.objectContaining({ method: 'POST' }));
+    wrapper.unmount();
   });
 });

@@ -496,7 +496,6 @@ describe('TaskEditDialog — focus with the real PrimeVue Dialog', () => {
       ]);
     },
   });
-  const frames = () => new Promise((resolve) => setTimeout(resolve, 50));
 
   it('moves the focus into the dialog, keeps Tab inside it, and gives it back to the row that opened it', async () => {
     const row = document.createElement('li');
@@ -513,7 +512,9 @@ describe('TaskEditDialog — focus with the real PrimeVue Dialog', () => {
 
     await wrapper.setProps({ visible: true });
     await flushPromises();
-    await frames();
+    // Poll for each step instead of a fixed 50 ms wait, which a slow runner
+    // can outlast (#277, finding 22).
+    await vi.waitFor(() => expect(document.querySelector('.p-dialog')?.contains(document.activeElement)).toBe(true));
     const dialog = document.querySelector<HTMLElement>('.p-dialog')!;
     expect(dialog).not.toBeNull();
     expect(dialog.getAttribute('role')).toBe('dialog');
@@ -524,14 +525,12 @@ describe('TaskEditDialog — focus with the real PrimeVue Dialog', () => {
 
     document.querySelector<HTMLButtonElement>('[data-test="stub-cancel"]')!.click();
     await flushPromises();
-    await frames();
 
-    expect(wrapper.emitted('update:visible')).toEqual([[false]]);
+    await vi.waitFor(() => expect(wrapper.emitted('update:visible')).toEqual([[false]]));
     await wrapper.setProps({ visible: false });
     await flushPromises();
-    await frames();
+    await vi.waitFor(() => expect(wrapper.emitted('after-hide')).toHaveLength(1));
     expect(document.activeElement).toBe(row);
-    expect(wrapper.emitted('after-hide')).toHaveLength(1);
     row.remove();
   });
 });

@@ -1,0 +1,219 @@
+name: CI
+
+# Every pull request against master runs the whole test suite, in parallel
+# jobs: Go unit/handler tests, the in-process integration suite (SQLite and
+# PostgreSQL), the web interface's typecheck and Vitest specs, and the
+# black-box e2e suite against a server built from the pull request (#277).
+# The owner's budget is five minutes of wall time for one run.
+
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server (build, vet, unit tests)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          # The Dockerfile's golang:1.26, at its latest patch release.
+          go-version: "1.26"
+          check-latest: true
+          cache-dependency-path: server/go.sum
+      - run: go build ./...
+      - run: go vet ./...
+      # -count=1: setup-go restores GOCACHE, which would replay cached results.
+      - run: go test -count=1 ./...
+
+  # The integration suite runs one test at a time and takes about four
+  # minutes on a runner, so it is split into two shards (each boots its own
+  # server) to keep the run within the five-minute budget.
+  integration:
+    name: Integration (SQLite, shard ${{ matrix.shard }}/2)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          # The Dockerfile's golang:1.26, at its latest patch release.
+          go-version: "1.26"
+          check-latest: true
+          cache-dependency-path: server/go.sum
+      - run: .github/scripts/integration-shard.sh ${{ matrix.shard }} 2
+
+  postgres:
+    name: PostgreSQL (shard ${{ matrix.shard }}/2)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: calcard
+          POSTGRES_PASSWORD: calcard
+          POSTGRES_DB: calcard_it
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U calcard -d calcard_it"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      # The integration suite needs an empty database (TestMain asserts a
+      # first boot); the repository/database tests get one of their own.
+      CALCARD_TEST_POSTGRES_DSN: host=127.0.0.1 port=5432 user=calcard password=calcard dbname=calcard_unit sslmode=disable
+      CALCARD_TEST_REQUIRE_POSTGRES: "1"
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          # The Dockerfile's golang:1.26, at its latest patch release.
+          go-version: "1.26"
+          check-latest: true
+          cache-dependency-path: server/go.sum
+      # The repository/database tests go with the shorter shard.
+      - name: Create the database for the repository tests
+        if: matrix.shard == 1
+        run: docker exec "${{ job.services.postgres.id }}" psql -U calcard -d calcard_it -c 'CREATE DATABASE calcard_unit'
+      - name: Repository and database tests
+        if: matrix.shard == 1
+        working-directory: server
+        run: go test -count=1 ./internal/adapter/repository/... ./internal/infrastructure/database/...
+      - name: Integration suite on PostgreSQL
+        env:
+          CALCARD_TEST_DB_DRIVER: postgres
+          CALDAV_DB_HOST: 127.0.0.1
+          CALDAV_DB_PORT: "5432"
+          CALDAV_DB_USER: calcard
+          CALDAV_DB_PASSWORD: calcard
+          CALDAV_DB_NAME: calcard_it
+        run: .github/scripts/integration-shard.sh ${{ matrix.shard }} 2
+
+  webinterface:
+    name: Web interface (typecheck, Vitest)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: webinterface
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          package_json_file: webinterface/package.json
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: webinterface/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm nuxt typecheck
+      - run: pnpm test
+
+  e2e:
+    name: E2E (black-box, SQLite)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      CALCARD_URL: http://127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          # The Dockerfile's golang:1.26, at its latest patch release.
+          go-version: "1.26"
+          check-latest: true
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: e2e/requirements.txt
+      - name: Install the e2e requirements
+        run: pip install -r e2e/requirements.txt
+      - name: Build the server
+        working-directory: server
+        run: go build -o "$RUNNER_TEMP/calcard" ./cmd/server
+      - name: Start the server
+        env:
+          CALDAV_SERVER_HOST: 127.0.0.1
+          CALDAV_SERVER_PORT: "8080"
+          CALDAV_DATA_DIR: ${{ runner.temp }}/calcard-data
+          CALDAV_RATE_LIMIT_ENABLED: "false"
+          CALDAV_SUBSCRIPTIONS_ALLOW_PRIVATE_HOSTS: "true"
+          CALDAV_SUBSCRIPTIONS_ALLOW_INSECURE_URLS: "true"
+        run: |
+          mkdir -p "$CALDAV_DATA_DIR"
+          nohup "$RUNNER_TEMP/calcard" > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            if curl -fsS "$CALCARD_URL/health" > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "server did not become healthy" >&2
+          cat "$RUNNER_TEMP/server.log" >&2
+          exit 1
+      - name: Run the e2e suite
+        working-directory: e2e
+        run: python run
+      - name: Server log
+        if: failure()
+        run: tail -n 300 "$RUNNER_TEMP/server.log"
+
+  # The one check branch protection requires: it passes only when every job
+  # above succeeded, so a new or renamed job (or a matrix shard) cannot be
+  # forgotten in the protection rule. `always()` makes it run, and fail,
+  # when a needed job failed or was cancelled instead of being skipped.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [server, integration, postgres, webinterface, e2e]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "a required job ended with: $result" >&2
+              exit 1
+            fi
+          done

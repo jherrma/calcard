@@ -49,7 +49,11 @@ func TestGlobalRateLimiterSkipsStaticAssets(t *testing.T) {
 // window, so a client throttled seconds before the reset was told to wait a
 // minute and the web UI never retried.
 func TestGlobalRateLimiterRetryAfterIsTimeLeft(t *testing.T) {
-	const window = 4 * time.Second
+	// A window much longer than the sleep below: the second request must still
+	// fall into the first window on a slow CI runner (it had 1.9 s of slack
+	// with a 4 s window, now 7.9 s; #277, finding 22). The bug answered the
+	// whole window (10), the fix the time left (7 or 8).
+	const window = 10 * time.Second
 	app := fiber.New()
 	app.Use(GlobalRateLimiter(config.RateLimitConfig{Enabled: true, Requests: 1, Window: window}))
 	app.All("/*", func(c fiber.Ctx) error { return c.SendString("ok") })

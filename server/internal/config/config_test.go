@@ -3,14 +3,30 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
 
+// clearConfigEnv unsets every CALDAV_* variable for the rest of the test and
+// restores them afterwards (t.Setenv records the old value), so Load sees
+// only what the test sets and no test leaks its environment into the next
+// (#277, finding 13). os.Clearenv was used before: it also dropped PATH and
+// HOME and restored nothing.
+func clearConfigEnv(t *testing.T) {
+	t.Helper()
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "CALDAV_") {
+			t.Setenv(k, "")
+			_ = os.Unsetenv(k)
+		}
+	}
+}
+
 func TestLoadDefaults(t *testing.T) {
-	// Clear any CALDAV_ env vars to test defaults
-	os.Clearenv()
+	clearConfigEnv(t)
 
 	cfg, err := Load("")
 	assert.NoError(t, err)
@@ -27,11 +43,11 @@ func TestLoadDefaults(t *testing.T) {
 }
 
 func TestLoadEnvOverrides(t *testing.T) {
-	os.Clearenv()
-	os.Setenv("CALDAV_SERVER_PORT", "9090")
-	os.Setenv("CALDAV_DB_HOST", "localhost")
-	os.Setenv("CALDAV_DB_USER", "postgres")
-	os.Setenv("CALDAV_DB_NAME", "testdb")
+	clearConfigEnv(t)
+	t.Setenv("CALDAV_SERVER_PORT", "9090")
+	t.Setenv("CALDAV_DB_HOST", "localhost")
+	t.Setenv("CALDAV_DB_USER", "postgres")
+	t.Setenv("CALDAV_DB_NAME", "testdb")
 
 	cfg, err := Load("")
 	assert.NoError(t, err)
@@ -44,7 +60,7 @@ func TestLoadEnvOverrides(t *testing.T) {
 }
 
 func TestLoadYAML(t *testing.T) {
-	os.Clearenv()
+	clearConfigEnv(t)
 	yamlContent := `
 server:
   port: "7070"
@@ -68,14 +84,14 @@ data_dir: "/tmp/data"
 	assert.Equal(t, "/tmp/data", cfg.DataDir)
 
 	// Env override YAML
-	os.Setenv("CALDAV_SERVER_PORT", "6060")
+	t.Setenv("CALDAV_SERVER_PORT", "6060")
 	cfg, err = Load(tmpfile.Name())
 	assert.NoError(t, err)
 	assert.Equal(t, "6060", cfg.Server.Port)
 }
 
 func TestLoadExplicitMissingConfigIsFatal(t *testing.T) {
-	os.Clearenv()
+	clearConfigEnv(t)
 
 	// A non-empty configPath is always explicitly requested (via --config /
 	// CALDAV_CONFIG_PATH / CALDAV_CONFIG_FILE). A missing explicit file must
@@ -93,8 +109,8 @@ func TestLoadExplicitMissingConfigIsFatal(t *testing.T) {
 }
 
 func TestValidation(t *testing.T) {
-	os.Clearenv()
-	os.Setenv("CALDAV_DB_DRIVER", "postgres")
+	clearConfigEnv(t)
+	t.Setenv("CALDAV_DB_DRIVER", "postgres")
 	// Missing host, user, name
 
 	_, err := Load("")
@@ -105,7 +121,7 @@ func TestValidation(t *testing.T) {
 // CALDAV_SETUP_TOKEN feeds Registration.SetupToken; unset means "no token", the
 // open behaviour every existing deployment has today.
 func TestLoadSetupToken(t *testing.T) {
-	os.Clearenv()
+	clearConfigEnv(t)
 	cfg, err := Load("")
 	assert.NoError(t, err)
 	assert.Empty(t, cfg.Registration.SetupToken, "default: no setup token")
@@ -117,6 +133,7 @@ func TestLoadSetupToken(t *testing.T) {
 }
 
 func TestLoadSetupToken_TrimsWhitespace(t *testing.T) {
+	clearConfigEnv(t)
 	// A trailing newline from a secret file must not make the token untypeable.
 	t.Setenv("CALDAV_SETUP_TOKEN", "s3cret-token-long-enough\r\n")
 	cfg, err := Load("")
@@ -125,6 +142,7 @@ func TestLoadSetupToken_TrimsWhitespace(t *testing.T) {
 }
 
 func TestLoadSetupToken_WhitespaceOnlyIsAnError(t *testing.T) {
+	clearConfigEnv(t)
 	// Switching the guard off silently would be worse than refusing to start.
 	t.Setenv("CALDAV_SETUP_TOKEN", "   ")
 	_, err := Load("")

@@ -56,7 +56,7 @@ def _has_key(obj, key):
 def test_cal_validation(t, e2e, u1, u2, sh):
     """calendar share: validation (self, unknown user, bad permission)"""
     t.status(_share_cal(u1, sh.uuid, u1.email, "read"), 400, msg="sharing with yourself")
-    t.status_class(_share_cal(u1, sh.uuid, f"{e2e.uniq('nobody')}@{e2e.domain}", "read"), "4xx",
+    t.status(_share_cal(u1, sh.uuid, f"{e2e.uniq('nobody')}@{e2e.domain}", "read"), 400,
                    msg="sharing with an unknown user")
     t.status(_share_cal(u1, sh.uuid, u2.email, "admin"), 400, msg="unknown permission")
     t.status(_share_cal(u1, ZERO_UUID, u2.email, "read"), 404, msg="unknown calendar")
@@ -89,7 +89,7 @@ def test_cal_list(t, u1, u2, sh, st):
 def test_cal_duplicate(t, u1, u2, sh, st):
     """calendar share: duplicate share is refused"""
     t.need(st, "share_id")
-    if not t.status_class(_share_cal(u1, sh.uuid, u2.email, "read-write"), "4xx",
+    if not t.status(_share_cal(u1, sh.uuid, u2.email, "read-write"), 400,
                           msg="a second share for the same user"):
         return
     r = u1.api("GET", f"/calendars/{sh.uuid}/shares")
@@ -184,7 +184,7 @@ def test_cal_readwrite(t, e2e, u1, u2, sh, st):
 def test_cal_sharee_limits(t, e2e, u1, u2, sh, st):
     """sharee cannot rename, re-share or delete the calendar"""
     t.need(st, "share_id")
-    t.status_class(u2.api("PATCH", f"/calendars/{sh.uuid}", json='{"name":"renamed by sharee"}'), "4xx",
+    t.status(u2.api("PATCH", f"/calendars/{sh.uuid}", json='{"name":"renamed by sharee"}'), 404,
                    msg="sharee renaming the calendar")
     r = u2.dav("PROPPATCH", getattr(st, "dav_col", ""),
                xml='<?xml version="1.0" encoding="utf-8"?><d:propertyupdate xmlns:d="DAV:"><d:set><d:prop>'
@@ -192,7 +192,7 @@ def test_cal_sharee_limits(t, e2e, u1, u2, sh, st):
     t.status(r, 403, msg="sharee PROPPATCH on the shared collection")
     r = u2.api("POST", f"/calendars/{sh.uuid}/shares", json={"user_identifier": u1.email, "permission": "read"})
     t.status(r, 404, msg="a sharee cannot create shares")
-    t.status_class(u2.api("DELETE", f"/calendars/{sh.uuid}", json='{"confirmation":"DELETE"}'), "4xx",
+    t.status(u2.api("DELETE", f"/calendars/{sh.uuid}", json='{"confirmation":"DELETE"}'), 404,
                    msg="sharee deleting the calendar")
     t.status(u2.api("POST", f"/calendars/{sh.uuid}/public", json='{"enabled":true}'), 404,
              msg="a sharee cannot publish the calendar")

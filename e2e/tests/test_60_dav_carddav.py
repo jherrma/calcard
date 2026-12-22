@@ -174,7 +174,7 @@ def test_put_invalid(t, e2e, u1, cc):
     """PUT rejects wrong media type and malformed vCards"""
     b1, b2 = e2e.uniq("bad1"), e2e.uniq("bad2")
     r = u1.dav("PUT", f"{cc.col}{b1}.vcf", data=vcard(b1, "Bad Type"), ctype="application/json")
-    t.status_class(r, "4xx", msg="non-vCard media type")
+    t.status(r, 400, msg="non-vCard media type")
     r = u1.dav("PUT", f"{cc.col}{b2}.vcf", data="not a vcard at all", ctype="text/vcard")
     t.status(r, 400, msg="malformed vCard")
     t.status(u1.dav("GET", f"{cc.col}{b2}.vcf"), 404)

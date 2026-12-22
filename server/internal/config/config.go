@@ -260,6 +260,11 @@ type CORSConfig struct {
 	MaxAge           int      `yaml:"max_age" env:"CALDAV_CORS_MAX_AGE"`
 }
 
+// DefaultMaxRequestSize is the request body cap (security.max_request_size)
+// when none is configured: 10 MB. The server's fallback and the CardDAV
+// max-resource-size it advertises use this one value.
+const DefaultMaxRequestSize int64 = 10 * 1024 * 1024
+
 // SecurityConfig contains general security settings
 type SecurityConfig struct {
 	Enabled        bool          `yaml:"enabled" env:"CALDAV_SECURITY_HEADERS_ENABLED"`
@@ -411,7 +416,7 @@ func Load(configPath string) (*Config, error) {
 			Enabled:        true,
 			HSTSEnabled:    false,
 			HSTSMaxAge:     31536000,
-			MaxRequestSize: 10 * 1024 * 1024, // 10MB
+			MaxRequestSize: DefaultMaxRequestSize,
 			RequestTimeout: 30 * time.Second,
 		},
 	}

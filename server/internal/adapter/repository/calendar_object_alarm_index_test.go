@@ -20,6 +20,22 @@ import (
 // partial-index test; the PostgreSQL half is skipped when it is unset.
 const alarmIndexPostgresEnv = "CALCARD_TEST_POSTGRES_DSN"
 
+// postgresTestDSN returns the DSN of the throwaway PostgreSQL database, or
+// skips the test when none is set. CI sets CALCARD_TEST_REQUIRE_POSTGRES as
+// well, which turns that skip into a failure, so a job meant to run the
+// PostgreSQL tests cannot pass by skipping them (#277, finding 15).
+func postgresTestDSN(t *testing.T) string {
+	t.Helper()
+	dsn := os.Getenv(alarmIndexPostgresEnv)
+	if dsn == "" {
+		if os.Getenv("CALCARD_TEST_REQUIRE_POSTGRES") != "" {
+			t.Fatal(alarmIndexPostgresEnv + " not set, but CALCARD_TEST_REQUIRE_POSTGRES is")
+		}
+		t.Skip(alarmIndexPostgresEnv + " not set")
+	}
+	return dsn
+}
+
 const alarmBoundsQuery = "SELECT id FROM calendar_objects WHERE calendar_id IN (1, 2, 3) " +
 	"AND alarm_last_at >= ? AND alarm_first_at <= ? AND deleted_at IS NULL"
 
@@ -108,10 +124,7 @@ func TestCalendarObjectAlarmIndexSQLite(t *testing.T) {
 }
 
 func TestCalendarObjectAlarmIndexPostgres(t *testing.T) {
-	dsn := os.Getenv(alarmIndexPostgresEnv)
-	if dsn == "" {
-		t.Skip(alarmIndexPostgresEnv + " not set")
-	}
+	dsn := postgresTestDSN(t)
 	db := openPostgresTestSchema(t, dsn, "alarmidx")
 	seedAlarmRows(t, db)
 

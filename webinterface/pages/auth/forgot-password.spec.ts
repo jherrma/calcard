@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import ForgotPasswordPage from './forgot-password.vue';
+import { clickSubmit, mountForm, typeInto } from '~/test/support/forms';
 
 // SCOPE: what the forgot-password page tells the user. The server answers 200
 // for every address, known or not, so success is always the green notice. A
@@ -62,5 +63,39 @@ describe('forgot-password page', () => {
 
     expect(vm.submitted).toBe(false);
     expect(vm.error).toBe('A server error occurred. Please try again later.');
+  });
+});
+
+// Through the rendered template (#277, finding 2).
+describe('forgot-password form (DOM)', () => {
+  beforeEach(() => {
+    apiMock.mockReset();
+    apiMock.mockResolvedValue({});
+  });
+
+  it('asks for a link for the typed address and shows the notice', async () => {
+    const wrapper = mountForm(ForgotPasswordPage);
+    await flushPromises();
+    await typeInto(wrapper, 'email', 'typed@example.test');
+
+    await clickSubmit(wrapper);
+
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/auth/forgot-password', {
+      method: 'POST',
+      body: { email: 'typed@example.test' },
+    });
+    expect(wrapper.find('form').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('sends nothing for an address that is not one', async () => {
+    const wrapper = mountForm(ForgotPasswordPage);
+    await flushPromises();
+    await typeInto(wrapper, 'email', 'nope');
+
+    await clickSubmit(wrapper);
+
+    expect(apiMock).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 });

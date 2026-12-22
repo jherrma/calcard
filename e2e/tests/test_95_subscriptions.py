@@ -158,7 +158,7 @@ def test_readonly_rest(t, e2e, u1, st):
     t.status(u1.api("DELETE", f"/calendars/{cal}/events/{victim}"), 403, msg="REST delete")
     r = u1.api("POST", f"/calendars/{cal}/import",
                data=ics_event(e2e.uniq("imp"), "Imported", "20300305T100000Z", "20300305T110000Z"), ctype="text/calendar")
-    t.status_class(r, "4xx", msg="import")
+    t.status(r, 400, msg="import")
     t.eq(_summaries(u1, cal), "Feed event one|Feed event two", "the mirror must be unchanged")
 
 

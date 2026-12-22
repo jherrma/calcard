@@ -3,7 +3,6 @@ package repository_test
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -185,10 +184,7 @@ func TestUpcomingIndexesSQLite(t *testing.T) {
 }
 
 func TestUpcomingIndexesPostgres(t *testing.T) {
-	dsn := os.Getenv(alarmIndexPostgresEnv)
-	if dsn == "" {
-		t.Skip(alarmIndexPostgresEnv + " not set")
-	}
+	dsn := postgresTestDSN(t)
 	db := openPostgresTestSchema(t, dsn, "upcomingidx")
 	seedUpcomingRows(t, db)
 	for name, want := range map[string]string{

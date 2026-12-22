@@ -64,9 +64,9 @@ def test_ab_isolation(t, u1, u2, st):
     t.need(st, "ab1_uuid")
     uuid = st.ab1_uuid
     t.status(u2.api("GET", f"/addressbooks/{uuid}"), 404, msg="U2 reading U1's address book")
-    t.status_not(u2.api("PATCH", f"/addressbooks/{uuid}", json={"name": "hijacked"}), 200, 204,
+    t.status(u2.api("PATCH", f"/addressbooks/{uuid}", json={"name": "hijacked"}), 404,
                  msg="U2 renaming U1's address book")
-    t.status_not(u2.api("DELETE", f"/addressbooks/{uuid}", json=CONFIRM), 200, 204,
+    t.status(u2.api("DELETE", f"/addressbooks/{uuid}", json=CONFIRM), 404,
                  msg="U2 deleting U1's address book")
     t.status(u2.api("GET", f"/addressbooks/{uuid}/contacts"), 404, msg="U2 listing U1's contacts")
     t.status(u2.api("POST", f"/addressbooks/{uuid}/contacts", json={"formatted_name": "Intruder"}), 404,
@@ -235,7 +235,7 @@ def test_ab_contact_move(t, e2e, u1, u2, st):
     r = u2.api("GET", "/addressbooks/")
     u2ab = (r.jdict().get("addressbooks") or [{}])[0].get("UUID")
     r = u1.api("POST", f"/addressbooks/{mv['UUID']}/contacts/{cid}/move", json={"target_addressbook_id": u2ab})
-    t.status_class(r, "4xx", msg="moving into another user's book must be refused")
+    t.status(r, 404, msg="moving into another user's book must be refused")
 
 
 def test_ab_search(t, e2e, u1, u2, st):
@@ -300,6 +300,6 @@ def test_ab_last_guard(t, e2e):
     uuid = books[0].get("UUID") if books else None
     if not t.eq(len(books), 1, "a fresh account has exactly one address book"):
         return
-    t.status_class(uab.api("DELETE", f"/addressbooks/{uuid}", json=CONFIRM), "4xx",
+    t.status(uab.api("DELETE", f"/addressbooks/{uuid}", json=CONFIRM), 400,
                    msg="deleting the only address book must be refused")
     t.status(uab.api("GET", f"/addressbooks/{uuid}"), 200, msg="the only address book must survive")

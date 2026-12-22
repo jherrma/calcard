@@ -211,11 +211,11 @@ def test_traversal(t, e2e, u1, az):
     own = u1.home_cal
     r = u1.dav("PROPFIND", f"{own}../../{az.u2}/calendars/{az.cal['path']}/", depth=1, xml=PROPFIND_LIST,
                path_as_is=True)
-    t.status_class(r, "4xx", msg="dot-dot segments")
+    t.status_class(r, "4xx", msg="dot-dot segments")  # a normalising proxy may answer 400 or its own 404
     t.not_contains(r, "secret")
     r = u1.dav("GET", f"{own}%2e%2e/%2e%2e/{az.u2}/calendars/{az.cal['path']}/{e2e.uniq('secret')}.ics",
                path_as_is=True)
-    t.status_class(r, "4xx", msg="encoded dot-dot segments")
+    t.status_class(r, "4xx", msg="encoded dot-dot segments")  # same: any refusal is fine, the no-leak check below is what counts
     t.not_contains(r, "U2 secret meeting")
 
 
