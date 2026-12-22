@@ -82,6 +82,27 @@ func TestVerifyCacheIsBounded(t *testing.T) {
 	assert.True(t, c.cached("hash", "j"), "the newest entry survives a full sweep")
 }
 
+// TestVerifyCacheSweepsExpiredEntriesFirst: a full cache drops its expired
+// entries before anything else, so a credential verified recently survives
+// the sweep and only a cache full of live entries is emptied.
+func TestVerifyCacheSweepsExpiredEntriesFirst(t *testing.T) {
+	c, _ := countingCache(time.Minute, 3)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c.now = func() time.Time { return now }
+
+	c.remember("hash", "old-1")
+	c.remember("hash", "old-2")
+	now = now.Add(30 * time.Second)
+	c.remember("hash", "fresh")
+	now = now.Add(30 * time.Second) // old-1 and old-2 expire, fresh has 30 s left
+	require.Len(t, c.entries, 3, "the cache is full")
+
+	c.remember("hash", "new")
+	assert.Len(t, c.entries, 2, "the expired entries are gone")
+	assert.True(t, c.cached("hash", "fresh"), "a live entry survives the sweep")
+	assert.True(t, c.cached("hash", "new"))
+}
+
 func TestVerifyCacheDisabledWithoutTTL(t *testing.T) {
 	c, compares := countingCache(0, 10)
 	hash := minHash(t, "pw")
