@@ -16,8 +16,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// duringImport runs an import and, right after it inserted its change-log rows
-// into logTable but before it commits, put on another connection. It then waits
+// duringImport runs an import (or another bulk write) and, right after it
+// first inserted into logTable but before it commits, put on another connection. It then waits
 // until put has committed or waits for a lock, calls sync (a client's sync at
 // that moment) and lets the import go on.
 func duringImport(t *testing.T, db *gorm.DB, logTable string, runImport, put func() error, sync func()) {
@@ -37,7 +37,7 @@ func duringImport(t *testing.T, db *gorm.DB, logTable string, runImport, put fun
 			}
 			var waiting int64
 			if err := db.Raw("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() " +
-				"AND wait_event_type = 'Lock' AND query LIKE '%sync_token%' AND pid <> pg_backend_pid()").Scan(&waiting).Error; err != nil {
+				"AND wait_event_type = 'Lock' AND query LIKE 'UPDATE%' AND pid <> pg_backend_pid()").Scan(&waiting).Error; err != nil {
 				_ = tx.AddError(err)
 				return
 			}
@@ -154,4 +154,65 @@ func TestApplyImportConcurrentWriteHidesNothingPostgres(t *testing.T) {
 		require.NoError(t, db.First(&after, ab.ID).Error)
 		assert.Equal(t, last.SyncToken, after.SyncToken, "the book's token is the newest log row's")
 	})
+}
+
+// TestReplaceObjectsConcurrentWriteHidesNothingPostgres (#288): the same for a
+// subscription refresh and a rebuild of the generated birthday calendar, with a
+// rename of the calendar as the write that commits meanwhile.
+func TestReplaceObjectsConcurrentWriteHidesNothingPostgres(t *testing.T) {
+	postgresTestDSN(t) // skips, or fails in CI, without PostgreSQL
+
+	for name, replace := range map[string]func(*repository.CalendarRepository, uint, []*calendar.CalendarObject) (calendar.FeedSyncStats, error){
+		"feed": func(repo *repository.CalendarRepository, id uint, objs []*calendar.CalendarObject) (calendar.FeedSyncStats, error) {
+			return repo.ReplaceFeedObjects(context.Background(), id, objs)
+		},
+		"generated": func(repo *repository.CalendarRepository, id uint, objs []*calendar.CalendarObject) (calendar.FeedSyncStats, error) {
+			return repo.ReplaceGeneratedObjects(context.Background(), id, "", objs)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := perfDB(t)
+			ctx := context.Background()
+			repo := repository.NewCalendarRepository(db)
+			cal, _ := calendarLog(t, db, repo, "race", 0)
+			_, err := replace(repo, cal.ID, []*calendar.CalendarObject{feedObject("kept", "old"), feedObject("dropped", "x")})
+			require.NoError(t, err)
+			var stored []calendar.CalendarObject
+			require.NoError(t, db.Where("calendar_id = ?", cal.ID).Find(&stored).Error)
+			require.Len(t, stored, 2)
+			added := feedObject("added", "x")
+			want := []string{added.Path, stored[0].Path, stored[1].Path}
+
+			var token string
+			duringImport(t, db, "sync_change_logs",
+				func() error {
+					stats, err := replace(repo, cal.ID, []*calendar.CalendarObject{added, feedObject("kept", "new")})
+					assert.Equal(t, calendar.FeedSyncStats{Created: 1, Updated: 1, Deleted: 1}, stats)
+					return err
+				},
+				func() error {
+					renamed := *cal
+					renamed.Name = "renamed"
+					return repo.UpdateMetadata(ctx, &renamed)
+				},
+				func() {
+					assert.NoError(t, db.Model(&calendar.Calendar{}).Where("id = ?", cal.ID).Pluck("sync_token", &token).Error)
+				})
+
+			changes, err := repo.GetChangesSinceToken(ctx, cal.ID, token)
+			require.NoError(t, err)
+			var got []string
+			for _, c := range changes {
+				got = append(got, c.ResourcePath)
+			}
+			assert.ElementsMatch(t, want, got, "the delta after a sync during the refresh covers every change")
+
+			var last calendar.SyncChangeLog
+			require.NoError(t, db.Where("calendar_id = ?", cal.ID).Order("id DESC").First(&last).Error)
+			var after calendar.Calendar
+			require.NoError(t, db.First(&after, cal.ID).Error)
+			assert.Equal(t, last.SyncToken, after.SyncToken, "the calendar's token is the newest log row's")
+			assert.Equal(t, "renamed", after.Name)
+		})
+	}
 }
