@@ -6,7 +6,7 @@ import { defineComponent, h, nextTick } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import type { TestingPinia } from '@pinia/testing';
 import TaskForm from './TaskForm.vue';
-import { clickButton, clickSubmit, mountForm as mountRendered } from '~/test/support/forms';
+import { chooseOption, clickButton, clickSubmit, mountForm as mountRendered } from '~/test/support/forms';
 import { useCalendarStore } from '~/stores/calendars';
 import { usePreferencesStore, PREF_TIME_FORMAT } from '~/stores/preferences';
 import type { Calendar, Reminder } from '~/types/calendar';
@@ -607,6 +607,35 @@ describe('TaskForm — submit through the rendered form (DOM)', () => {
       allDay: true,
       due: null,
     });
+  });
+
+  it('emits the status, list and start date picked in their controls', async () => {
+    const wrapper = mountRendered(TaskForm, { props: { defaultListId: 'errands' }, global: { plugins: [pinia] } });
+    await wrapper.find('[data-test="title"]').setValue('Water the plants');
+    await chooseOption(wrapper, wrapper.find('[data-test="status"]'), 'In progress');
+    await chooseOption(wrapper, wrapper.find('[data-test="list"]'), 'Home');
+    const start = wrapper.find('[data-test="start"] input');
+    await start.setValue('2026-03-01');
+    await start.trigger('blur');
+
+    await clickSubmit(wrapper);
+
+    expect(wrapper.emitted('submit')![0]![0]).toMatchObject({
+      status: 'in-process',
+      listId: 'home',
+      allDay: true,
+      start: new Date(2026, 2, 1),
+    });
+  });
+
+  it('emits a timed task once the All day switch is turned off', async () => {
+    const wrapper = mountRendered(TaskForm, { props: { defaultListId: 'errands' }, global: { plugins: [pinia] } });
+    await wrapper.find('[data-test="title"]').setValue('Water the plants');
+    await wrapper.find('[data-test="all-day"] input').setValue(false);
+
+    await clickSubmit(wrapper);
+
+    expect(wrapper.emitted('submit')![0]![0]).toMatchObject({ allDay: false });
   });
 
   it('emits nothing for a blank title and says why', async () => {
