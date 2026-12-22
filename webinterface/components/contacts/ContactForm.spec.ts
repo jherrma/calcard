@@ -1,10 +1,10 @@
 // @vitest-environment nuxt
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { DOMWrapper, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import ContactForm from './ContactForm.vue';
-import { clickButton, clickSubmit, mountForm as mountRendered } from '~/test/support/forms';
+import { chooseOption, clickButton, clickSubmit, mountForm as mountRendered } from '~/test/support/forms';
 import type { AddressBook } from '~/types/contacts';
 
 // SCOPE: the object-URL leak fixed in #25. ContactForm used to build the photo
@@ -164,6 +164,69 @@ describe('ContactForm submit (DOM)', () => {
       emails: [expect.objectContaining({ value: 'ada@example.test' })],
       notes: 'Met at the lecture',
     });
+    wrapper.unmount();
+  });
+
+  it('emits the name parts, a phone, an address and a link with the types picked', async () => {
+    const wrapper = mountRendered(ContactForm, { props: { addressBooks } });
+    await typeByPlaceholder(wrapper, 'Mr., Dr.', 'Dr.');
+    await typeByPlaceholder(wrapper, 'First name', 'Ada');
+    await typeByPlaceholder(wrapper, 'Middle name', 'Augusta');
+    await typeByPlaceholder(wrapper, 'Last name', 'Lovelace');
+    await typeByPlaceholder(wrapper, 'Jr., III', 'II');
+    await typeByPlaceholder(wrapper, 'Nickname', 'Countess');
+    await typeByPlaceholder(wrapper, 'Job title', 'Analyst');
+
+    await clickButton(wrapper, 'Add Phone');
+    const phone = wrapper.find('[placeholder="+1 (555) 000-0000"]');
+    await chooseOption(wrapper, new DOMWrapper(phone.element.parentElement!).find('.p-select'), 'work');
+    await phone.setValue('+44 20 7946 0000');
+
+    await clickButton(wrapper, 'Add Address');
+    const street = wrapper.find('[placeholder="Street"]');
+    await chooseOption(wrapper, new DOMWrapper(street.element.parentElement!).find('.p-select'), 'work');
+    await street.setValue('12 St James Square');
+    await typeByPlaceholder(wrapper, 'City', 'London');
+    await typeByPlaceholder(wrapper, 'State / Province', 'Westminster');
+    await typeByPlaceholder(wrapper, 'Postal Code', 'SW1Y 4JH');
+    await typeByPlaceholder(wrapper, 'Country', 'United Kingdom');
+
+    await clickButton(wrapper, 'Add Link');
+    const link = wrapper.find('[placeholder="https://example.com"]');
+    await chooseOption(wrapper, new DOMWrapper(link.element.parentElement!).find('.p-select'), 'blog');
+    await link.setValue('https://ada.example.test');
+
+    await clickSubmit(wrapper);
+
+    expect(wrapper.emitted('submit')![0]![0]).toMatchObject({
+      prefix: 'Dr.',
+      given_name: 'Ada',
+      middle_name: 'Augusta',
+      family_name: 'Lovelace',
+      suffix: 'II',
+      nickname: 'Countess',
+      title: 'Analyst',
+      phones: [{ type: 'work', value: '+44 20 7946 0000', primary: false }],
+      addresses: [{
+        type: 'work', street: '12 St James Square', city: 'London', state: 'Westminster',
+        postal_code: 'SW1Y 4JH', country: 'United Kingdom',
+      }],
+      urls: [{ type: 'blog', value: 'https://ada.example.test' }],
+    });
+    wrapper.unmount();
+  });
+
+  it('keeps the address book picked in the select for the parent to read', async () => {
+    const books = [...addressBooks, { ID: 2, UUID: 'ab-2', Name: 'Work' } as unknown as AddressBook];
+    const wrapper = mountRendered(ContactForm, { props: { addressBooks: books } });
+    await typeByPlaceholder(wrapper, 'First name', 'Ada');
+    // The parent reads the exposed selectedAddressBookId when the form submits.
+    await chooseOption(wrapper, wrapper.find('.p-select'), 'Work');
+
+    await clickSubmit(wrapper);
+
+    expect(wrapper.emitted('submit')).toHaveLength(1);
+    expect((wrapper.vm as unknown as { selectedAddressBookId: number }).selectedAddressBookId).toBe(2);
     wrapper.unmount();
   });
 
