@@ -18,7 +18,11 @@ const importInsertBatch = 100
 // (#268, finding 7); see the interface. The change-log bookkeeping is
 // ReplaceFeedObjects': one token per change-log row (two rows sharing a token
 // would make a resuming client replay the batch), the calendar row written
-// once, to the last token.
+// once, to the last token. The calendar row is written BEFORE the change-log
+// rows, as in recordChange: its row lock is what makes PostgreSQL commit the
+// log ids of one collection in order. Otherwise a concurrent write could
+// commit a higher log id first, and a client that synced in between would
+// never be told about the import.
 func (r *CalendarRepository) ApplyImport(ctx context.Context, calendarID uint, writes []calendar.ImportWrite) error {
 	if len(writes) == 0 {
 		return nil
@@ -46,14 +50,14 @@ func (r *CalendarRepository) ApplyImport(ctx context.Context, calendarID uint, w
 		if err := tx.CreateInBatches(creates, importInsertBatch).Error; err != nil {
 			return err
 		}
-		if err := tx.CreateInBatches(logRows, importInsertBatch).Error; err != nil {
-			return err
-		}
 		lastToken := logRows[len(logRows)-1].SyncToken
-		return tx.Model(&calendar.Calendar{}).Where("id = ?", calendarID).Updates(map[string]interface{}{
+		if err := tx.Model(&calendar.Calendar{}).Where("id = ?", calendarID).Updates(map[string]interface{}{
 			"sync_token": lastToken,
 			"ctag":       lastToken,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		return tx.CreateInBatches(logRows, importInsertBatch).Error
 	})
 	if err != nil {
 		// Rolled back: no object got the id the INSERT gave it, so a caller
@@ -79,7 +83,8 @@ func (r *AddressBookRepository) ListObjectKeys(ctx context.Context, addressBookI
 
 // ApplyImport stores a batch of imported contacts in one transaction (#268,
 // finding 7); see the interface. The PHOTOs are split off before the
-// transaction opens, so no vCard is decoded while it holds the write lock.
+// transaction opens, so no vCard is decoded while it holds the write lock. The
+// book row is written before the change-log rows, for the reason given above.
 func (r *AddressBookRepository) ApplyImport(ctx context.Context, addressBookID uint, writes []addressbook.ImportWrite) error {
 	if len(writes) == 0 {
 		return nil
@@ -147,14 +152,14 @@ func (r *AddressBookRepository) ApplyImport(ctx context.Context, addressBookID u
 				return err
 			}
 		}
-		if err := tx.CreateInBatches(logRows, importInsertBatch).Error; err != nil {
-			return err
-		}
 		lastToken := logRows[len(logRows)-1].SyncToken
-		return tx.Model(&addressbook.AddressBook{}).Where("id = ?", addressBookID).Updates(map[string]interface{}{
+		if err := tx.Model(&addressbook.AddressBook{}).Where("id = ?", addressBookID).Updates(map[string]interface{}{
 			"sync_token": lastToken,
 			"c_tag":      lastToken,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		return tx.CreateInBatches(logRows, importInsertBatch).Error
 	})
 	if err != nil {
 		restore()
