@@ -25,7 +25,9 @@
     </div>
 
     <ul v-else-if="dates.length" class="space-y-0.5">
-      <li v-for="d in dates" :key="`${d.contact_id}|${d.label}|${d.next_occurrence}`">
+      <!-- The index is part of the key: a contact may have two dates with the
+           same label on the same day. -->
+      <li v-for="(d, i) in dates" :key="`${d.contact_id}|${d.label}|${d.next_occurrence}|${i}`">
         <button
           type="button"
           class="w-full flex items-center gap-3 px-2 py-2 rounded-xl text-left hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"

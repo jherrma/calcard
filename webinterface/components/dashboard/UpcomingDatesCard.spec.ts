@@ -40,6 +40,20 @@ describe('UpcomingDatesCard (#254)', () => {
     expect(items[2]!.text()).toContain('In 8 days');
   });
 
+  // Two dates with the same label and day on one contact are supported.
+  it('leaves no row behind when a list with twin dates is replaced', async () => {
+    const twin = { contact_id: 'c2', name: 'Twin', label: 'Party', is_birthday: false };
+    const other = date({ contact_id: 'c3', name: 'Other' });
+    const wrapper = mount(UpcomingDatesCard, { props: { days: 30, dates: [date(twin), date(twin), other] } });
+    const names = () => wrapper.findAll('li').map(li => li.get('span span').text());
+    expect(names()).toEqual(['Twin', 'Twin', 'Other']);
+
+    await wrapper.setProps({ dates: [other, date(twin)] });
+    expect(names()).toEqual(['Other', 'Twin']);
+    await wrapper.setProps({ dates: [other] });
+    expect(names()).toEqual(['Other']);
+  });
+
   it('shows an empty state when nothing is upcoming', () => {
     const wrapper = mount(UpcomingDatesCard, { props: { days: 30, dates: [] } });
     expect(wrapper.text()).toContain('No birthdays or dates in the next 30 days');
