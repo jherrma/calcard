@@ -3,18 +3,21 @@ calendar over REST and CalDAV, its public feed, a shared address book with the
 reader's own setting, GET /api/v1/contact-dates/upcoming and the MCP tool
 list_upcoming_birthdays.
 
-The suite has its own two accounts, so the calendar and the lists hold exactly
-its contacts. Dates are laid out from the server's own "today" (the upcoming
+The suite has its own accounts (an owner, a reader, and a third one for the
+tests that change dates and read alarms), so the calendar and the lists hold
+exactly its contacts. Dates are laid out from the server's own "today" (the upcoming
 route reports it), never on Feb 29 with a year, so it runs on any day."""
 
+import io
 import json
+import zipfile
 from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
 
 from harness.checks import jpath
-from harness.data import PROPFIND_COLLECTION, ics_event, vcard
+from harness.data import PROPFIND_COLLECTION, ical_lines, ics_event, vcard
 from harness.session import ZERO_UUID, SetupFailed
 from harness.xml import lp
 
@@ -30,6 +33,29 @@ def near(today: date, days: int) -> date:
     return d + timedelta(days=1) if (d.month, d.day) == (2, 29) else d
 
 
+def server_today(u) -> date:
+    """The server's "today" for U, as GET /contact-dates/upcoming reports it."""
+    r = u.api("GET", "/contact-dates/upcoming")
+    try:
+        return date.fromisoformat(r.jdict()["today"])
+    except (KeyError, TypeError, ValueError):
+        raise SetupFailed(f"GET /contact-dates/upcoming does not say what today is (HTTP {r.status})", r) from None
+
+
+@pytest.fixture(autouse=True)
+def fresh_today(bd):
+    """Every test sees the current day, also when the run crosses midnight."""
+    bd.today = server_today(bd.owner)
+
+
+@pytest.fixture(scope="module")
+def ch(e2e):
+    """A third account with its own book, for the tests that change dates and read alarms."""
+    u = e2e.create_user("bdaych")
+    u.require_dav()
+    return SimpleNamespace(user=u, book=u.mk_addressbook(e2e.uniq("bday-changes"))["UUID"])
+
+
 @pytest.fixture(scope="module", autouse=True)
 def bd(e2e):
     """An owner with one address book shared read-only with a reader. In it:
@@ -37,11 +63,7 @@ def bd(e2e):
     written over CardDAV as phones do) and Leo (Feb 29)."""
     owner, reader = e2e.create_user("bday"), e2e.create_user("bdayr")
     owner.require_dav()
-    r = owner.api("GET", "/contact-dates/upcoming")
-    try:
-        today = date.fromisoformat(r.jdict()["today"])
-    except (KeyError, TypeError, ValueError):
-        raise SetupFailed(f"GET /contact-dates/upcoming does not say what today is (HTTP {r.status})", r) from None
+    today = server_today(owner)
     book = owner.mk_addressbook(e2e.uniq("bday-book"))
     soon, later = near(today, 5), near(today, 8)
     ada = owner.mk_contact(book["UUID"], "Ada Example", dates=[
@@ -237,6 +259,121 @@ def test_upcoming(t, e2e, bd):
         r = bd.owner.api("GET", f"/contact-dates/upcoming?{query}")
         if t.status(r, 400, msg=query):
             t.json(r, "error", msg)
+
+
+def test_rollover(t, ch):
+    """a date that has passed this year is listed at its next occurrence, today's as today"""
+    u = ch.user
+    today = server_today(u)
+    gone = today - timedelta(days=1)
+    if (gone.month, gone.day) == (2, 29):
+        gone -= timedelta(days=1)
+    ids = {"passed": u.mk_contact(ch.book, "Pia Passed", birthday=f"1990-{gone:%m-%d}")["id"]}
+    if (today.month, today.day) != (2, 29):
+        ids["today"] = u.mk_contact(ch.book, "Tom Today", birthday=f"1980-{today:%m-%d}")["id"]
+    r = u.api("GET", "/contact-dates/upcoming?days=366")
+    if t.status(r, 200) and t.eq(r.jdict().get("today"), str(today), "no midnight between the two requests"):
+        got = {d["contact_id"]: (d["next_occurrence"], d["years"], d["days_until"]) for d in r.jdict()["dates"]}
+        nxt = date(gone.year + 1, gone.month, gone.day)
+        t.eq(got.get(ids["passed"]), (str(nxt), nxt.year - 1990, (nxt - today).days),
+             "yesterday's birthday is next year's")
+        if "today" in ids:
+            t.eq(got.get(ids["today"]), (str(today), today.year - 1980, 0), "today's birthday is still today's")
+
+
+# --- changes, reminders and alarms ---------------------------------------------------
+
+def alarms_for(t, u, name) -> list[tuple] | None:
+    """(object_type, trigger_at, summary) of the alarms of the next 7 days that mention NAME."""
+    until = f"{server_today(u) + timedelta(days=20)}T00:00:00Z"  # clamped to now + 7 days
+    r = u.api("GET", f"/alarms/upcoming?until={until}")
+    if not t.status(r, 200):
+        return None
+    return sorted((a["object_type"], a["trigger_at"], a["summary"]) for a in r.jdict()["alarms"] if name in a["summary"])
+
+
+def birthday_event(t, u, contact_id, year) -> list[str]:
+    """The unfolded iCalendar lines of a contact's birthday event ([] with a failure recorded)."""
+    cal = birthday_calendar(u)
+    r = u.dav("GET", f"{u.home_cal}{cal.get('path')}/birthday-{contact_id}-{year}.ics")
+    return ical_lines(r.text) if t.status(r, 200, msg=f"the birthday event of {year}") else []
+
+
+def test_changed_birthday(t, ch):
+    """changing a contact's birthday moves its events, ages and reminder; removing it removes them"""
+    u = ch.user
+    today = server_today(u)
+    old, new = near(today, 2), near(today, 4)
+    c = u.mk_contact(ch.book, "Mia Moved", birthday=f"1990-{old:%m-%d}")
+    url, cal = f"/addressbooks/{ch.book}/contacts/{c['id']}", birthday_calendar(u)
+    if not t.true(cal, "the account has a birthday calendar"):
+        return
+    window = SimpleNamespace(today=today)
+
+    def mine():
+        return [x for x in titles(u, cal["uuid"], window) or [] if "Mia Moved" in x]
+
+    def want(day, born):
+        return [f"{d} Mia Moved ({d.year - born} years)" for d in years_of(window, day.month, day.day)]
+
+    t.eq(mine(), want(old, 1990), "before the change")
+    t.eq(alarms_for(t, u, "Mia Moved"), [("event", f"{old}T09:00:00Z", f"Mia Moved ({old.year - 1990} years)")],
+         "one reminder, on the day at 09:00")
+    if not t.status(u.api("PATCH", url, json={"birthday": f"1991-{new:%m-%d}"}), 200):
+        return
+    t.eq(mine(), want(new, 1991), "every event moved to the new day with the new age, none stayed behind")
+    lines = birthday_event(t, u, c["id"], new.year)
+    t.true(f"DTSTART;VALUE=DATE:{new:%Y%m%d}" in lines, f"CalDAV serves the new day: {lines}")
+    t.eq(alarms_for(t, u, "Mia Moved"), [("event", f"{new}T09:00:00Z", f"Mia Moved ({new.year - 1991} years)")],
+         "the reminder moved along")
+    if t.status(u.api("PATCH", url, json={"birthday": ""}), 200, msg="removing the birthday"):
+        t.eq(mine(), [], "no event is left")
+        t.eq(alarms_for(t, u, "Mia Moved"), [], "and no reminder")
+
+
+def test_date_reminders(t, ch):
+    """each date's own reminder wins over the default; other dates have an alarm of their own, birthdays only their event's"""
+    u = ch.user
+    day = near(server_today(u), 3)
+    before, md = day - timedelta(days=1), f"{day:%m-%d}"
+    c = u.mk_contact(ch.book, "Rita Reminder", dates=[
+        {"label": "Birthday", "date": f"1990-{md}", "reminder": "day_before_0900"},
+        {"label": "Anniversary", "date": f"2015-{md}"},
+        {"label": "Name day", "date": f"2016-{md}", "reminder": "day_before_0900"},
+        {"label": "Moving day", "date": f"2017-{md}", "reminder": "none"},
+    ])
+    q = u.mk_contact(ch.book, "Quinn Quiet", dates=[{"label": "Birthday", "date": f"1990-{md}", "reminder": "none"}])
+    lines = birthday_event(t, u, c["id"], day.year)
+    t.true("TRIGGER:-PT15H" in lines, f"the birthday's own reminder, the day before at 09:00: {lines}")
+    lines = birthday_event(t, u, q["id"], day.year)
+    t.true(lines and "BEGIN:VALARM" not in lines, f"a birthday with reminder none has no VALARM: {lines}")
+    t.eq(alarms_for(t, u, "Quinn Quiet"), [], "and no alarm")
+    t.eq(alarms_for(t, u, "Rita Reminder"), sorted([
+        ("event", f"{before}T09:00:00Z", f"Rita Reminder ({day.year - 1990} years)"),
+        ("contact_date", f"{day}T09:00:00Z", "Anniversary: Rita Reminder"),
+        ("contact_date", f"{before}T09:00:00Z", "Name day: Rita Reminder"),
+    ]), "the birthday once (from its event), the anniversary by default on the day, the name day the day before")
+    r = u.api("GET", f"/alarms/upcoming?until={day + timedelta(days=10)}T00:00:00Z")
+    a = next((a for a in r.jdict().get("alarms") or [] if a["summary"] == "Anniversary: Rita Reminder"), {})
+    t.eq((a.get("object_id"), a.get("address_book_uuid"), a.get("start_date"), a.get("all_day"), a.get("calendar_uuid")),
+         (c["id"], ch.book, str(day), True, ""), "a contact date's alarm names the contact and its book, no calendar")
+
+
+def test_backup(t, ch):
+    """the full backup leaves the generated Birthdays calendar out"""
+    u = ch.user
+    cal = birthday_calendar(u)
+    r = u.api("GET", "/users/me/export")
+    if not t.status(r, 200) or not t.true(cal, "the account has a birthday calendar"):
+        return
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(r.content))
+        names, calendars = zf.namelist(), [c["name"] for c in json.loads(zf.read("metadata.json"))["calendars"]]
+    except (zipfile.BadZipFile, KeyError, ValueError, TypeError) as e:
+        return t.fail(f"the backup cannot be read: {e!r}")
+    t.true("calendars/Personal.ics" in names and "Personal" in calendars, f"control: a normal calendar is in it: {names}")
+    t.eq([n for n in names if cal["name"] in n], [], "no file for the generated calendar")
+    t.true(cal["name"] not in calendars, f"nor an entry in metadata.json: {calendars}")
 
 
 # --- the MCP tool --------------------------------------------------------------------

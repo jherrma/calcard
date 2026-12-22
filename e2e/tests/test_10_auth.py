@@ -13,7 +13,6 @@ import time
 
 import pytest
 
-from harness.checks import known
 from harness.data import PROPFIND_PRINCIPAL
 from harness.session import TOKEN_REJECTED
 
@@ -161,7 +160,7 @@ def test_refresh(t, e2e, ulog):
 def test_refresh_bad(t, e2e):
     """refresh rejects garbage and missing tokens"""
     t.status(e2e.anon("POST", "/auth/refresh", json='{"refresh_token":"clearly-not-a-real-token"}'), 401)
-    t.status(e2e.anon("POST", "/auth/refresh", json="{}"), 400, 401)
+    t.status(e2e.anon("POST", "/auth/refresh", json="{}"), 401)
 
 
 def test_logout(t, e2e, ulog):
@@ -205,6 +204,28 @@ def test_logout_bearer_only(t, e2e, ulog):
     e2e.anon("POST", "/auth/logout", json={"refresh_token": (r.jdict().get("data") or {}).get("refresh_token") or ""})
 
 
+def test_logout_everywhere(t, e2e, ulog):
+    """logout kills the access token on REST, CalDAV and MCP alike"""
+    tokens, r = _session(e2e, ulog)
+    if tokens is None:
+        return t.fail("login failed", r)
+    access, refresh = tokens
+    probes = {
+        "REST": lambda: _me(e2e, access),
+        "DAV": lambda: e2e.req("PROPFIND", f"{e2e.base}/dav/", bearer=access, depth=0, xml=PROPFIND_PRINCIPAL),
+        "MCP": lambda: e2e.req("POST", f"{e2e.base}/mcp", bearer=access, json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
+                               headers={"Accept": "application/json, text/event-stream"}),
+    }
+    if probes["MCP"]().status in (404, 405):  # MCP disabled on the target
+        del probes["MCP"]
+    for what, probe in probes.items():
+        t.status(probe(), 200, 207, msg=f"{what} accepts the token before the logout")
+    if not t.status(e2e.anon("POST", "/auth/logout", json={"refresh_token": refresh}), 200):
+        return
+    for what, probe in probes.items():
+        t.status(probe(), 401, msg=f"{what} with the logged-out access token")
+
+
 def test_pw_wrong(t, e2e, st):
     """password change validates the current password"""
     t.need(st, "ua")
@@ -215,7 +236,7 @@ def test_pw_wrong(t, e2e, st):
     # Exactly this token (e2e.req, not ua.api): a 401 here cannot be a
     # rejected session that the harness silently replaced.
     r = e2e.req("PUT", url, bearer=tok, json={"current_password": f"wrong-{e2e.run_id}", "new_password": "Brand!New12345"})
-    t.status(r, 400, 401, 403, msg="a wrong current password must be refused")
+    t.status(r, 401, msg="a wrong current password must be refused")
     t.true(r.jmsg() not in TOKEN_REJECTED, f"the refusal must come from the password check, not from the "
            f"session (message '{r.jmsg()}')", r)
     t.status(_me(e2e, tok), 200, msg="a refused password change must not revoke the session")
@@ -293,6 +314,31 @@ def test_reset_bogus(t, e2e):
     t.status(e2e.anon("GET", "/auth/verify"), 400)
 
 
+def test_forgot_password(t, e2e, u1):
+    """forgot-password gives the same answer for a known and an unknown address"""
+    smtp = (e2e.anon("GET", "/system/settings").jdict().get("data") or {}).get("smtp_enabled")
+    if smtp is not False:
+        t.skip("the target sends mail (smtp_enabled): the request would mail a reset link to the test address")
+    known = e2e.anon("POST", "/auth/forgot-password", json={"email": u1.email})
+    nobody = e2e.anon("POST", "/auth/forgot-password", json={"email": f"{e2e.uniq('nobody')}@{e2e.domain}"})
+    t.status(known, 200, msg="a registered address")
+    t.status(nobody, 200, msg="an unknown address")
+    t.eq(nobody.text, known.text, "the answers must not tell whether the account exists")
+    t.not_contains(nobody, "nobody", "nor repeat the address")
+    t.status(e2e.anon("POST", "/auth/forgot-password", data="{not json", ctype="application/json"), 400)
+
+
+def test_setup_done(t, e2e, u1):
+    """first-run setup is closed once an account exists (409, no account created)"""
+    # u1 exists, so whatever the target is, its setup is over.
+    email, pw = f"{e2e.uniq('setup')}@{e2e.domain}", "Setup!Pass12345"
+    r = e2e.anon("POST", "/auth/setup", json={"username": f"{e2e.cred_user('setup')}", "email": email, "password": pw,
+                                              "display_name": "Intruder"})
+    if t.status(r, 409):
+        t.json(r, "status", "error")
+    t.status(e2e.anon("POST", "/auth/login", json={"email": email, "password": pw}), 401, msg="no account was created")
+
+
 def test_oauth_surface(t, e2e, u1):
     """OAuth: linked-provider listing and unknown provider"""
     r = u1.api("GET", "/auth/oauth/providers")
@@ -303,11 +349,6 @@ def test_oauth_surface(t, e2e, u1):
     t.status(e2e.anon("GET", "/auth/oauth/providers"), 401)
 
 
-@pytest.mark.skip(reason="needs an external identity provider (Google/Microsoft/custom OIDC) and a browser")
-def test_oauth_login():
-    """OAuth/OIDC login flow"""
-
-
 def test_delete_account(t, e2e, st):
     """account deletion: guards, then 204 and the account is gone"""
     st.udel = udel = e2e.create_user("UDEL", "E2E Delete Me")
@@ -316,7 +357,7 @@ def test_delete_account(t, e2e, st):
     r = udel.api("DELETE", "/users/me", json={"password": f"wrong-{e2e.run_id}", "confirmation": "DELETE"})
     t.status(r, 401, msg="a wrong password must not delete the account")
     r = udel.api("DELETE", "/users/me", json={"password": pw, "confirmation": "yes please"})
-    t.status(r, 400, 401, msg="a wrong confirmation text must not delete the account")
+    t.status(r, 400, msg="a wrong confirmation text must not delete the account")
     t.status(udel.api("DELETE", "/users/me", json={"password": pw}), 400)
     if not t.status(udel.api("GET", "/users/me"), 200, msg="account must survive the failed attempts"):
         return

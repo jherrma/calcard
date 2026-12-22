@@ -40,6 +40,7 @@ class _State:
         self.counts = {"PASS": 0, "FAIL": 0, "SKIP": 0, "KFAIL": 0, "XPASS": 0}
         self.lists: dict[str, list[str]] = {k: [] for k in self.counts}
         self.results: list[tuple[str, str]] = []
+        self.unexpected_skips: list[str] = []
         self.current_suite = ""
         self.interrupted = False
         self.e2e: E2E | None = None
@@ -70,6 +71,11 @@ def display_name(item: pytest.Item) -> str:
     return f"{suite_of(item.path)}/{doc}"
 
 
+def test_id(item: pytest.Item) -> str:
+    """suite/function — how E2E_EXPECT_SKIPS names a test."""
+    return f"{suite_of(item.path)}/{getattr(item, 'originalname', None) or item.name}"
+
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
@@ -97,6 +103,15 @@ def pytest_collection_modifyitems(session: pytest.Session, config: pytest.Config
         fn = getattr(item, "function", None)
         if fn is None or not (fn.__doc__ or "").strip():
             raise pytest.UsageError(f"{item.nodeid}: every test needs a docstring (its name in the results)")
+    # Checked on every collected test, also the deselected ones: a renamed or
+    # deleted test must not linger in the list. (Naming a test file on pytest's
+    # command line collects only that one, so the check needs the whole suite.)
+    collected = {suite_of(item.path) for item in items}
+    stale = {s for s in cfgmod.expected_skips() or () if s.split("/")[0] in collected or "/" not in s}
+    stale -= {test_id(item) for item in items}
+    if stale:
+        pytest.exit(f"E2E_EXPECT_SKIPS names no existing test: {' '.join(sorted(stale))} "
+                    "(expected <suite>/<test function>, or none)", returncode=2)
     known = all_suites()
     wanted = cfgmod.split_list(os.environ.get("E2E_SUITES"))
     skipped = cfgmod.split_list(os.environ.get("E2E_SKIP_SUITES"))
@@ -241,6 +256,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     known_marker = item.get_closest_marker("known")
     rep.e2e_known = known_marker.args[0] if known_marker else ""
     rep.e2e_name = display_name(item)
+    rep.e2e_id = test_id(item)
     return rep
 
 
@@ -334,6 +350,10 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     STATE.counts[status] += 1
     if status == "SKIP":
         STATE.lists["SKIP"].append(name_for_list)
+        expected = cfgmod.expected_skips()
+        tid = getattr(report, "e2e_id", report.nodeid)
+        if expected is not None and tid not in expected:
+            STATE.unexpected_skips.append(f"{tid} — {reason}")
     elif status in ("KFAIL", "XPASS") or (status == "FAIL" and fid and cfgmod.strict_mode()):
         STATE.lists[status].append(f"{name} [{fid}]")
     elif status == "FAIL":
@@ -374,8 +394,13 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:
             line(f"{color}{title}{out.RESET}")
             for x in STATE.lists[key]:
                 line(f"  - {x}")
+    if STATE.unexpected_skips:
+        line(f"{out.RED}Unexpected skips (not in E2E_EXPECT_SKIPS, so the run fails):{out.RESET}")
+        for x in STATE.unexpected_skips:
+            line(f"  - {x}")
     if e2e.cleanup_warnings:
-        line(f"{out.YELLOW}Cleanup problems (data may be left on the server):{out.RESET}")
+        fails = ", so the run fails" if cfgmod.strict_cleanup() else ""
+        line(f"{out.YELLOW}Cleanup problems (data may be left on the server{fails}):{out.RESET}")
         for x in e2e.cleanup_warnings:
             line(f"  - {x}")
     line()
@@ -390,12 +415,16 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:
 
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session: pytest.Session, exitstatus) -> None:
-    """0 all good · 1 a test FAILed (or a known bug XPASSed) · 2 the run could
-    not start · 130 interrupted."""
+    """0 all good · 1 a test FAILed (or a known bug XPASSed), a test outside
+    E2E_EXPECT_SKIPS was skipped, or a cleanup failed with E2E_STRICT_CLEANUP ·
+    2 the run could not start · 130 interrupted."""
+    # The cleanup stack ran with the teardown of the last test, before this hook.
+    dirty = STATE.e2e is not None and bool(STATE.e2e.cleanup_warnings) and cfgmod.strict_cleanup()
     if STATE.interrupted:
         session.exitstatus = 130
     elif exitstatus in (pytest.ExitCode.INTERNAL_ERROR, pytest.ExitCode.USAGE_ERROR,
                         pytest.ExitCode.NO_TESTS_COLLECTED):
         session.exitstatus = 2
-    elif exitstatus == pytest.ExitCode.OK and STATE.counts["FAIL"] + STATE.counts["XPASS"] > 0:
+    elif exitstatus == pytest.ExitCode.OK and (
+            STATE.counts["FAIL"] + STATE.counts["XPASS"] > 0 or STATE.unexpected_skips or dirty):
         session.exitstatus = 1

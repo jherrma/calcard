@@ -4,8 +4,12 @@ machine by a local http.server thread (harness/feed.py). When the server
 refuses it (SSRF guard for private hosts, http:// not allowed) or cannot
 reach it, those tests are SKIPPED with the reason — never failed."""
 
+import json
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
+from harness.checks import jpath
 from harness.data import PROPFIND_LIST, ics_event
 from harness.feed import FeedUnavailable
 from harness.xml import lp, xstr
@@ -38,12 +42,12 @@ def subs_enabled(e2e, u1, u2):
                     "(CALDAV_SUBSCRIPTIONS_ENABLED=false)")
 
 
-def _summaries(u1, cal):
+def _summaries(t, u1, cal):
+    """Sorted summaries of the calendar's events in 2030, '|'-joined; None with a failure recorded when the list fails."""
     r = u1.api("GET", f"/calendars/{cal}/events?start=2030-01-01T00:00:00Z&end=2031-01-01T00:00:00Z&expand=false")
-    try:
-        return "|".join(sorted(e["summary"] for e in r.json()["events"]))
-    except (TypeError, KeyError):
-        return ""
+    if not t.status(r, 200, msg="listing the mirror's events") or not t.jq(r, lambda j: isinstance(j["events"], list)):
+        return None
+    return "|".join(sorted(e["summary"] for e in r.json()["events"]))
 
 
 def _need(t, st):
@@ -90,6 +94,7 @@ def test_create(t, e2e, u1, st):
         t.skip(st.sub_skip)
     st.feed = feed
     st.feed_url = feed.url
+    st.own_name = e2e.uniq("feed-own")
     feed.put("feed.ics", FEED_V1)
     url = f"{feed.url}/feed.ics"
     r = u1.api("POST", "/calendar-subscriptions/", json={"url": url, "refresh_interval": "1h"})
@@ -137,7 +142,7 @@ def test_listed(t, u1, st):
     r = u1.api("GET", "/calendars/")
     t.jq(r, lambda j: [c for c in j["calendars"] if c["uuid"] == st.sub_cal][0]["subscribed"] is True,
          "the mirror carries subscribed=true")
-    t.eq(_summaries(u1, st.sub_cal), "Feed event one|Feed event two")
+    t.eq(_summaries(t, u1, st.sub_cal), "Feed event one|Feed event two")
     r = u1.api("GET", "/calendar-subscriptions/")
     t.jq(r, lambda j: len([s for s in j["subscriptions"] if s["id"] == st.sub_id]) == 1)
 
@@ -159,7 +164,7 @@ def test_readonly_rest(t, e2e, u1, st):
     r = u1.api("POST", f"/calendars/{cal}/import",
                data=ics_event(e2e.uniq("imp"), "Imported", "20300305T100000Z", "20300305T110000Z"), ctype="text/calendar")
     t.status(r, 400, msg="import")
-    t.eq(_summaries(u1, cal), "Feed event one|Feed event two", "the mirror must be unchanged")
+    t.eq(_summaries(t, u1, cal), "Feed event one|Feed event two", "the mirror must be unchanged")
 
 
 def test_readonly_dav(t, e2e, u1, st):
@@ -208,7 +213,7 @@ def test_dav_listing(t, u1, st):
     t.status(r, 200, msg="GET of a mirrored event")
     t.contains(r, "Feed event")
     t.status(u1.dav("DELETE", href), 403, msg="DAV DELETE of a mirrored event")
-    t.eq(_summaries(u1, st.sub_cal), "Feed event one|Feed event two", "the mirror must be unchanged")
+    t.eq(_summaries(t, u1, st.sub_cal), "Feed event one|Feed event two", "the mirror must be unchanged")
 
 
 def test_refresh(t, u1, st):
@@ -223,7 +228,7 @@ def test_refresh(t, u1, st):
     t.json(r, "updated", 1)
     t.json(r, "deleted", 1)
     t.json(r, "status", "synced")
-    t.eq(_summaries(u1, st.sub_cal), "Feed event one (renamed)|Feed event three")
+    t.eq(_summaries(t, u1, st.sub_cal), "Feed event one (renamed)|Feed event three")
 
 
 def test_patch(t, u1, st):
@@ -254,8 +259,102 @@ def test_failing_feed(t, u1, st):
     t.nonempty(r, "last_error")
     t.jq(r, lambda j: st.feed_url not in j["last_error"],
          "last_error must not repeat the URL (it may carry a secret token)")
-    t.eq(_summaries(u1, st.sub_cal), "Feed event one (renamed)|Feed event three", "a failed refresh keeps the last good copy")
+    t.eq(_summaries(t, u1, st.sub_cal), "Feed event one (renamed)|Feed event three", "a failed refresh keeps the last good copy")
     st.feed.put("feed.ics", FEED_V2)
+
+
+def test_manual_refresh_unconditional(t, u1, st):
+    """a manual refresh fetches the whole feed again: it sends no stored validators"""
+    _need(t, st)
+    path = f"/calendar-subscriptions/{st.sub_id}/refresh"
+    st.feed.put("feed.ics", FEED_V2, etag='"v2"')
+    for i in (1, 2):  # the first one stores the ETag, the second must not send it
+        r = u1.api("POST", path)
+        if not t.status(r, 200) or not t.json(r, "status", "synced", f"refresh {i}"):
+            return
+    t.eq(st.feed.request_header("feed.ics", "If-None-Match"), "", "no If-None-Match on a manual refresh")
+    t.eq(_summaries(t, u1, st.sub_cal), "Feed event one (renamed)|Feed event three")
+
+
+def test_disable(t, u1, st):
+    """enabled=false pauses the subscription and is stored; enabled=true resumes it"""
+    _need(t, st)
+    path = f"/calendar-subscriptions/{st.sub_id}"
+    for enabled in (False, True):
+        r = u1.api("PATCH", path, json={"enabled": enabled})
+        if t.status(r, 200, msg=f"enabled={enabled}"):
+            t.json(r, "enabled", enabled)
+        t.json(u1.api("GET", path), "enabled", enabled, f"enabled={enabled} is stored")
+
+
+def test_change_url(t, u1, st):
+    """a changed URL is fetched at once and replaces the mirror's events"""
+    _need(t, st)
+    st.feed.put("other.ics", ics_event("other@feed.e2e", "Other feed event", "20300401T100000Z", "20300401T110000Z"))
+    url = f"{st.feed_url}/other.ics"
+    r = u1.api("PATCH", f"/calendar-subscriptions/{st.sub_id}", json={"url": url})
+    if not t.status(r, 200):
+        return
+    t.json(r, "url", url)
+    t.json(r, "status", "synced")
+    t.eq(st.feed.hit_count("other.ics"), 1, "the new URL is fetched by the PATCH itself")
+    t.eq(_summaries(t, u1, st.sub_cal), "Other feed event", "the old feed's events are gone")
+
+
+def test_no_alarms(t, u1, st):
+    """a feed's VALARMs never become reminders of the subscriber"""
+    _need(t, st)
+    start = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=3)
+    alarm = ["BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:from the feed", "TRIGGER:-PT15M", "END:VALARM"]
+
+    def event(uid):
+        return ics_event(uid, "Feed event with alarm", f"{start:%Y%m%dT%H%M%SZ}",
+                         f"{start + timedelta(hours=1):%Y%m%dT%H%M%SZ}", *alarm)
+
+    st.feed.put("other.ics", event("alarm@feed.e2e"))
+    r = u1.api("POST", f"/calendar-subscriptions/{st.sub_id}/refresh")
+    if not t.status(r, 200) or not t.json(r, "event_count", 1, "the event is mirrored"):
+        return
+    own = u1.mk_calendar(st.own_name)
+    if not t.status(u1.dav("PUT", f"{u1.home_cal}{own['path']}/own.ics", ics=event("alarm@own.e2e")), 201):
+        return
+    r = u1.api("GET", "/alarms/upcoming")
+    if t.status(r, 200):
+        t.jq(r, lambda j: [a["uid"] for a in j["alarms"] if a["uid"] in ("alarm@feed.e2e", "alarm@own.e2e")]
+             == ["alarm@own.e2e"], "the same event in an own calendar has its alarm, the mirrored one has none")
+
+
+def test_readonly_mcp(t, e2e, u1, st):
+    """the mirror refuses writes over MCP"""
+    _need(t, st)
+    if e2e.raw("POST", "/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status in (404, 405):
+        t.skip("POST /mcp is not routed: MCP disabled on the target (CALDAV_MCP_ENABLED=false)")
+    r = u1.api("POST", "/mcp-tokens/", json={"name": e2e.uniq("subs-mcp")})
+    if not t.status(r, 201):
+        return
+    token = r.jdict().get("token")
+    e2e.defer("revoke MCP token", e2e.cleanup_api, u1, "DELETE", f"/mcp-tokens/{r.jdict().get('id')}")
+
+    def tool(name, args):
+        r = e2e.req("POST", f"{e2e.base}/mcp", bearer=token, headers={"Accept": "application/json, text/event-stream"},
+                    json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})
+        return r, jpath(r.json(), "result.isError") is True, jpath(r.json(), "result.content[0].text") or ""
+
+    window = {"calendar_id": st.sub_cal, "start": "2020-01-01T00:00:00Z", "end": "2100-01-01T00:00:00Z"}
+    r, err, text = tool("get_events", window)
+    t.true(not err and "Feed event with alarm" in text, "control: the mirror is readable over MCP", r)
+    try:
+        victim = json.loads(text)["events"][0]["id"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        return t.fail(f"get_events lists no event id: {text[:200]}", r)
+    for name, args in (("create_event", {"calendar_id": st.sub_cal, "title": "mine", "start": "2030-03-05T10:00:00Z",
+                                         "end": "2030-03-05T11:00:00Z"}),
+                       ("update_event", {"event_id": victim, "title": "edited"}),
+                       ("delete_event", {"event_id": victim})):
+        r, err, text = tool(name, args)
+        t.true(err and "read-only" in text, f"{name} on a mirror must be a read-only error, got: {text[:200]}", r)
+    _, _, text = tool("get_events", window)
+    t.true("Feed event with alarm" in text and "mine" not in text, f"the mirror must be unchanged: {text[:300]}")
 
 
 def test_isolation(t, u2, st):

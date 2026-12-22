@@ -6,7 +6,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.checks import known
 
 DESCRIPTION = "event CRUD, validation, If-Match, all-day, recurrence scopes, move"
 
@@ -353,6 +352,16 @@ def test_rrule_update_this(t, e2e, u1, cal):
     t.eq("".join(e["summary"] for e in target), f"{p} edited", "the targeted instance carries the edit")
     t.eq("".join(sorted({e["summary"] for e in others})), p, "every other instance keeps the series summary")
     t.eq("".join(e["start"] for e in target), "2033-08-08T09:00:00Z", "the edited instance keeps its own start")
+    # Deleting the edited instance removes its override, not only the date.
+    r = u1.api("DELETE", f"/calendars/{cal.ev['uuid']}/events/{id_}?scope=this&recurrence_id=20330808T090000Z")
+    if not t.status(r, 204, msg="deleting the edited instance"):
+        return
+    _, inst = _instances(u1, cal, p, "start=2033-07-25T00:00:00Z&end=2033-09-15T00:00:00Z")
+    t.eq([e.get("recurrence_id") for e in inst], ["20330801T090000Z", "20330815T090000Z", "20330822T090000Z"],
+         "the other instances stay")
+    r = u1.api("GET", f"/calendars/{cal.ev['uuid']}/export")
+    if t.status(r, 200):
+        t.not_contains(r, f"{p} edited", "the override is gone from the stored series")
 
 
 def test_rrule_update_future(t, e2e, u1, cal):
@@ -386,6 +395,47 @@ def test_rrule_delete_future(t, e2e, u1, cal):
          "only the instances before the split remain (UNTIL)")
     r = u1.api("DELETE", f"/calendars/{cal.ev['uuid']}/events/{id_}?scope=bogus&recurrence_id=20331107T070000Z")
     t.status(r, 400, msg="an unknown scope is a client error")
+
+
+def test_upcoming(t, e2e):
+    """GET /events/upcoming: own and shared calendars in start order, limit and truncated, ongoing events, 400 texts"""
+    # Accounts of their own: the list covers everything the caller can read.
+    me, peer = e2e.create_user("UUP", "E2E Upcoming"), e2e.create_user("UUPP", "E2E Upcoming Peer")
+    mine, theirs = me.mk_calendar(e2e.uniq("up-mine"), "#112233"), peer.mk_calendar(e2e.uniq("up-shared"), "#445566")
+    hidden = peer.mk_calendar(e2e.uniq("up-hidden"))
+    r = peer.api("POST", f"/calendars/{theirs['uuid']}/shares", json={"user_identifier": me.email, "permission": "read"})
+    if not t.status(r, 201):
+        return
+    me.mk_event(mine["uuid"], "Over", "2034-01-01T08:00:00Z", "2034-01-01T10:00:00Z")
+    me.mk_event(mine["uuid"], "Ongoing", "2034-01-01T09:00:00Z", "2034-01-01T11:00:00Z")
+    me.mk_event(mine["uuid"], "Daily", "2034-01-02T09:00:00Z", "2034-01-02T10:00:00Z",
+                recurrence={"frequency": "DAILY", "count": 3})
+    peer.mk_event(theirs["uuid"], "Shared", "2034-01-03T08:00:00Z", "2034-01-03T09:00:00Z")
+    peer.mk_event(hidden["uuid"], "Hidden", "2034-01-02T08:00:00Z", "2034-01-02T09:00:00Z")
+    want = [("Ongoing", "2034-01-01T09:00:00Z", mine), ("Daily", "2034-01-02T09:00:00Z", mine),
+            ("Shared", "2034-01-03T08:00:00Z", theirs), ("Daily", "2034-01-03T09:00:00Z", mine),
+            ("Daily", "2034-01-04T09:00:00Z", mine)]
+    want = [(s, at, c["uuid"], c["name"], c["color"]) for s, at, c in want]
+    # "Over" ends exactly at `from`, so it is no longer upcoming.
+    for query, n, truncated in (("", 5, False), ("&limit=5", 5, False), ("&limit=4", 4, True), ("&limit=1", 1, True)):
+        r = me.api("GET", f"/events/upcoming?from=2034-01-01T10:00:00Z{query}")
+        if not t.status(r, 200, msg=query):
+            continue
+        t.jq(r, lambda j: set(j) == {"events", "truncated"}, "raw JSON with exactly these keys")
+        t.eq([(e["summary"], e["start"], e["calendar_uuid"], e["calendar_name"], e["calendar_color"])
+              for e in r.jdict().get("events") or []], want[:n], f"the first events with '{query}'")
+        t.json(r, "truncated", truncated, f"truncated with '{query}'")
+    # The default limit is 7.
+    me.mk_event(mine["uuid"], "Later", "2034-02-01T09:00:00Z", "2034-02-01T10:00:00Z",
+                recurrence={"frequency": "DAILY", "count": 5})
+    r = me.api("GET", "/events/upcoming?from=2034-01-01T10:00:00Z")
+    t.jq(r, lambda j: (len(j["events"]), j["truncated"]) == (7, True), "seven events unless told otherwise")
+    for query, text in (("limit=0", "Limit must be a positive integer"), ("limit=-1", "Limit must be a positive integer"),
+                        ("limit=x", "Limit must be a positive integer"), ("from=tomorrow", "Invalid from time format")):
+        r = me.api("GET", f"/events/upcoming?{query}")
+        if t.status(r, 400, msg=query):
+            t.eq(r.jmsg(), text, f"the 400 text for {query}")
+    t.status(e2e.anon("GET", "/events/upcoming"), 401)
 
 
 def test_move(t, e2e, u1, cal):

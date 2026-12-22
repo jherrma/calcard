@@ -6,14 +6,17 @@ revocation."""
 
 import json
 import random
+import time
 import uuid
+from datetime import timedelta
+from email.utils import parsedate_to_datetime
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
 import pytest
 
 from harness.checks import jpath
-from harness.data import ics_todo_rrule
+from harness.data import ics_calendar, ics_todo_rrule, ics_vtodo
 from harness.http import NOT_JSON
 
 DESCRIPTION = "MCP tokens + POST /mcp: handshake, tools, resources, sessions, isolation"
@@ -452,7 +455,9 @@ def test_task_tools(t, e2e, u1, st):
             mcp_body, rest_body = json.loads(payload), r.jdict()
             t.eq((mcp_body.get("count"), mcp_body.get("total")), (rest_body.get("count"), rest_body.get("total")),
                  f"list_tasks {args}: count/total as REST")
-            for m, g in zip(mcp_body.get("tasks") or [], rest_body.get("tasks") or []):
+            pairs = mcp_body.get("tasks") or [], rest_body.get("tasks") or []
+            t.eq((len(pairs[0]), len(pairs[1])), (1, 1), f"list_tasks {args}: both lists hold the one task")
+            for m, g in zip(*pairs):
                 _same_task(t, g, m, f"list_tasks {args} equals GET /tasks")
 
     _, err, payload = mcp_tool(e2e, st, "update_task", {"task_id": tid, "summary": "MCP chore (edited)",
@@ -492,6 +497,21 @@ def test_task_tools(t, e2e, u1, st):
         t.eq((err, payload), (True, f"No task with id {tid} is readable by you."), "a second delete_task")
 
 
+def test_list_tasks_limit(t, e2e, u1, st):
+    """list_tasks returns 50 tasks unless told otherwise, and says how many there are"""
+    t.need(st, "mc_session")
+    tl = u1.mk_calendar(e2e.uniq("mcp-many-tasks"), kind="tasks")
+    ics = ics_calendar(*(ics_vtodo(e2e.uniq(f"many-{i}"), f"Chore {i:02d}", "DUE:20300601T100000Z") for i in range(55)))
+    r = u1.api("POST", f"/calendars/{tl['uuid']}/import", data=ics, ctype="text/calendar")
+    if not t.status(r, 200) or not t.json(r, "imported", 55):
+        return
+    for args, n in (({}, 50), ({"limit": 3}, 3), ({"limit": 100}, 55)):
+        _, err, payload = mcp_tool(e2e, st, "list_tasks", {"calendar_id": tl["uuid"], **args})
+        if t.eq(err, False, f"list_tasks {args}: {payload[:200]}"):
+            t.eq((len(pj(payload, "tasks") or []), pj(payload, "count"), pj(payload, "total")), (n, n, 55),
+                 f"list_tasks {args}: returned, count, total")
+
+
 def test_resources(t, e2e, st, mc):
     """resources/list and resources/read"""
     t.need(st, "mc_session")
@@ -522,11 +542,9 @@ def test_errors(t, e2e, st, mc):
     r = mcp_call(e2e, st, '{"jsonrpc":"2.0","id":20,"method":"no/such/method"}')
     t.json(r, "error.code", -32601, "method not found")
     r, _, _ = mcp_tool(e2e, st, "no_such_tool", {}, 21)
-    t.jq(r, lambda j: "error" in j or jpath(j, "result.isError") is True,
-         "an unknown tool must be reported as an error")
-    r, _, _ = mcp_tool(e2e, st, "create_event", {"calendar_id": "x"}, 22)
-    t.jq(r, lambda j: "error" in j or jpath(j, "result.isError") is True,
-         "invalid tool arguments must be reported as an error")
+    t.json(r, "error.code", -32601, "an unknown tool is a protocol error")
+    r, err, _ = mcp_tool(e2e, st, "create_event", {"calendar_id": "x"}, 22)
+    t.eq(err, True, "invalid tool arguments are a tool error (isError), which the model can read")
 
 
 def test_unknown_arguments(t, e2e, u1, st, mc):
@@ -741,7 +759,7 @@ def test_session_binding(t, e2e, st):
     """a session id is bound to its user"""
     t.need(st, "mc_session", "mc_u2_token")
     r = mcp_call(e2e, st, '{"jsonrpc":"2.0","id":50,"method":"ping"}', st.mc_u2_token, st.mc_session)
-    t.status(r, 404, 403, 401, msg="U1's session id presented with U2's token")
+    t.status(r, 404, msg="U1's session id presented with U2's token")
 
 
 def test_manifest(t, e2e, st):
@@ -776,6 +794,21 @@ def test_jwt(t, e2e, u1, st):
     if not t.status(r, 200):
         return
     t.json(r, "result.serverInfo.name", "calcard")
+
+
+def test_token_expires(t, e2e, u1, st):
+    """an MCP token works until its expiry and is rejected (401) after it"""
+    now = parsedate_to_datetime(e2e.raw("GET", "/health").hdr("Date"))  # the server's clock decides
+    r = u1.api("POST", "/mcp-tokens/", json={"name": e2e.uniq("expiring"),
+                                             "expires_at": (now + timedelta(seconds=3)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+    if not t.status(r, 201):
+        return
+    tok = r.jdict().get("token") or ""
+    e2e.defer("revoke MCP token", e2e.cleanup_api, u1, "DELETE", f"/mcp-tokens/{r.jdict().get('id')}")
+    if not t.status(mcp_call(e2e, st, '{"jsonrpc":"2.0","id":75,"method":"ping"}', tok, ""), 200, msg="before the expiry"):
+        return
+    time.sleep(4)
+    t.status(mcp_call(e2e, st, '{"jsonrpc":"2.0","id":76,"method":"ping"}', tok, ""), 401, msg="after the expiry")
 
 
 def test_revoke(t, e2e, u1, st):

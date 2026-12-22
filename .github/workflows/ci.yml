@@ -148,6 +148,11 @@ jobs:
     timeout-minutes: 15
     env:
       CALCARD_URL: http://127.0.0.1:8080
+      # The bare binary serves no web UI, the limiter is off below and the
+      # login burst is opt-in. Any other skipped test, and any test data the
+      # suite cannot remove, fails the job.
+      E2E_EXPECT_SKIPS: system/test_webui ratelimit/test_headers ratelimit/test_login_burst
+      E2E_STRICT_CLEANUP: "true"
     steps:
       - uses: actions/checkout@v7.0.1
         with:

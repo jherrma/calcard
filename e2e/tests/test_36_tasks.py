@@ -4,12 +4,13 @@ repeating tasks, sharing, the cross-list GET /tasks and GET /tasks/summary,
 plain text, and the round trip between REST and a DAV client (fields, ETags,
 foreign properties, sync).
 
-Every date lies in 2030 or later, so nothing depends on the wall clock.
+Every date lies in 2030 or later, so nothing depends on the wall clock (but
+for one absolute reminder, whose allowed range counts from now).
 Query strings are built with urlencode, so a UTC offset's '+' goes out as
 %2B; the tests that send a raw '+' do so on purpose."""
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
@@ -568,6 +569,75 @@ def test_rest_to_dav(t, e2e, u1, tk):
         t.true(want in lines, f"the REST edit keeps '{want}': {lines}")
     start = lines.index("BEGIN:VALARM") if "BEGIN:VALARM" in lines else -1
     t.eq(lines[start:start + len(alarm)] if start >= 0 else [], alarm, "the VALARM block is kept line for line")
+
+
+def test_sequence(t, e2e, u1, tk):
+    """every REST change advances SEQUENCE by one, a change of nothing does not"""
+    task = mk_task(u1, tk.list, summary="Count edits", due="2030-05-03T10:00:00Z")
+    href, url = f"{tk.col}{task['id']}.ics", task_url(tk.list, task["id"])
+
+    def sequence():
+        return [x for x in ical_lines(dav_get(t, u1, href)[0]) if x.startswith("SEQUENCE")]
+
+    t.eq(sequence(), ["SEQUENCE:0"], "a new task")
+    for method, path, body, want in (("PATCH", url, {"summary": "Count edits (1)"}, 1),
+                                     ("PATCH", url, {"summary": "Count edits (1)"}, 1),
+                                     ("POST", f"{url}/complete", None, 2), ("POST", f"{url}/uncomplete", None, 3)):
+        if t.status(u1.api(method, path, json=body), 200):
+            t.eq(sequence(), [f"SEQUENCE:{want}"], f"after {method} {body or path.rpartition('/')[2]}")
+
+
+def test_reminders(t, e2e, u1, tk):
+    """reminders count from the due date (RELATED=END), need one, are replaced by PATCH and capped at 10"""
+    def rem(r):
+        return [(x["related"], x["offset_seconds"], x["at"], x["editable"]) for x in r.jdict().get("reminders") or []]
+
+    def triggers(task):
+        lines = ical_lines(dav_get(t, u1, f"{tk.col}{task['id']}.ics")[0])
+        return sorted(x for x in lines if x.startswith("TRIGGER"))
+
+    r = u1.api("POST", tasks_url(tk.list), json={"summary": "Pay rent", "due": "2030-05-04T10:00:00Z",
+                                                 "reminders": [{"offset_seconds": -1800}]})
+    if not t.status(r, 201):
+        return
+    task, url = r.jdict(), task_url(tk.list, r.jdict()["id"])
+    t.eq(rem(r), [("end", -1800, None, True)], "the create answer")
+    t.eq(triggers(task), ["TRIGGER;RELATED=END:-PT30M"], "a DAV client gets it relative to the due date")
+    if t.status(u1.api("PATCH", url, json={"summary": "Pay the rent"}), 200):
+        t.eq(rem(u1.api("GET", url)), [("end", -1800, None, True)], "a PATCH without reminders keeps them")
+    r = u1.api("PATCH", url, json={"reminders": [{"offset_seconds": 0}, {"offset_seconds": -86400}]})
+    if t.status(r, 200):
+        t.eq(sorted(x[1] for x in rem(r)), [-86400, 0], "an array replaces them")
+        t.eq(triggers(task), ["TRIGGER;RELATED=END:-P1D", "TRIGGER;RELATED=END:PT0S"])
+    # The limit counts entries, on create and on update.
+    many = [{"offset_seconds": -60 * i} for i in range(1, 12)]
+    for r in (u1.api("PATCH", url, json={"reminders": many}),
+              u1.api("POST", tasks_url(tk.list), json={"summary": "Too many", "due": "2030-05-04T10:00:00Z", "reminders": many})):
+        if t.status(r, 400, msg="11 reminders"):
+            t.eq(r.jmsg(), "reminders must contain at most 10 entries")
+    t.eq(len(rem(u1.api("GET", url))), 2, "a refused PATCH changes nothing")
+    if t.status(u1.api("PATCH", url, json={"reminders": many[:10]}), 200, msg="10 reminders"):
+        t.eq(len(rem(u1.api("GET", url))), 10)
+    if t.status(u1.api("PATCH", url, json={"reminders": []}), 200):
+        t.eq(triggers(task), [], "[] removes them")
+
+    # An all-day task: 09:00 on the due day is 9 h after its start of day.
+    r = u1.api("POST", tasks_url(tk.list), json={"summary": "All day", "due": "2030-05-05", "due_all_day": True,
+                                                 "reminders": [{"offset_seconds": 32400}]})
+    if t.status(r, 201):
+        t.eq(triggers(r.jdict()), ["TRIGGER;RELATED=END:PT9H"])
+
+    # Without a due date only an absolute reminder makes sense.
+    r = u1.api("POST", tasks_url(tk.list), json={"summary": "Undated", "reminders": [{"offset_seconds": -1800}]})
+    if t.status(r, 400, msg="an offset without a due date"):
+        t.eq(r.jmsg(), "A reminder needs a due date")
+    at = (datetime.now(timezone.utc) + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    r = u1.api("POST", tasks_url(tk.list), json={"summary": "Undated", "reminders": [{"at": at}]})
+    if t.status(r, 201, msg="an absolute reminder without a due date"):
+        t.eq(rem(r), [(None, None, at, True)])
+        r = u1.api("PATCH", task_url(tk.list, r.jdict()["id"]), json={"reminders": [{"at": at}, {"offset_seconds": -60}]})
+        if t.status(r, 400, msg="adding an offset to an undated task"):
+            t.eq(r.jmsg(), "A reminder needs a due date")
 
 
 # --- E11: sync ------------------------------------------------------------------------------

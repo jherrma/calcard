@@ -26,8 +26,9 @@ def _is_loopback(host: str) -> bool:
 class FeedServer:
     def __init__(self, cfg: Config):
         self.cfg = cfg
-        self.files: dict[str, tuple[bytes, str]] = {}
+        self.files: dict[str, tuple[bytes, str, str]] = {}  # content, content type, ETag
         self.hits: Counter[str] = Counter()
+        self.last_headers: dict[str, dict[str, str]] = {}
         self.url = ""
         self.unavailable = ""
         self._httpd: ThreadingHTTPServer | None = None
@@ -84,10 +85,11 @@ class FeedServer:
             self._httpd = None
 
     # --- content ----------------------------------------------------------------
-    def put(self, name: str, content: str, ctype: str = "text/calendar; charset=utf-8") -> None:
-        """Publish (or replace) a file."""
+    def put(self, name: str, content: str, ctype: str = "text/calendar; charset=utf-8", etag: str = "") -> None:
+        """Publish (or replace) a file. With an ETag the feed is conditional:
+        a GET with that If-None-Match is answered 304."""
         with self._lock:
-            self.files[name] = (content.encode(), ctype)
+            self.files[name] = (content.encode(), ctype, etag)
 
     def rm(self, name: str) -> None:
         """Make the file 404."""
@@ -99,6 +101,11 @@ class FeedServer:
         with self._lock:
             return self.hits[name]
 
+    def request_header(self, name: str, header: str) -> str:
+        """A request header of the last GET for NAME ('' when it was not sent)."""
+        with self._lock:
+            return self.last_headers.get(name, {}).get(header.lower(), "")
+
     def _handler(self):
         feed = self
 
@@ -107,12 +114,20 @@ class FeedServer:
                 name = self.path.split("?", 1)[0].lstrip("/")
                 with feed._lock:
                     feed.hits[name] += 1
+                    feed.last_headers[name] = {k.lower(): v for k, v in self.headers.items()}
                     entry = feed.files.get(name)
                 if entry is None:
                     self.send_error(404)
                     return
-                body, ctype = entry
+                body, ctype, etag = entry
+                if etag and self.headers.get("If-None-Match") == etag:
+                    self.send_response(304)
+                    self.send_header("ETag", etag)
+                    self.end_headers()
+                    return
                 self.send_response(200)
+                if etag:
+                    self.send_header("ETag", etag)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()

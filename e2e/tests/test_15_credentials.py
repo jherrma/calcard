@@ -2,11 +2,13 @@
 dedicated CalDAV / CardDAV credentials (own username, read or read-write)."""
 
 import re
+import time
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 
 import pytest
 
-from harness.data import PROPFIND_PRINCIPAL, ics_event, vcard
+from harness.data import PROPFIND_PRINCIPAL, ics_event, proppatch_displayname, vcard
 
 DESCRIPTION = "app passwords, CalDAV/CardDAV credentials: CRUD, scopes, revocation"
 
@@ -265,17 +267,46 @@ def test_caldav_dup(t, u1, u2, st):
              msg="credential usernames are unique across accounts")
 
 
-def test_caldav_expired(t, e2e, u1):
-    """CalDAV credential: expired credential is rejected"""
-    u, pw = e2e.cred_user("calexp"), f"Expired_{e2e.run_id}"
-    r = u1.api("POST", "/caldav-credentials/", json={"name": "expired", "username": u, "password": pw,
-                                                     "permission": "read", "expires_at": "2020-01-01T00:00:00Z"})
-    if r.status == 400:
-        return  # refusing a past expiry up front is fine too
+def test_dav_cred_expires(t, e2e, u1):
+    """CalDAV / CardDAV credential: it works until its expiry and is rejected (401) after it"""
+    # The expiry counts on the server's clock, so take "now" from its Date header.
+    now = parsedate_to_datetime(e2e.raw("GET", "/health").hdr("Date"))
+    expires = (now + timedelta(seconds=4)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    creds = []
+    for kind in ("caldav", "carddav"):
+        u, pw = e2e.cred_user(f"{kind[:4]}exp"), f"Expiring_{e2e.run_id}"
+        r = u1.api("POST", f"/{kind}-credentials/", json={"name": "expiring", "username": u, "password": pw,
+                                                          "permission": "read", "expires_at": expires})
+        if not t.status(r, 201, msg=f"{kind}: an expiry a few seconds ahead"):
+            continue
+        e2e.defer(f"revoke {kind} credential {u}", e2e.cleanup_api, u1, "DELETE",
+                  f"/{kind}-credentials/{r.jdict().get('id')}")
+        if t.status(_probe(e2e, u, pw, "/dav/"), 207, msg=f"{kind}: before the expiry"):
+            creds.append((kind, u, pw))
+    time.sleep(5)
+    for kind, u, pw in creds:
+        t.status(_probe(e2e, u, pw, "/dav/"), 401, msg=f"{kind}: after the expiry")
+
+
+def test_caldav_rw(t, e2e, u1):
+    """CalDAV credential: read-write may write events"""
+    u, pw = e2e.cred_user("calrw"), f"ReadWrite_{e2e.run_id}"
+    r = u1.api("POST", "/caldav-credentials/", json={"name": "e2e cal rw", "username": u, "password": pw,
+                                                     "permission": "read-write"})
     if not t.status(r, 201):
         return
     e2e.defer(f"revoke CalDAV credential {u}", e2e.cleanup_api, u1, "DELETE", f"/caldav-credentials/{r.jdict().get('id')}")
-    t.status(_probe(e2e, u, pw, "/dav/"), 401, msg="an expired credential must not authenticate")
+    t.json(r, "permission", "read-write")
+    cal = u1.mk_calendar(e2e.uniq("cred-cal"))
+    uid = e2e.uniq("calcred-event")
+    path = f"{u1.home_cal}{cal['path']}/{uid}.ics"
+    r = _probe(e2e, u, pw, path, "PUT", ics=ics_event(uid, "Calcred Event", "20300101T100000Z", "20300101T110000Z"))
+    if not t.status(r, 201, msg="PUT with a read-write credential"):
+        return
+    r = u1.dav("GET", path)
+    if t.status(r, 200, msg="the owner reads the event written with the credential"):
+        t.contains(r, "SUMMARY:Calcred Event")
+    t.status(_probe(e2e, u, pw, path, "DELETE"), 204, msg="DELETE with a read-write credential")
 
 
 def test_dav_cred_validation(t, e2e, u1):
@@ -375,6 +406,33 @@ def test_carddav_rw(t, e2e, u1, st):
         return
     r = u1.api("GET", "/contacts/search?q=Cardcred")
     t.contains(r, uid, "the contact written with the credential must be visible to the owner")
+
+
+def test_carddav_readonly(t, e2e, u1):
+    """CardDAV credential: read-only may read, not write"""
+    u, pw = e2e.cred_user("cardro"), f"ReadOnly_{e2e.run_id}"
+    r = u1.api("POST", "/carddav-credentials/", json={"name": "e2e card ro", "username": u, "password": pw,
+                                                      "permission": "read"})
+    if not t.status(r, 201):
+        return
+    e2e.defer(f"revoke CardDAV credential {u}", e2e.cleanup_api, u1, "DELETE",
+              f"/carddav-credentials/{r.jdict().get('id')}")
+    t.json(r, "permission", "read")
+    ab = u1.mk_addressbook(e2e.uniq("cred-ro-book"))
+    col, uid = f"{u1.home_ab}{ab['Path']}/", e2e.uniq("cardro-contact")
+    card = f"{col}{uid}.vcf"
+    if not t.status(u1.dav("PUT", card, vcf=vcard(uid, "Cardro Contact")), 201):
+        return
+    t.status(_probe(e2e, u, pw, card, "GET"), 200, msg="read-only credential may GET")
+    t.status(_probe(e2e, u, pw, card, "PUT", vcf=vcard(uid, "Overwritten")), 403, msg="read-only credential must not PUT")
+    t.status(_probe(e2e, u, pw, f"{col}{uid}-new.vcf", "PUT", vcf=vcard(f"{uid}-new", "New")), 403,
+             msg="read-only credential must not PUT a new card")
+    t.status(_probe(e2e, u, pw, card, "DELETE"), 403, msg="read-only credential must not DELETE")
+    t.status(_probe(e2e, u, pw, col, "PROPPATCH", xml=proppatch_displayname("hijack")), 403,
+             msg="read-only credential must not PROPPATCH")
+    r = u1.api("GET", f"/addressbooks/{ab['UUID']}/contacts")
+    t.jq(r, lambda j: [c["formatted_name"] for c in j["Contacts"]] == ["Cardro Contact"], "the book must be untouched")
+    t.json(u1.api("GET", f"/addressbooks/{ab['UUID']}"), "Name", e2e.uniq("cred-ro-book"))
 
 
 def test_carddav_scope(t, e2e, u1, st):

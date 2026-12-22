@@ -6,9 +6,8 @@ from urllib.parse import unquote
 
 import pytest
 
-from harness.checks import known
-from harness.data import PROPFIND_LIST, ics_calendar, ics_event, ics_vevent, ics_vtodo
-from harness.xml import evaluate, lp
+from harness.data import PROPFIND_LIST, ical_lines, ics_calendar, ics_event, ics_vevent, ics_vtodo, sync_body, vcard
+from harness.xml import el, evaluate, lp, xstr
 
 DESCRIPTION = "calendar/contact import (body, JSON, multipart, duplicates) and export"
 
@@ -30,39 +29,40 @@ def _ics_two(tag: str) -> str:
             "END:VCALENDAR\r\n")
 
 
-def _summaries(u, cal_uuid) -> str:
-    """Sorted summaries of the calendar's events in 2030, '|'-joined."""
+def _summaries(t, u, cal_uuid):
+    """Sorted summaries of the calendar's events in 2030, '|'-joined; None with a failure recorded when the list fails."""
     r = u.api("GET", f"/calendars/{cal_uuid}/events?start=2030-01-01T00:00:00Z&end=2031-01-01T00:00:00Z&expand=false")
-    try:
-        return "|".join(sorted(e["summary"] for e in r.json()["events"]))
-    except (TypeError, KeyError):
-        return ""
+    if not t.status(r, 200, msg="listing the calendar's events") or not t.jq(r, lambda j: isinstance(j["events"], list)):
+        return None
+    return "|".join(sorted(e["summary"] for e in r.json()["events"]))
 
 
 def _import(u, cal_uuid, ics, query=""):
     return u.api("POST", f"/calendars/{cal_uuid}/import{query}", data=ics, ctype="text/calendar")
 
 
-def test_cal_body(t, e2e, u1, imp):
+def test_cal_body(t, e2e, u1, imp, st):
     """calendar import from a text/calendar body"""
     r = _import(u1, imp.cal["uuid"], _ics_two(e2e.run_id))
     if not t.status(r, 200):
         return
+    st.cal_imported = True
     t.json(r, "total", 2)
     t.json(r, "imported", 2)
     t.json(r, "failed", 0)
-    t.eq(_summaries(u1, imp.cal["uuid"]), f"Imported one {e2e.run_id}|Imported two {e2e.run_id}",
+    t.eq(_summaries(t, u1, imp.cal["uuid"]), f"Imported one {e2e.run_id}|Imported two {e2e.run_id}",
          "both events must be listed")
 
 
-def test_cal_skip(t, e2e, u1, imp):
+def test_cal_skip(t, e2e, u1, imp, st):
     """re-import skips duplicates by UID (default)"""
+    t.need(st, "cal_imported")
     r = _import(u1, imp.cal["uuid"], _ics_two(e2e.run_id))
     if not t.status(r, 200):
         return
     t.json(r, "imported", 0)
     t.json(r, "skipped", 2)
-    t.eq(_summaries(u1, imp.cal["uuid"]), f"Imported one {e2e.run_id}|Imported two {e2e.run_id}",
+    t.eq(_summaries(t, u1, imp.cal["uuid"]), f"Imported one {e2e.run_id}|Imported two {e2e.run_id}",
          "no duplicates may appear")
 
 
@@ -73,7 +73,7 @@ def test_cal_replace(t, e2e, u1, imp):
     if not t.status(r, 200):
         return
     t.json(r, "imported", 2)
-    t.eq(_summaries(u1, imp.cal["uuid"]), f"Imported two {e2e.run_id}|Replaced one {e2e.run_id}",
+    t.eq(_summaries(t, u1, imp.cal["uuid"]), f"Imported two {e2e.run_id}|Replaced one {e2e.run_id}",
          "the replaced event carries the new summary, no duplicate")
 
 
@@ -90,7 +90,7 @@ def test_cal_json_multipart(t, e2e, u1):
     if not t.status(r, 200):
         return
     t.json(r, "imported", 1)
-    t.eq(_summaries(u1, cal2["uuid"]), "From JSON|From upload")
+    t.eq(_summaries(t, u1, cal2["uuid"]), "From JSON|From upload")
 
 
 def test_cal_invalid(t, u1, imp):
@@ -101,14 +101,41 @@ def test_cal_invalid(t, u1, imp):
     t.status(u1.api("POST", f"/calendars/{c}/import", json='{"data":""}'), 400, msg="empty data")
 
 
-def test_cal_foreign(t, e2e, u1, u2, imp):
-    """calendar import into a foreign calendar is refused"""
-    r = _import(u2, imp.cal["uuid"], ics_event(e2e.uniq("intruder"), "Intruder", "20300501T090000Z", "20300501T100000Z"))
-    if not t.status(r, 404):
+def test_cal_duplicate(t, e2e, u1):
+    """duplicate_handling=duplicate stores a second copy under a new UID"""
+    cal, tag = u1.mk_calendar(e2e.uniq("import-dup")), e2e.uniq("dup")
+    ics = _ics_two(tag)
+    for query, n in (("", 2), ("?duplicate_handling=duplicate", 2)):
+        r = _import(u1, cal["uuid"], ics, query)
+        if not t.status(r, 200) or not t.json(r, "imported", n, f"import {query or 'into the empty calendar'}"):
+            return
+    one, two = f"Imported one {tag}", f"Imported two {tag}"
+    t.eq(_summaries(t, u1, cal["uuid"]), f"{one}|{one}|{two}|{two}", "every event is there twice")
+    r = u1.api("GET", f"/calendars/{cal['uuid']}/export")
+    uids = [line[4:] for line in ical_lines(r.text) if line.startswith("UID:")]
+    t.eq(len(set(uids)), 4, f"four different UIDs: {uids}")
+    t.true({f"{tag}-1@e2e", f"{tag}-2@e2e"} <= set(uids), f"the originals keep theirs: {uids}")
+
+
+# More than one write batch of the server (200 objects), and not a multiple of it.
+MANY = 450
+
+
+def test_cal_many(t, e2e, u1):
+    """an import of several hundred events stores every one of them"""
+    cal, tag = u1.mk_calendar(e2e.uniq("import-many")), e2e.uniq("many")
+    names = [f"Event {i:03d}" for i in range(MANY)]
+    r = _import(u1, cal["uuid"], ics_calendar(*(ics_vevent(f"{tag}-{i}@e2e", name, "20300601T100000Z", "20300601T110000Z")
+                                                for i, name in enumerate(names))))
+    if not t.status(r, 200):
         return
-    t.not_contains(r, '"imported":1')
-    t.eq(_summaries(u1, imp.cal["uuid"]), f"Imported two {e2e.run_id}|Replaced one {e2e.run_id}",
-         "nothing may land in U1's calendar")
+    t.eq((r.jdict().get("total"), r.jdict().get("imported"), r.jdict().get("failed")), (MANY, MANY, 0),
+         "total, imported, failed")
+    t.eq(_summaries(t, u1, cal["uuid"]), "|".join(names), "every event is stored, once")
+    # The sync log knows them too: a DAV client gets every one.
+    r = u1.dav("REPORT", f"{u1.home_cal}{cal['path']}/", depth=1, xml=sync_body())
+    if t.status(r, 207):
+        t.xpath_count(r, lp("response"), MANY, "objects in an initial sync")
 
 
 def test_cal_overrides(t, e2e, u1):
@@ -235,8 +262,8 @@ def test_cal_component_skip(t, e2e, u1):
              f"{cal['name']}: the skipped item and the reason")
     r = u1.api("GET", f"/calendars/{tasks['uuid']}/tasks?status=all")
     t.jq(r, lambda j: [x["uid"] for x in j["tasks"]] == [f"{tag}-todo@e2e"], "the task list holds the task only")
-    t.eq(_summaries(u1, tasks["uuid"]), "", "and no event")
-    t.eq(_summaries(u1, events["uuid"]), f"Imported meeting {tag}", "the event calendar holds the event only")
+    t.eq(_summaries(t, u1, tasks["uuid"]), "", "and no event")
+    t.eq(_summaries(t, u1, events["uuid"]), f"Imported meeting {tag}", "the event calendar holds the event only")
 
     r = u1.api("GET", f"/calendars/{tasks['uuid']}/export")
     if t.status(r, 200, msg="export of a task list"):
@@ -245,8 +272,9 @@ def test_cal_component_skip(t, e2e, u1):
         t.not_contains(r, "BEGIN:VEVENT")
 
 
-def test_cal_roundtrip(t, e2e, u1, imp):
+def test_cal_roundtrip(t, e2e, u1, imp, st):
     """export → import round trip preserves UIDs and summaries"""
+    t.need(st, "cal_imported")
     r = u1.api("GET", f"/calendars/{imp.cal['uuid']}/export")
     if not t.status(r, 200):
         return
@@ -256,7 +284,7 @@ def test_cal_roundtrip(t, e2e, u1, imp):
     if not t.status(r, 200):
         return
     t.json(r, "failed", 0)
-    t.eq(_summaries(u1, rt["uuid"]), _summaries(u1, imp.cal["uuid"]), "re-imported calendar must match the original")
+    t.eq(_summaries(t, u1, rt["uuid"]), _summaries(t, u1, imp.cal["uuid"]), "re-imported calendar must match the original")
     r = u1.api("GET", f"/calendars/{rt['uuid']}/export")
     t.contains(r, f"UID:{e2e.run_id}-1@e2e", "UIDs survive the round trip")
 
@@ -268,12 +296,13 @@ def _vcf_two(tag: str) -> str:
             "TEL;TYPE=cell:+49 30 1234567\r\nEND:VCARD\r\n")
 
 
-def test_vcf(t, e2e, u1, u2, imp):
+def test_vcf(t, e2e, u1, u2, imp, st):
     """contact import from a text/vcard body"""
     ab = imp.ab["UUID"]
     r = u1.api("POST", f"/addressbooks/{ab}/import", data=_vcf_two(e2e.run_id), ctype="text/vcard")
     if not t.status(r, 200):
         return
+    st.vcf_imported = True
     t.json(r, "total", 2)
     t.json(r, "imported", 2)
     r = u1.api("GET", f"/addressbooks/{ab}/contacts?limit=100")
@@ -287,8 +316,9 @@ def test_vcf(t, e2e, u1, u2, imp):
     t.status(r, 404, msg="U2 importing into U1's address book")
 
 
-def test_vcf_export(t, e2e, u1, u2, imp):
+def test_vcf_export(t, e2e, u1, u2, imp, st):
     """address book export contains the contacts"""
+    t.need(st, "vcf_imported")
     ab = imp.ab["UUID"]
     r = u1.api("GET", f"/addressbooks/{ab}/export")
     if not t.status(r, 200):
@@ -300,6 +330,60 @@ def test_vcf_export(t, e2e, u1, u2, imp):
     r = u2.api("GET", f"/addressbooks/{ab}/export")
     t.status(r, 404, msg="U2 exporting U1's address book")
     t.not_contains(r, f"Ada Import{e2e.run_id}")
+
+
+def test_vcf_duplicates(t, e2e, u1):
+    """contact import: replace overwrites by UID (same CardDAV URL, new ETag), duplicate stores a copy under a new UID"""
+    ab, tag = u1.mk_addressbook(e2e.uniq("import-dup-book")), e2e.run_id
+    path, uid = f"/addressbooks/{ab['UUID']}", f"{tag}-dup"
+
+    def imp_card(name, query):
+        return u1.api("POST", f"{path}/import{query}", data=vcard(uid, name), ctype="text/vcard")
+
+    def contacts():
+        r = u1.api("GET", f"{path}/contacts?limit=100")
+        return r.jdict().get("Contacts") or [] if t.status(r, 200) else []
+
+    def members():
+        """href → ETag of the book's cards over CardDAV."""
+        r = u1.dav("REPORT", f"{u1.home_ab}{ab['Path']}/", depth=1, xml=sync_body())
+        t.status(r, 207)
+        return {xstr(x, f"string({el('href')})"): xstr(x, "string(.//*[local-name()='getetag'])")
+                for x in evaluate(r, lp("response")) or []}
+
+    # A client's own file name, which the import could not derive from the UID.
+    if not t.status(u1.dav("PUT", f"{u1.home_ab}{ab['Path']}/client-name.vcf", vcf=vcard(uid, "First Version")), 201):
+        return
+    first = members()
+    r = imp_card("Second Version", "?duplicate_handling=replace")
+    if t.status(r, 200):
+        t.json(r, "imported", 1, "replace counts as imported")
+    now = contacts()
+    t.eq([(c["uid"], c["formatted_name"]) for c in now], [(uid, "Second Version")], "replaced, not added")
+    second = members()
+    t.eq(list(second), list(first), "a CardDAV client sees an update at the same URL")
+    t.ne(second, first, "with a new ETag")
+    r = imp_card("Third Version", "?duplicate_handling=duplicate")
+    if t.status(r, 200):
+        t.json(r, "imported", 1, "a duplicate counts as imported")
+    now = contacts()
+    t.eq(sorted(c["formatted_name"] for c in now), ["Second Version", "Third Version"], "the copy stands next to the original")
+    t.eq(len({c["uid"] for c in now}), 2, "under a UID of its own")
+
+
+def test_vcf_many(t, e2e, u1):
+    """an import of several hundred contacts stores every one of them"""
+    ab, tag = u1.mk_addressbook(e2e.uniq("import-many-book")), e2e.uniq("manyc")
+    names = [f"Person {i:03d}" for i in range(MANY)]
+    r = u1.api("POST", f"/addressbooks/{ab['UUID']}/import", ctype="text/vcard",
+               data="".join(vcard(f"{tag}-{i}", name) for i, name in enumerate(names)))
+    if not t.status(r, 200):
+        return
+    t.eq((r.jdict().get("total"), r.jdict().get("imported"), r.jdict().get("failed")), (MANY, MANY, 0),
+         "total, imported, failed")
+    r = u1.api("GET", f"/addressbooks/{ab['UUID']}/export")
+    if t.status(r, 200):
+        t.eq(sorted(line[3:] for line in ical_lines(r.text) if line.startswith("FN:")), names, "every contact is stored, once")
 
 
 def test_vcf_invalid(t, e2e, u1):

@@ -250,7 +250,14 @@ class TestCtx:
             return True
         return self.fail(f"{msg + ': ' if msg else ''}expected a {cls[:1]}xx status, got {r.status or '000'}", r)
 
+    def _answered(self, r: Resp, msg: str) -> bool:
+        """A negative check proves nothing when the request itself failed
+        (status 0: connection refused, timeout), so that is a failure."""
+        return True if r.status else self.fail(f"{msg + ': ' if msg else ''}the request got no answer", r)
+
     def status_not(self, r: Resp, *codes: int, msg: str = "") -> bool:
+        if not self._answered(r, msg):
+            return False
         if r.status not in codes:
             return True
         return self.fail(f"{msg + ': ' if msg else ''}status must not be {r.status}", r)
@@ -279,9 +286,11 @@ class TestCtx:
         return True if ok else self.fail(msg, r)
 
     def nonempty(self, r: Resp, path: str, msg: str = "") -> bool:
+        """The JSON value at PATH is there and is not empty: null, false, 0,
+        "", [] and {} all fail."""
         body = r.json()
         got = jpath(body, path) if body is not NOT_JSON else None
-        if not (got is None or got is False or got == ""):
+        if got:
             return True
         return self.fail(msg or f"expected non-empty .{path}", r)
 
@@ -294,8 +303,14 @@ class TestCtx:
         return self.fail(msg or f"body should contain '{needle}'", r)
 
     def not_contains(self, r: Resp, needle: str, msg: str = "") -> bool:
+        """The body does not hold NEEDLE. Fails too when there is no answer or
+        a 5xx: such a body lacks everything, so its silence proves nothing."""
         if not needle:
             return self.fail(f"test bug: not_contains() needs a non-empty needle ({msg or 'no message'})")
+        if not self._answered(r, msg):
+            return False
+        if r.status >= 500:
+            return self.fail(f"{msg + ': ' if msg else ''}got HTTP {r.status}, so the missing '{needle}' proves nothing", r)
         if needle not in r.text:
             return True
         return self.fail(msg or f"body must not contain '{needle}'", r)
@@ -321,6 +336,8 @@ class TestCtx:
         return self.fail(msg or f"header {name}: expected '{value}', got '{v}'", r)
 
     def header_absent(self, r: Resp, name: str, msg: str = "") -> bool:
+        if not self._answered(r, msg):
+            return False
         if not r.hdr(name):
             return True
         return self.fail(msg or f"header {name} must be absent, got '{r.hdr(name)}'", r)

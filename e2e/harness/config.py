@@ -215,6 +215,21 @@ class Config:
         )
 
 
+def expected_skips() -> set[str] | None:
+    """E2E_EXPECT_SKIPS: the tests (<suite>/<function>) that may be skipped;
+    any other SKIP fails the run. ``none`` allows no skip at all. None when
+    unset or empty: a SKIP never fails the run."""
+    names = split_list(os.environ.get("E2E_EXPECT_SKIPS"))
+    if not names:
+        return None
+    return set() if names == ["none"] else set(names)
+
+
+def strict_cleanup() -> bool:
+    """E2E_STRICT_CLEANUP (or E2E_STRICT): data the run could not remove fails it."""
+    return is_true(os.environ.get("E2E_STRICT_CLEANUP")) or strict_mode()
+
+
 def strict_mode() -> bool:
     """E2E_STRICT: known server bugs count as ordinary failures."""
     return is_true(os.environ.get("E2E_STRICT"))

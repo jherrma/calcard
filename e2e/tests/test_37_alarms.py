@@ -3,9 +3,9 @@
 events over REST (create, read back, update, VALARMs written by a DAV client).
 
 Every event lies a few hours from *now* (the alarms API is a rolling window, so
-nothing fixed in 2030 could appear in it) and is a timed UTC event: no all-day
-or floating item, whose trigger would depend on the owner's time zone. The
-margins are hours, so the suite gives the same result at any time of day.
+nothing fixed in 2030 could appear in it) and is a timed UTC event; the two
+tests with all-day events, whose triggers depend on the owner's time zone, say
+which zone that is. The margins are hours, so the suite gives the same result at any time of day.
 Alarms are found by the UID of the event the test created, so other alarms of
 the shared users (another suite, an earlier run) never matter."""
 
@@ -24,8 +24,9 @@ DESCRIPTION = "/alarms/upcoming, /alarms/acknowledge, event `reminders` (REST + 
 pytestmark = pytest.mark.usefixtures("u1", "u2")
 
 ALARM_KEYS = {"key", "trigger_at", "uid", "recurrence_id", "alarm_index", "action", "description", "object_type",
-              "object_id", "calendar_id", "calendar_uuid", "calendar_name", "calendar_color", "summary", "location",
+              "object_id", "address_book_uuid", "calendar_id", "calendar_uuid", "calendar_name", "calendar_color", "summary", "location",
               "all_day", "start", "start_date", "end", "due", "due_date"}
+CONTACT_DATE_KEYS = {"address_book_uuid"}  # only on a server with contact dates (#254, after v1.2.0)
 LIST_KEYS = {"alarms", "count", "from", "until", "server_time", "truncated"}
 REMINDER_KEYS = {"index", "action", "related", "offset_seconds", "at", "editable"}
 HEX32 = re.compile(r"[0-9a-f]{32}")
@@ -44,7 +45,9 @@ def al(e2e, u1, u2):
         raise SetupFailed(f"sharing the alarm calendar with {u2.key} failed (HTTP {r.status})", r)
     e2e.defer("revoke alarm calendar share", e2e.cleanup_api, u1, "DELETE",
               f"/calendars/{shared['uuid']}/shares/{r.jdict()['id']}")
-    return SimpleNamespace(shared=shared, private=private)
+    has_dates = u1.api("GET", "/contact-dates/upcoming").status != 404
+    return SimpleNamespace(shared=shared, private=private,
+                           alarm_keys=ALARM_KEYS if has_dates else ALARM_KEYS - CONTACT_DATE_KEYS)
 
 
 # --- helpers --------------------------------------------------------------------
@@ -104,7 +107,7 @@ def test_auth_required(t, e2e):
     t.status(e2e.anon("GET", "/alarms/upcoming", bearer="not-a-token"), 401)
 
 
-def test_shape_and_defaults(t, u1):
+def test_shape_and_defaults(t, u1, al):
     """upcoming: raw JSON shape, from = now - 24 h, until = now + 24 h, no-store"""
     r = upcoming(u1)
     if not t.status(r, 200):
@@ -124,7 +127,7 @@ def test_shape_and_defaults(t, u1):
     t.eq(srv - frm, timedelta(hours=24), "from = server_time - 24 h")
     t.eq(until - srv, timedelta(hours=24), "until defaults to server_time + 24 h")
     for a in j["alarms"]:
-        t.eq(set(a), ALARM_KEYS, "every alarm carries exactly the documented keys")
+        t.eq(set(a), al.alarm_keys, "every alarm carries exactly the documented keys")
 
 
 def test_until_rules(t, u1):
@@ -186,6 +189,8 @@ def test_rest_reminder_in_upcoming(t, e2e, u1, al, st):
         return
     a = found[0]
     st.key = a["key"]
+    t.eq(set(a), al.alarm_keys, "the alarm carries exactly the documented keys")
+    t.eq(a.get("address_book_uuid"), None, "address_book_uuid is for contact dates only")
     t.true(isinstance(a["key"], str) and HEX32.fullmatch(a["key"]), f"key is 32 lowercase hex characters: {a['key']!r}", r)
     t.eq(a["trigger_at"], iso(start - timedelta(minutes=15)), "trigger_at = start - 15 min (UTC, Z)")
     t.eq(a["object_type"], "event")
@@ -281,6 +286,38 @@ def test_reminder_validation(t, e2e, u1, al):
     if t.status(r, 200):
         t.jq(r, lambda j: not [e for e in j["events"] or [] if e["summary"] == base["summary"]],
              "a refused create stores nothing")
+
+
+def test_reminder_limit(t, e2e, u1, al):
+    """reminders: 10 are accepted, 11 different ones are refused on create and on update"""
+    start = now_utc() + timedelta(hours=7)
+    many = [{"offset_seconds": -60 * i} for i in range(1, 12)]
+    text = "reminders must contain at most 10 entries"
+    r = u1.api("POST", f"/calendars/{al.private['uuid']}/events", json={
+        "summary": f"Eleven {e2e.run_id}", "start": iso(start), "end": iso(start + timedelta(hours=1)),
+        "timezone": "UTC", "all_day": False, "reminders": many})
+    if t.status(r, 400, msg="create with 11"):
+        t.eq(r.jmsg(), text)
+    ev = mk_ev(u1, al.private, f"Ten {e2e.run_id}", start, reminders=many[:10])
+    t.eq(len(ev["reminders"]), 10, "ten are stored")
+    r = u1.api("PATCH", ev_url(al.private, ev), json={"reminders": many})
+    if t.status(r, 400, msg="update to 11"):
+        t.eq(r.jmsg(), text)
+    t.jq(u1.api("GET", ev_url(al.private, ev)), lambda j: len(j["reminders"]) == 10, "the refused update changes nothing")
+
+
+def test_all_day_shift(t, e2e, u1, al):
+    """moving an all-day event to another date moves its absolute reminder by as many days"""
+    day = now_utc().replace(hour=0, minute=0, second=0) + timedelta(days=30)
+    at = day - timedelta(hours=6)
+    ev = u1.mk_event(al.private["uuid"], f"All day {e2e.run_id}", iso(day), iso(day + timedelta(days=1)), all_day=True,
+                     reminders=[{"at": iso(at)}, {"offset_seconds": 32400}])
+    r = u1.api("PATCH", ev_url(al.private, ev), json={"start": iso(day + timedelta(days=3)), "all_day": True,
+                                                      "end": iso(day + timedelta(days=4))})
+    if t.status(r, 200):
+        # The zone of u1 is not set (UTC), so three days are 72 hours.
+        t.jq(r, lambda j: sorted((x["at"] or "", x["offset_seconds"]) for x in j["reminders"])
+             == [("", 32400), (iso(at + timedelta(days=3)), None)], "the absolute one shifts, the relative one needs no change")
 
 
 def test_update_reminders(t, e2e, u1, al):
@@ -423,6 +460,61 @@ def test_scope_and_isolation(t, e2e, u1, u2, al):
         t.eq(theirs[0]["trigger_at"], mine[0]["trigger_at"])
         t.eq(theirs[0]["calendar_uuid"], al.shared["uuid"])
     t.eq(len(alarms_of(r2, priv["uid"])), 0, "the other user does not see an alarm of an unshared calendar")
+
+
+def test_owner_zone(t, e2e):
+    """an all-day event's reminder counts in the calendar OWNER's time zone, for the sharee too"""
+    owner, sharee = e2e.create_user("UALZ", "E2E Alarm Zone"), e2e.create_user("UALS", "E2E Alarm Sharee")
+    for u, zone in ((owner, "Asia/Tokyo"), (sharee, "UTC")):
+        r = u.api("PATCH", "/users/me/preferences", json={"preferences": {"timezone": zone}})
+        if not t.status(r, 200, msg=f"setting the zone {zone}"):
+            return
+    cal = owner.mk_calendar(e2e.uniq("alarms-zone"))
+    r = owner.api("POST", f"/calendars/{cal['uuid']}/shares", json={"user_identifier": sharee.email, "permission": "read"})
+    if not t.status(r, 201):
+        return
+    day = now_utc().replace(hour=0, minute=0, second=0) + timedelta(days=3)
+    ev = owner.mk_event(cal["uuid"], f"Tokyo day {e2e.run_id}", iso(day), iso(day + timedelta(days=1)), all_day=True,
+                        reminders=[{"offset_seconds": 32400}])
+    for u, who in ((owner, "the owner (Tokyo)"), (sharee, "the sharee (UTC)")):
+        r = upcoming(u, until=iso(day + timedelta(days=1)))
+        if t.status(r, 200):
+            # 09:00 in Tokyo is midnight UTC of the same date.
+            t.eq([(a["trigger_at"], a["all_day"], a["start_date"]) for a in alarms_of(r, ev["uid"])],
+                 [(iso(day), True, f"{day:%Y-%m-%d}")], f"the alarm {who} gets")
+
+
+def test_recurring_series(t, e2e, u1, al):
+    """a series lists one alarm per occurrence, with its recurrence_id, start and a key of its own"""
+    first = now_utc() + timedelta(hours=2)
+    ev = mk_ev(u1, al.private, f"Series {e2e.run_id}", first, recurrence={"frequency": "DAILY", "count": 5},
+               reminders=[{"offset_seconds": -900}])
+    r = upcoming(u1, until=iso(now_utc() + timedelta(hours=60)))
+    if not t.status(r, 200):
+        return
+    found, starts = alarms_of(r, ev["uid"]), [first + timedelta(days=i) for i in range(3)]
+    t.eq([(a["recurrence_id"], a["trigger_at"], a["start"], a["end"], a["object_id"]) for a in found],
+         [(basic(s), iso(s - timedelta(minutes=15)), iso(s), iso(s + timedelta(hours=1)), ev["id"]) for s in starts],
+         "the occurrences within 60 h")
+    t.eq(len({a["key"] for a in found}), len(found), "with different keys")
+    if len(found) == 3 and t.status(u1.api("POST", "/alarms/acknowledge", json={"keys": [found[1]["key"]]}), 204):
+        r = upcoming(u1, until=iso(now_utc() + timedelta(hours=60)))
+        t.eq([a["recurrence_id"] for a in alarms_of(r, ev["uid"])], [basic(starts[0]), basic(starts[2])],
+             "acknowledging one occurrence leaves the others")
+
+
+def test_task_alarm(t, e2e, u1):
+    """a task's reminder is listed with object_type task and its due date"""
+    tasks = u1.mk_calendar(e2e.uniq("alarms-tasks"), kind="tasks")
+    due = now_utc() + timedelta(hours=5)
+    r = u1.api("POST", f"/calendars/{tasks['uuid']}/tasks", json={"summary": f"Task alarm {e2e.run_id}", "due": iso(due),
+                                                                  "reminders": [{"offset_seconds": -1800}]})
+    if not t.status(r, 201):
+        return
+    task = r.jdict()
+    t.eq([(a["object_type"], a["object_id"], a["trigger_at"], a["due"], a["due_date"], a["start"])
+          for a in alarms_of(upcoming(u1), task["uid"])],
+         [("task", task["id"], iso(due - timedelta(minutes=30)), iso(due), None, None)], "the task's alarm")
 
 
 def test_acknowledge(t, e2e, u1, u2, al):

@@ -163,13 +163,21 @@ def test_bounds(t, u1, sr):
          "out-of-range event excluded")
 
 
-def test_limit(t, u1, sr):
+def test_limit(t, e2e, u1, sr):
     """limit caps each group and reports has_more / max_limit"""
     r = _sr(u1, f"q={sr.token}&types=events&limit=1")
     if not t.status(r, 200):
         return
     t.jq(r, lambda j: len(j["events"]["items"]) == 1)
     t.json(r, "events.has_more", True)
+    tok = f"Paged{e2e.run_id[-8:]}"  # its own token: the other tests count sr.token's contacts
+    for i in range(3):
+        u1.mk_contact(sr.ab["UUID"], f"{tok} {i}")
+    for query, n, more in (("limit=2", 2, True), ("limit=2&offset=2", 1, False), ("limit=3", 3, False)):
+        r = _sr(u1, f"q={tok}&types=contacts&{query}")
+        if t.status(r, 200):
+            t.eq((len(r.jdict()["contacts"]["items"]), r.jdict()["contacts"]["has_more"]), (n, more),
+                 f"contacts with {query}: (hits, has_more)")
     r = _sr(u1, f"q={sr.token}&limit=1000")
     if not t.status(r, 200):
         return
@@ -180,6 +188,10 @@ def test_invalid(t, e2e, u1, sr):
     """short query is 400, anonymous is 401"""
     t.status(_sr(u1, "q=e"), 400, msg="queries need at least 2 characters")
     t.status(_sr(u1, ""), 400)
+    for start, end in (("2030-02-01", "2030-01-01"), ("2030-01-01", "2030-01-01")):
+        r = _sr(u1, f"q={sr.token}&start={start}T00:00:00Z&end={end}T00:00:00Z")
+        if t.status(r, 400, msg=f"start {start}, end {end}"):
+            t.eq(r.jmsg(), "'end' must be after 'start'")
     t.status(e2e.anon("GET", f"/search?q={sr.token}"), 401)
 
 
