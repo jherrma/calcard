@@ -79,6 +79,26 @@ func TestBuildEventsWindowAndFeb29(t *testing.T) {
 	assert.Contains(t, o[0].ICalData, "TRIGGER:-PT15H")
 }
 
+// Both ends of the window count: a birthday that is today has four events, one
+// that was yesterday or is tomorrow three (#254: one year back, two ahead).
+func TestBuildEventsWindowEndsAreInclusive(t *testing.T) {
+	now := time.Date(2026, 6, 15, 23, 59, 0, 0, time.UTC)
+	years := func(month, day int) []int {
+		objs, err := birthday.BuildEvents([]addressbook.DatedContact{{ContactUUID: "c1", FormattedName: "Jane",
+			ContactDate: addressbook.ContactDate{Label: addressbook.LabelBirthday, IsBirthday: true, Month: month, Day: day}}},
+			addressbook.ReminderNone, now)
+		require.NoError(t, err)
+		out := []int{}
+		for _, o := range objs {
+			out = append(out, o.StartTime.Year())
+		}
+		return out
+	}
+	assert.Equal(t, []int{2025, 2026, 2027, 2028}, years(6, 15), "today")
+	assert.Equal(t, []int{2026, 2027, 2028}, years(6, 14), "yesterday")
+	assert.Equal(t, []int{2025, 2026, 2027}, years(6, 16), "tomorrow")
+}
+
 type fixture struct {
 	t        *testing.T
 	db       *gorm.DB
