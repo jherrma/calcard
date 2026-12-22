@@ -87,8 +87,8 @@ type ContactDate struct {
 	// "Birthday" (any case) is the birthday.
 	IsBirthday *bool `json:"is_birthday,omitempty"`
 	// Yearly is whether the date recurs every year. Always present in an
-	// answer; absent on input means yearly. A date without a year is always
-	// yearly.
+	// answer; absent on input means yearly. The birthday and a date without a
+	// year are always yearly: false is ignored there.
 	Yearly *bool `json:"yearly,omitempty"`
 	// Reminder is the date's own reminder ("none", "same_day_0900",
 	// "same_day_0600", "day_before_0900"), or null for the user's default.

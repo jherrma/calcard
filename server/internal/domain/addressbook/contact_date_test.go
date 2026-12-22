@@ -150,6 +150,19 @@ func TestCustomBirthdayLabelIsKept(t *testing.T) {
 	assert.Equal(t, dates, ParseContactDates(card))
 }
 
+// A birthday recurs every year, also when the vCard marks it a one-off (#254).
+func TestBirthdayIsAlwaysYearly(t *testing.T) {
+	for _, lines := range []string{
+		"BDAY;X-CALCARD-YEARLY=FALSE:1990-01-01\r\n",
+		"item1.X-ABDATE;X-CALCARD-YEARLY=FALSE:1990-01-01\r\nitem1.X-ABLabel:birthday\r\n",
+	} {
+		dates := ParseContactDates(decodeCard(t, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:X\r\n"+lines+"END:VCARD\r\n"))
+		require.Len(t, dates, 1)
+		assert.True(t, dates[0].IsBirthday)
+		assert.True(t, dates[0].Yearly, lines)
+	}
+}
+
 func TestParseContactDatesInvalidBirthday(t *testing.T) {
 	for _, v := range []string{"foo", "2023-13-40", ""} {
 		card := decodeCard(t, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:X\r\nBDAY:"+v+"\r\nEND:VCARD\r\n")

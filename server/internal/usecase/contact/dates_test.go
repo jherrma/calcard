@@ -97,6 +97,32 @@ func TestPatchWithoutDatesKeepsForeignDateLines(t *testing.T) {
 	assert.Contains(t, patched, "item1.X-ABLABEL:_$!<Anniversary>!$_")
 }
 
+// yearly is ignored on the birthday (#254): it is stored and answered as yearly,
+// and a changed yearly alone changes nothing.
+func TestBirthdayIgnoresYearly(t *testing.T) {
+	data, err := ToVCard(&contact.Contact{UID: "u", FormattedName: "A", Dates: []contact.ContactDate{
+		{Label: "Birthday", Date: "1994-03-12", Yearly: boolp(false)},
+	}})
+	require.NoError(t, err)
+	assert.NotContains(t, data, addressbook.ParamYearly)
+	read, err := ToContact(data)
+	require.NoError(t, err)
+	require.Len(t, read.Dates, 1)
+	assert.True(t, *read.Dates[0].Yearly)
+
+	for label, lines := range map[string]string{
+		"Birthday": "BDAY;X-APPLE-OMIT-YEAR=1604:1994-03-12\r\n",
+		"birthday": "item1.X-ABDATE:1994-03-12\r\nitem1.X-ABLABEL:birthday\r\n",
+	} {
+		stored := "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:u\r\nFN:A\r\n" + lines + "END:VCARD\r\n"
+		patched, err := PatchVCard(stored, &contact.Contact{UID: "u", FormattedName: "A", Dates: []contact.ContactDate{
+			{Label: label, Date: "1994-03-12", Yearly: boolp(false)},
+		}})
+		require.NoError(t, err)
+		assert.Equal(t, dateLines(stored), dateLines(patched))
+	}
+}
+
 // withoutFlag drops is_birthday, as a client that does not know it sends.
 func withoutFlag(dates []contact.ContactDate) []contact.ContactDate {
 	out := append([]contact.ContactDate{}, dates...)

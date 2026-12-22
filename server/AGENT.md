@@ -114,7 +114,8 @@ X-ABDATE labelled "birthday" in any case. It alone decides what a birthday is (c
 decides; `true` with another label is a 400.
 No year: `--MMDD`/`--MM-DD`, `0000`, `1604`, or the year `X-APPLE-OMIT-YEAR` names; 1900 is a year. Date-times
 are reduced to their date; anything else gives no row and never fails a save. `X-CALCARD-YEARLY=FALSE` marks a
-one-off date, `X-CALCARD-REMINDER` a date's own reminder. The rows are rebuilt by `AddressBookRepository`
+one-off date (REST/MCP `yearly: false`), except on the birthday, which is always yearly: `yearly` and the parameter are
+ignored there, so calendar, widget and MCP agree. `X-CALCARD-REMINDER` is a date's own reminder. The rows are rebuilt by `AddressBookRepository`
 inside the transaction of every object write (`CreateObject`, `UpdateObject`, `MoveObject`,
 `DeleteObjectByUUID`), so REST, CardDAV, import and MCP are all covered; the collection cascade deletes them;
 the one-shot data migration `backfillContactDates` derives them for old rows. REST `dates` are written back by

@@ -116,7 +116,7 @@ export interface ContactDate {
   date: string;
   /** The contact's birthday, at most one of its dates. Always set in an answer; the label is only text. */
   is_birthday?: boolean;
-  /** Recurs every year (always true without a year). */
+  /** Recurs every year (always true for the birthday and without a year). */
   yearly?: boolean;
   /** The date's own reminder, or null for the user's default. */
   reminder?: ContactDateReminder | null;

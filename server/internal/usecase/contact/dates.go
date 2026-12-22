@@ -75,8 +75,11 @@ func takeStored(d contact.ContactDate, stored []addressbook.ContactDate, used []
 		if d.IsBirthday != nil && *d.IsBirthday != s.IsBirthday {
 			continue
 		}
-		want.IsBirthday = s.IsBirthday
-		if !used[i] && s.SameDate(want) {
+		same := want
+		if same.IsBirthday = s.IsBirthday; s.IsBirthday {
+			same.Yearly = true // yearly is ignored on a birthday
+		}
+		if !used[i] && s.SameDate(same) {
 			used[i] = true
 			return s, true
 		}
@@ -89,7 +92,8 @@ func takeStored(d contact.ContactDate, stored []addressbook.ContactDate, used []
 // any case are the built-in labels), a date YYYY-MM-DD, YYYYMMDD, --MM-DD or
 // --MMDD that exists (Feb 29 only in a leap year or without a year),
 // is_birthday true only with the label Birthday (absent, the label decides), a
-// reminder from the reminder options or null, at most one birthday and at
+// reminder from the reminder options or null (yearly is ignored on the birthday,
+// which always recurs), at most one birthday and at
 // most MaxContactDates dates. Errors are ErrInvalidInput.
 //
 // stored are the dates the contact has now (nil for a new one). A DAV client
@@ -150,7 +154,7 @@ func ToDomainDates(in []contact.ContactDate, stored []addressbook.ContactDate) (
 			return nil, invalidf("dates[%d]: date must be YYYY-MM-DD or --MM-DD", i)
 		}
 		row := addressbook.ContactDate{Label: label, IsBirthday: isBirthday, Month: m, Day: day, Year: year, Yearly: true}
-		if d.Yearly != nil && !*d.Yearly && year != nil {
+		if d.Yearly != nil && !*d.Yearly && year != nil && !isBirthday { // a birthday is always yearly
 			row.Yearly = false
 		}
 		if d.Reminder != nil {

@@ -109,7 +109,8 @@ type ContactDate struct {
 	Day        int  `gorm:"not null;index:idx_contact_dates_book_md,priority:3"`
 	Year       *int
 	// Yearly is false only for a date marked X-CALCARD-YEARLY=FALSE that has
-	// a year: a one-off date. A date without a year is always yearly.
+	// a year: a one-off date. A date without a year is always yearly, and so
+	// is the birthday.
 	// No GORM default on purpose: a default makes GORM skip a false value
 	// on insert.
 	Yearly bool `gorm:"not null"`
@@ -120,6 +121,11 @@ type ContactDate struct {
 
 // TableName is contact_dates.
 func (ContactDate) TableName() string { return "contact_dates" }
+
+// markBirthday makes the row the birthday. A birthday recurs every year,
+// whatever X-CALCARD-YEARLY says: the birthday calendar has no one-off
+// birthdays, and the widget and MCP must agree with it (#254).
+func (d *ContactDate) markBirthday() { d.IsBirthday, d.Yearly = true, true }
 
 // DateString renders the date as the API shows it: YYYY-MM-DD with a year,
 // --MM-DD without one.
@@ -311,7 +317,8 @@ func storedDates(card vcard.Card) []storedDate {
 	hasBirthday := false
 	for _, f := range card[vcard.FieldBirthday] {
 		if row, ok := fieldDate(f, LabelBirthday); ok {
-			row.IsBirthday, hasBirthday = true, true
+			row.markBirthday()
+			hasBirthday = true
 			out = append(out, storedDate{f, row})
 			break
 		}
@@ -325,7 +332,8 @@ func storedDates(card vcard.Card) []storedDate {
 		label := AppleLabelText(groupLabel(card, f.Group))
 		if row, ok := fieldDate(f, truncateLabel(label)); ok {
 			if !hasBirthday && IsBirthdayLabel(label) {
-				row.IsBirthday, hasBirthday = true, true
+				row.markBirthday()
+				hasBirthday = true
 			}
 			out = append(out, storedDate{f, row})
 		}
