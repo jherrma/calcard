@@ -369,7 +369,11 @@ func TestBasicAuthVerificationCacheSkipsOnlyBcrypt(t *testing.T) {
 }
 
 // BenchmarkBasicAuthDAVRequest measures one authenticated PROPFIND with an app
-// password stored at the production cost (12), with and without the cache.
+// password stored at the production cost (12), with and without the cache. It
+// is a measurement only and never runs under a plain `go test`; the tests above
+// assert the number of bcrypt comparisons.
+//
+//	go test ./internal/adapter/webdav/ -run XXX -bench BasicAuth -benchtime 200x
 func BenchmarkBasicAuthDAVRequest(b *testing.B) {
 	for _, tc := range []struct {
 		name string

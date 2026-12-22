@@ -20,7 +20,10 @@ import (
 
 // Benchmarks behind #268. They run on the production SQLite setup (a file
 // database with the server's PRAGMAs and the full schema), seeded with
-// thousands of objects, and are not part of the default test run:
+// thousands of objects, and are not part of the default test run. They only
+// measure: the indexes, bulk inserts, photo reads and query counts behind the
+// numbers are asserted by ordinary tests (path_index_test.go,
+// import_batch_test.go, photo_presence_test.go, webdav/query_count_test.go).
 //
 //	go test ./internal/adapter/repository/ -run XXX -bench Perf268 -benchtime 200x
 

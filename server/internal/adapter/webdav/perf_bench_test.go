@@ -17,7 +17,9 @@ import (
 // BenchmarkPerf268CalendarListing is the backend work of a Depth 1 PROPFIND
 // for ETags and of a one-week VEVENT calendar-query on a calendar of 5,000
 // events spread over a year (#268, finding 5). "full" is the old path (every
-// body loaded and decoded); the others are what the handler does now.
+// body loaded and decoded); the others are what the handler does now. It is a
+// measurement only; TestPropfindWithoutCalendarDataReadsNoBodies and
+// TestTimeRangeQueryReadsOnlyCandidates assert what is read.
 //
 //	go test ./internal/adapter/webdav/ -run XXX -bench Perf268 -benchtime 20x
 func BenchmarkPerf268CalendarListing(b *testing.B) {
