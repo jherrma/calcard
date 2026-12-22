@@ -100,13 +100,30 @@ func TestSyncLogPruneIsWired(t *testing.T) {
 	s.stopBackgroundAndWait(stopCtx)
 }
 
+// TestStartBackgroundRunsCleanupWithSubscriptionsOff: the acknowledgement
+// cleanup is built over the stored acknowledgements with the configured
+// retention, and the server runs it also when it is the only job.
 func TestStartBackgroundRunsCleanupWithSubscriptionsOff(t *testing.T) {
 	s := newBackgroundTestServer(t,
 		config.AlarmConfig{CleanupInterval: time.Hour, AckRetention: 720 * time.Hour},
 		config.SubscriptionConfig{Enabled: false})
-	require.Nil(t, s.services.SubscriptionWorker)
 	require.NotNil(t, s.services.AlarmAckCleanup)
 
+	// The job's own work: only the acknowledgement past the retention goes.
+	db := s.db.DB()
+	now := time.Now().UTC()
+	require.NoError(t, db.Create(&calendar.AlarmAcknowledgement{UserID: 1, AlarmKey: "old", AcknowledgedAt: now.Add(-721 * time.Hour)}).Error)
+	require.NoError(t, db.Create(&calendar.AlarmAcknowledgement{UserID: 1, AlarmKey: "recent", AcknowledgedAt: now.Add(-719 * time.Hour)}).Error)
+	s.services.AlarmAckCleanup.RunOnce(context.Background())
+	var keys []string
+	require.NoError(t, db.Model(&calendar.AlarmAcknowledgement{}).Pluck("alarm_key", &keys).Error)
+	assert.Equal(t, []string{"recent"}, keys)
+
+	// The server starts it, with every other job off. The birthday calendars
+	// (#254) always run, so they have to be taken out.
+	require.Nil(t, s.services.SubscriptionWorker)
+	require.Nil(t, s.services.SyncLogPrune)
+	s.services.BirthdayCalendars = nil
 	s.startBackground()
 	require.NotNil(t, s.stopBackground, "the cleanup job alone must start the background context")
 	require.NotNil(t, s.bgDone)
@@ -127,24 +144,61 @@ func TestStartBackgroundRunsCleanupWithSubscriptionsOff(t *testing.T) {
 	}
 }
 
+// blockingSubscriptions is a subscription store whose FindDue reports that it
+// was called and then blocks, whatever its context says, until released.
+type blockingSubscriptions struct {
+	calendar.CalendarSubscriptionRepository
+	called  chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingSubscriptions) FindDue(context.Context, time.Time, int) ([]*calendar.CalendarSubscription, error) {
+	select {
+	case b.called <- struct{}{}:
+	default:
+	}
+	<-b.release
+	return nil, nil
+}
+
+// TestStartBackgroundWaitsForEveryJob: the subscription worker is started next
+// to the other jobs, and shutdown waits for a job that is still busy after the
+// others stopped.
 func TestStartBackgroundWaitsForEveryJob(t *testing.T) {
-	// Both jobs: the subscription worker (interval > 0) and the cleanup job.
 	s := newBackgroundTestServer(t,
 		config.AlarmConfig{CleanupInterval: time.Hour, AckRetention: 720 * time.Hour},
 		config.SubscriptionConfig{Enabled: true, WorkerInterval: time.Hour, MaxPerUser: 20})
-	if s.services.SubscriptionWorker == nil {
-		s.services.SubscriptionWorker = subscriptionusecase.NewWorker(nil, nil, time.Hour, nil)
-	}
+	require.NotNil(t, s.services.AlarmAckCleanup)
+	require.NotNil(t, s.services.SubscriptionWorker)
+	subs := &blockingSubscriptions{called: make(chan struct{}, 1), release: make(chan struct{})}
+	s.services.SubscriptionWorker = subscriptionusecase.NewWorker(subs, nil, time.Millisecond, nil)
 
 	s.startBackground()
 	require.NotNil(t, s.bgDone)
+	select {
+	case <-subs.called:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the subscription worker was not started")
+	}
+
+	short, cancelShort := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancelShort()
+	s.stopBackgroundAndWait(short)
+	require.Error(t, short.Err(), "shutdown waits for the busy worker as long as its context allows")
+	select {
+	case <-s.bgDone:
+		t.Fatal("reported done while the worker was still busy")
+	default:
+	}
+
+	close(subs.release)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	s.stopBackgroundAndWait(ctx)
 	select {
 	case <-s.bgDone:
 	default:
-		t.Fatal("shutdown did not wait for both jobs")
+		t.Fatal("shutdown did not wait for the worker")
 	}
 }
 
@@ -167,8 +221,11 @@ func TestStartBackgroundRunsBirthdayCalendars(t *testing.T) {
 	s := newBackgroundTestServer(t,
 		config.AlarmConfig{CleanupInterval: 0},
 		config.SubscriptionConfig{Enabled: false})
+	require.Nil(t, s.services.SubscriptionWorker)
+	require.Nil(t, s.services.AlarmAckCleanup)
+	require.Nil(t, s.services.SyncLogPrune)
 	s.startBackground()
-	require.NotNil(t, s.bgDone)
+	require.NotNil(t, s.bgDone, "the birthday job alone starts the background context")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	s.stopBackgroundAndWait(ctx)

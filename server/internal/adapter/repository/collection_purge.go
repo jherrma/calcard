@@ -115,7 +115,7 @@ func purgeCalendars(tx *gorm.DB, counts purgeCounts, ids any) error {
 // contents, instead of slipping its object in behind the cascade as an orphan
 // (calendar_objects has no foreign key to stop it). A write that inserts its
 // object before the lock but bumps the token only after it can still leave an
-// orphan there (the M20 family of races, see recordChange); the boot data
+// orphan there (unlike the change-log order, recordChange does not prevent that); the boot data
 // migration sweeps such rows up. On SQLite writers are serialized and the
 // UPDATE makes the transaction the writer at once. It is also where a storage
 // failure surfaces first: the MCP tests inject one with a BEFORE UPDATE

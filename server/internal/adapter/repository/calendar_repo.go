@@ -822,14 +822,14 @@ func (r *CalendarRepository) RecordChange(ctx context.Context, calendarID uint, 
 // recordChange advances the collection's sync token and appends a changelog row
 // inside tx.
 //
-// Known limitation (M20): under PostgreSQL, concurrent transactions can commit
-// changelog rows out of monotonic ID order. A client running a sync REPORT in
-// the window between two such commits can permanently miss the lower-ID change,
-// because its next sync starts from the higher token it already observed. This
-// is not mitigated here. A full fix would serialize changelog appends per
-// collection (e.g. a Postgres advisory lock keyed on calendarID, or
-// SELECT ... FOR UPDATE on the calendar row before inserting). SQLite is
-// unaffected because writes are serialized.
+// The order matters on PostgreSQL (M20, #288): the UPDATE of the calendar row
+// takes its row lock, held until the commit, BEFORE the change-log row gets its
+// id, so the log ids of one calendar are committed in order. The other way
+// round, a concurrent write could commit a higher id first, and a client that
+// synced in between would permanently miss the lower one, because its next sync
+// starts from the higher token. Every writer to an existing calendar's change
+// log keeps this order, except the backfill of missing anchors at boot
+// (database.RunDataMigrations). SQLite is unaffected because writes are serialized.
 func (r *CalendarRepository) recordChange(tx *gorm.DB, calendarID uint, path, uid, changeType string) error {
 	newToken := calendar.GenerateSyncToken()
 
@@ -904,8 +904,9 @@ func (r *CalendarRepository) FindByPublicToken(ctx context.Context, token string
 // by "the id of the row carrying this token", so two rows sharing a token would
 // make a resuming client replay that whole batch on every subsequent sync,
 // forever), but the calendar row is updated exactly once, to the last token.
-// A sync that changes nothing touches neither, so an unchanged feed does not
-// bump the CTag and wake every connected DAV client.
+// A sync that changes nothing changes neither (it only locks the calendar row),
+// so an unchanged feed does not bump the CTag and wake every connected DAV
+// client.
 func (r *CalendarRepository) ReplaceFeedObjects(ctx context.Context, calendarID uint, objects []*calendar.CalendarObject) (calendar.FeedSyncStats, error) {
 	return r.replaceObjects(ctx, calendarID, "", false, objects)
 }
@@ -943,16 +944,18 @@ func (r *CalendarRepository) replaceObjects(ctx context.Context, calendarID uint
 	var stats calendar.FeedSyncStats
 
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if hard {
-			// Take the write lock first (a no-op UPDATE of the calendar row):
-			// the generated calendar is rebuilt right after contact writes, and
-			// a SQLite (WAL) transaction that reads before it writes fails at
-			// once with "database is locked" when another connection wrote in
-			// between, instead of waiting for the busy timeout. On PostgreSQL
-			// it is the row lock that serialises two rebuilds of one calendar.
-			if err := tx.Exec("UPDATE calendars SET id = id WHERE id = ?", calendarID).Error; err != nil {
-				return err
-			}
+		// Take the write lock first (a no-op UPDATE of the calendar row, which
+		// leaves its ctag, sync token and updated_at alone). On PostgreSQL the
+		// row lock makes the change-log ids of the calendar commit in order, as
+		// in recordChange (#288): without it a rename could commit a higher log
+		// id while the rows below are uncommitted, and a client that synced in
+		// between would never be told about them. It also serialises two
+		// refreshes or rebuilds of one calendar. A SQLite (WAL) transaction that
+		// reads before it writes fails at once with "database is locked" when
+		// another connection wrote in between, instead of waiting for the busy
+		// timeout.
+		if err := tx.Exec("UPDATE calendars SET id = id WHERE id = ?", calendarID).Error; err != nil {
+			return err
 		}
 		var existing []*calendar.CalendarObject
 		q := tx.Where("calendar_id = ?", calendarID)
