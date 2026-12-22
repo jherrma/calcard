@@ -68,6 +68,7 @@ webinterface/
 │   ├── contacts/
 │   │   ├── ContactsSidebar.vue    # Address book list with checkboxes
 │   │   ├── ContactForm.vue        # Shared form of the new and edit pages
+│   │   ├── ContactDateInputs.vue  # Day, month, optional year of one date in ContactForm (#309)
 │   │   ├── ContactDatesField.vue  # The dates beside the birthday in ContactForm (#274)
 │   │   ├── AddAddressBookDialog.vue, AddressBookSettingsDialog.vue
 │   │   ├── ContactListItem.vue    # Single contact row (avatar, name, email, actions)
@@ -183,7 +184,7 @@ webinterface/
 │   ├── apiErrors.ts         # RETRY_HINT, httpErrorStatus, clientErrorMessage (the server's sentence for a 4xx): task and task-list writes (#170)
 │   ├── agendaLayout.ts      # Lane assignment for overlapping blocks on the day timeline
 │   ├── contactAvatar.ts     # Contact initials + deterministic avatar colour
-│   ├── contactDates.ts      # #254: contactDateDetail/Short/Relative (dates card texts), contactDatesBesideBirthday (contact page), contactBirthday (contact page + form); #274: the form's date rows (contactDateRow, contactDateRowError, changedContactDates)
+│   ├── contactDates.ts      # #254: contactDateDetail/Short/Relative (dates card texts), contactDatesBesideBirthday (contact page), contactBirthday (contact page); #274, #309: the form's date rows (contactDateRow, contactBirthdayRow, contactDateRowError, changedContactDates)
 │   ├── dashboardDates.ts    # Local-date primitives, month-range merging, week-start-aware month grid, CLOCK_INTERVAL_MS (the minute clock)
 │   ├── dialogs.ts           # DIALOG_BREAKPOINTS / TOAST_BREAKPOINTS: the one 640px rule of the task dialogs and the undo toast (the event dialogs have no breakpoint; ShareDialog uses 95vw)
 │   ├── dateFieldInput.ts    # Typed text of the date fields: parsing, incomplete input, focus and popup handling
@@ -205,8 +206,7 @@ webinterface/
 │   ├── taskForm.ts          # Task form <-> API (#170): taskToFormData, buildTaskInput, buildTaskPatch (changed keys only; never
 │   │                        #   status/progress of a repeating task), priority 1/5/9, local-date all-day values, describeRecurrence
 │   ├── taskLists.ts         # Task lists (#170): TASK_LIST_COLORS + suggestTaskListColor (a new list's colour), taskListDeleteMessage, COLOR_FORMAT_ERROR
-│   ├── theme.ts             # Theme constants + pure helpers (also imported by nuxt.config)
-│   └── vcardDate.ts         # vCard date parsing/formatting
+│   └── theme.ts             # Theme constants + pure helpers (also imported by nuxt.config)
 ├── plugins/
 │   ├── alarms.client.ts     # #169: isAuthenticated (immediate) -> alarms.start() / alarms.stop()
 │   ├── first-day-of-week.client.ts # Starts useDatePickerFirstDay() app-wide at boot
@@ -595,15 +595,16 @@ through the preferences PATCH, a 400 shows the server's text.
 - The contact page lists the dates other than the birthday (`contactDatesBesideBirthday`, by `kind`, not the label). A contact-date reminder
   (`object_type: "contact_date"`) opens `/contacts/<object_id>?ab=<numeric book id>` (`alarmLink` with the
   contacts store's books, as the dashboard's dates card), or `/contacts` when the book is not loaded.
-- `ContactForm` sends `birthday` only when the user changed the field (`ContactFormData.birthday` is optional):
-  the picker cannot show a birthday without a year (`--0501`, `0000-05-01`), and an absent key leaves BDAY as it is.
-  Show a birthday through `contactBirthday` (the server's reading, `--MM-DD` without a year), never the raw
+- `ContactForm` edits every date as day, month and optional year (`ContactsContactDateInputs`): the birthday in its own
+  field, which also has a remove button (#309), the others in `ContactsContactDatesField` (#274; plus label, every year,
+  reminder). `changedContactDates` returns the `dates` to send, or undefined when none changed (an absent key leaves
+  every date line as stored). The list replaces all dates, so it carries the untouched ones as read and a changed
+  birthday with the reminder it had. The form never sends the API's `birthday` field: the server writes that value as it
+  is, and `--MM-DD` is no valid vCard 3.0 date, while a birthday in `dates` gets the form its vCard version needs.
+  `kind` is not shown: a new or changed date sends `anniversary` for that label (any case), else `other`, never nothing:
+  without it a date labelled "Birthday" would become the birthday.
+- Show a birthday through `contactBirthday` (the server's reading, `--MM-DD` without a year), never the raw
   `contact.birthday`, which may hold a placeholder year (`0000`, `1604`) (#284).
-- `ContactForm` edits the other dates in `ContactsContactDatesField` (#274; label, day, month, optional year, every year,
-  reminder). `changedContactDates` returns the `dates` to send, or undefined when none changed. The list replaces all
-  dates, so it carries untouched ones as read and the birthday too, unless `birthday` is sent as well (the server then
-  keeps the birthday's reminder). `kind` is not shown: a new or changed date sends `anniversary` for that label (any case),
-  else `other`, never nothing: without it a date labelled "Birthday" would become the birthday.
 
 ### Reminders (#169)
 

@@ -3,78 +3,98 @@ import { afterEach, describe, it, expect } from 'vitest';
 import { enableAutoUnmount } from '@vue/test-utils';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import ContactForm from './ContactForm.vue';
-import { clickSubmit, mountForm } from '~/test/support/forms';
-import type { AddressBook, Contact, ContactFormData } from '~/types/contacts';
+import { chooseOption, clickSubmit, mountForm } from '~/test/support/forms';
+import type { AddressBook, Contact, ContactDate, ContactFormData } from '~/types/contacts';
 
-// SCOPE (#254): the form sends `birthday` only when the user changed the
-// field. A birthday without a year (`--0501`, `0000-05-01`) cannot be shown by
-// the picker; sending the untouched field ("" or "0-05-01") made the server
-// remove or corrupt BDAY, while an absent key leaves it byte for byte.
+// SCOPE (#254, #309): the Birthday field shows, changes and removes a birthday
+// with or without a year. It is sent in `dates`, only when it changed, so an
+// unrelated save leaves BDAY byte for byte.
 
 mockNuxtImport('useAuthedImage', () => () => ({ value: null }));
 
-/** `read` is the birthday as the server reads it into `dates`. */
-function mountContact(birthday?: string, read = birthday) {
+const trip: ContactDate = { label: 'Trip', date: '2015-08-09', kind: 'other', yearly: false, reminder: null };
+const bday = (date: string): ContactDate => ({ label: 'Birthday', date, kind: 'birthday', yearly: true, reminder: 'none' });
+
+/** `raw` is the stored BDAY, `dates` what the server read from the vCard. */
+function mountContact(raw?: string, dates: ContactDate[] = []) {
   const addressBooks = [{ ID: 1, UUID: 'ab-1', Name: 'Personal' } as unknown as AddressBook];
   const contact = {
     id: 'c-1', addressbook_id: '1', uid: 'u', formatted_name: 'John Doe',
-    given_name: 'John', family_name: 'Doe', birthday,
-    dates: read ? [{ label: 'Birthday', date: read, kind: 'birthday' }] : undefined, created_at: '', updated_at: '',
+    given_name: 'John', family_name: 'Doe', birthday: raw, dates, created_at: '', updated_at: '',
   } as Contact;
   const wrapper = mountForm(ContactForm, { props: { addressBooks, contact } });
-  const input = () => wrapper.get<HTMLInputElement>('input[placeholder="Select date"]');
-  /** Types into the date field and leaves it, as a user does. */
-  const type = async (text: string) => {
-    await input().trigger('focus');
-    await input().setValue(text);
-    await input().trigger('blur');
+  const group = wrapper.get('[data-test="contact-birthday"]');
+  const input = (name: string) => group.get<HTMLInputElement>(`input[aria-label="${name}"]`);
+  const month = () => group.find('[role="combobox"][aria-label="Month"]');
+  const shown = () => [input('Day').element.value, month().text(), input('Year (optional)').element.value];
+  const enter = async (day: string, monthName: string, year: string) => {
+    await input('Day').setValue(day);
+    await chooseOption(wrapper, month(), monthName);
+    await input('Year (optional)').setValue(year);
   };
-  const submit = async (): Promise<ContactFormData> => {
+  const removeButton = () => group.find('button[aria-label="Remove birthday"]');
+  const submit = async () => {
     await clickSubmit(wrapper);
-    const events = wrapper.emitted('submit');
-    expect(events).toHaveLength(1);
-    return events![0]![0] as ContactFormData;
+    return wrapper.emitted('submit')?.at(-1)?.[0] as ContactFormData | undefined;
   };
-  return { wrapper, input, type, submit };
+  return { wrapper, group, input, shown, enter, removeButton, submit };
 }
 
 enableAutoUnmount(afterEach);
 
 describe('ContactForm birthday', () => {
-  it.each(['--0501', '0000-05-01', '00000501', '1604-05-01'])(
-    'shows no date for a birthday without a year (%s) and leaves it out of the payload (#284)',
-    async (birthday) => {
-      const { input, submit } = mountContact(birthday, '--05-01');
-      expect(input().element.value).toBe('');
-      await input().trigger('focus');
-      await input().trigger('blur');
-      expect(await submit()).not.toHaveProperty('birthday');
-    },
-  );
-
-  it('shows a birthday with a year', () => {
-    expect(mountContact('19900501', '1990-05-01').input().element.value).toBe('1990-05-01');
+  it.each([
+    ['--0501', '--05-01', ''],
+    ['0000-05-01', '--05-01', ''],
+    ['1604-05-01', '--05-01', ''],
+    ['19900501', '1990-05-01', '1990'],
+  ])('shows the birthday %s and does not send it with another change', async (raw, read, year) => {
+    const { wrapper, shown, submit } = mountContact(raw, [bday(read), trip]);
+    expect(shown()).toEqual(['1', 'May', year]);
+    await wrapper.get('input[placeholder="First name"]').setValue('Jack');
+    const data = await submit();
+    expect(data?.given_name).toBe('Jack');
+    expect(data).not.toHaveProperty('dates');
+    expect(data).not.toHaveProperty('birthday');
   });
 
-  it.each(['1990-05-01', undefined])(
-    'leaves an untouched birthday (%s) out of the payload, also when the field was only visited',
-    async (birthday) => {
-      const { input, submit } = mountContact(birthday);
-      await input().trigger('focus');
-      await input().trigger('blur');
-      expect(await submit()).not.toHaveProperty('birthday');
-    },
-  );
-
-  it.each(['--0501', '1990-05-01', undefined])('sends the birthday typed over %s', async (stored) => {
-    const { type, submit } = mountContact(stored);
-    await type('1985-04-12');
-    expect((await submit()).birthday).toBe('1985-04-12');
+  it.each(['--05-01', '1990-05-01'])('removes the birthday %s and keeps the other dates', async (read) => {
+    const { shown, removeButton, submit } = mountContact(read, [bday(read), trip]);
+    await removeButton().trigger('click');
+    expect(shown()).toEqual(['', 'Month', '']);
+    expect(removeButton().exists()).toBe(false);
+    expect((await submit())?.dates).toEqual([trip]);
   });
 
-  it('sends "" when the user clears a birthday the picker showed', async () => {
-    const { type, submit } = mountContact('1990-05-01');
-    await type('');
-    expect((await submit()).birthday).toBe('');
+  it.each([
+    ['--05-01', '1985', '1985-04-12'],
+    ['1990-05-01', '', '--04-12'],
+  ])('changes %s and keeps its reminder', async (read, year, date) => {
+    const { enter, submit } = mountContact(read, [bday(read), trip]);
+    await enter('12', 'April', year);
+    expect((await submit())?.dates).toEqual([{ ...bday(date) }, trip]);
+  });
+
+  it('adds a birthday', async () => {
+    const { enter, removeButton, submit } = mountContact();
+    expect(removeButton().exists()).toBe(false);
+    await enter('29', 'February', '');
+    expect((await submit())?.dates).toEqual([{ ...bday('--02-29'), reminder: null }]);
+  });
+
+  it('leaves a birthday the server cannot read alone', async () => {
+    const { shown, submit } = mountContact('circa 1800');
+    expect(shown()).toEqual(['', 'Month', '']);
+    expect(await submit()).not.toHaveProperty('dates');
+  });
+
+  it('refuses a day that does not exist until it is corrected', async () => {
+    const { group, input, submit } = mountContact('--0501', [bday('--05-01')]);
+    await input('Day').setValue('32');
+    expect(await submit()).toBeUndefined();
+    expect(group.get('[role="alert"]').text()).toContain('Enter an existing day');
+    await input('Day').setValue('1');
+    expect(await submit()).not.toHaveProperty('dates');
+    expect(group.find('[role="alert"]').exists()).toBe(false);
   });
 });

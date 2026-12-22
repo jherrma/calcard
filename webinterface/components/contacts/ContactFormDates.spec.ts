@@ -96,16 +96,11 @@ describe('ContactForm dates', () => {
     expect((await submit())?.dates).toEqual([birthday, trip]);
   });
 
-  it('leaves the birthday to its own field when both changed', async () => {
-    const { wrapper, rows, submit } = mountDates([birthday, anniversary]);
-    const field = wrapper.get('input[placeholder="Select date"]');
-    await field.trigger('focus');
-    await field.setValue('1985-04-12');
-    await field.trigger('blur');
+  it('sends a changed birthday with the reminder it had, beside a removed date', async () => {
+    const { wrapper, rows, input, submit } = mountDates([birthday, anniversary]);
+    await input(wrapper.find('[data-test="contact-birthday"]'), 'Day').setValue('12');
     await rows()[0]!.get('button[aria-label="Remove date"]').trigger('click');
-    const data = await submit();
-    expect(data?.birthday).toBe('1985-04-12');
-    expect(data?.dates).toEqual([]);
+    expect((await submit())?.dates).toEqual([{ ...birthday, date: '--05-12' }]);
   });
 
   it.each([

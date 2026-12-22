@@ -270,17 +270,22 @@
       </div>
     </fieldset>
 
-    <!-- Birthday -->
-    <div class="flex flex-col gap-1">
-      <label class="text-sm font-semibold text-surface-700 dark:text-surface-300">Birthday</label>
-      <DatePicker
-        v-model="birthdayDate"
-        date-format="yy-mm-dd"
-        placeholder="Select date"
-        :show-icon="true"
-        show-button-bar
-      />
-    </div>
+    <!-- Birthday, with or without a year (#309) -->
+    <fieldset class="flex flex-col gap-1" data-test="contact-birthday">
+      <legend class="text-sm font-semibold text-surface-700 dark:text-surface-300 mb-1">Birthday</legend>
+      <ContactsContactDateInputs v-model="birthdayRow">
+        <button
+          v-if="!isBlankContactDateRow(birthdayRow)"
+          type="button"
+          class="p-2 rounded-lg text-surface-500 dark:text-surface-400 hover:text-red-500"
+          aria-label="Remove birthday"
+          @click="clearBirthday"
+        >
+          <i class="pi pi-minus-circle" aria-hidden="true" />
+        </button>
+      </ContactsContactDateInputs>
+      <small v-if="errors.birthday" class="text-red-500" role="alert">{{ errors.birthday }}</small>
+    </fieldset>
 
     <!-- Anniversaries and labelled dates (#274) -->
     <ContactsContactDatesField v-model="dateRows" :errors="dateErrors" />
@@ -361,15 +366,11 @@ const form = reactive({
   notes: props.contact?.notes || '',
 });
 
-// Birthday as Date object for DatePicker. The incoming vCard BDAY may be in the
-// basic form `YYYYMMDD` (e.g. `19850412`) or the extended form `YYYY-MM-DD`;
-// normalize to `YYYY-MM-DD` first so `new Date(...)` never yields an Invalid
-// Date (which would later save as `NaN-NaN-NaN`). See utils/vcardDate.ts. A
-// birthday without a year (`--05-01`) leaves the picker empty.
-const initialBirthday = normalizeVCardDate(props.contact && contactBirthday(props.contact));
-const birthdayDate = ref<Date | null>(
-  initialBirthday ? new Date(initialBirthday + 'T00:00:00') : null
-);
+const birthdayRow = ref<ContactDateRow>(contactBirthdayRow(props.contact));
+
+const clearBirthday = () => {
+  Object.assign(birthdayRow.value, { day: '', month: null, year: '' });
+};
 
 // The dates beside the birthday (#274).
 const dateRows = ref<ContactDateRow[]>(
@@ -462,6 +463,9 @@ const validate = (): boolean => {
     errors.addressBook = 'Please select an address book';
   }
 
+  const birthdayError = isBlankContactDateRow(birthdayRow.value) ? undefined : contactDateRowError(birthdayRow.value);
+  if (birthdayError) errors.birthday = birthdayError;
+
   dateErrors.value = {};
   for (const row of dateRows.value) {
     const error = isBlankContactDateRow(row) ? undefined : contactDateRowError(row);
@@ -470,22 +474,6 @@ const validate = (): boolean => {
 
   return Object.keys(errors).length === 0 && Object.keys(dateErrors.value).length === 0;
 };
-
-const formatBirthday = (): string => {
-  if (!birthdayDate.value) return '';
-  const d = birthdayDate.value;
-  // An `Invalid Date` is truthy, so guard explicitly to avoid emitting
-  // `NaN-NaN-NaN` if the model ever holds one.
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
-
-// The birthday as the form would send it before any edit. The field is sent
-// only when it differs: a birthday without a year (`--0501`, `0000-05-01`)
-// cannot be shown by the picker, and sending the untouched field would remove
-// or corrupt it, while an absent key leaves BDAY as it is.
-const initialBirthdayValue = formatBirthday();
 
 const handleSubmit = () => {
   if (!validate()) return;
@@ -507,11 +495,7 @@ const handleSubmit = () => {
     urls: form.urls.filter(u => u.value.trim()),
     notes: form.notes.trim(),
   };
-  const birthday = formatBirthday();
-  if (birthday !== initialBirthdayValue) {
-    data.birthday = birthday;
-  }
-  const dates = changedContactDates(props.contact, dateRows.value, data.birthday !== undefined);
+  const dates = changedContactDates(props.contact, [birthdayRow.value, ...dateRows.value]);
   if (dates) {
     data.dates = dates;
   }

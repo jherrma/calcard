@@ -30,26 +30,7 @@
           <i class="pi pi-minus-circle" aria-hidden="true" />
         </button>
       </div>
-      <div class="flex items-center gap-2">
-        <InputText v-model="row.day" inputmode="numeric" maxlength="2" placeholder="Day" aria-label="Day" class="w-16" />
-        <Select
-          v-model="row.month"
-          :options="MONTHS"
-          option-label="label"
-          option-value="value"
-          placeholder="Month"
-          aria-label="Month"
-          class="flex-1 min-w-0"
-        />
-        <InputText
-          v-model="row.year"
-          inputmode="numeric"
-          maxlength="4"
-          placeholder="Year (optional)"
-          aria-label="Year (optional)"
-          class="w-36"
-        />
-      </div>
+      <ContactsContactDateInputs :model-value="row" />
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
         <label class="flex items-center gap-2 text-sm text-surface-700 dark:text-surface-300">
           <!-- A date without a year always recurs. -->
@@ -96,11 +77,6 @@ defineProps<{
 const rows = defineModel<ContactDateRow[]>({ required: true });
 
 const labelsId = useId();
-
-const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-].map((label, i) => ({ label, value: i + 1 }));
 
 const REMINDERS = [{ value: 'default', label: 'Default reminder' }, ...CONTACT_REMINDER_OPTIONS];
 

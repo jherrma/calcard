@@ -67,14 +67,9 @@ export interface ContactFormData {
   addresses: ContactAddress[];
   urls: ContactURL[];
   /**
-   * Sent only when the user changed the birthday field (`''` removes it).
-   * Absent, the server leaves BDAY byte for byte, so a birthday the picker
-   * cannot show (no year: `--0501`, `0000-05-01`) survives an edit.
-   */
-  birthday?: string;
-  /**
-   * The contact's whole set of dates, sent only when the user changed one
-   * (#274). It carries the birthday as it was read, unless `birthday` is sent.
+   * The contact's whole set of dates, the birthday included, sent only when the
+   * user changed one (#274, #309). Absent, the server leaves every date line
+   * byte for byte.
    */
   dates?: ContactDate[];
   notes: string;
