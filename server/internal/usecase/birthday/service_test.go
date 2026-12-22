@@ -99,6 +99,25 @@ func TestBuildEventsWindowEndsAreInclusive(t *testing.T) {
 	assert.Equal(t, []int{2025, 2026, 2027}, years(6, 16), "tomorrow")
 }
 
+// On a leap day both ends of the window are Feb 28, not Mar 1 (#285).
+func TestBuildEventsWindowOnLeapDay(t *testing.T) {
+	now := time.Date(2028, 2, 29, 12, 0, 0, 0, time.UTC)
+	days := func(month, day int) []string {
+		objs, err := birthday.BuildEvents([]addressbook.DatedContact{{ContactUUID: "c1", FormattedName: "Jane",
+			ContactDate: addressbook.ContactDate{Kind: addressbook.KindBirthday, Label: addressbook.LabelBirthday, Month: month, Day: day}}},
+			addressbook.ReminderNone, now)
+		require.NoError(t, err)
+		out := []string{}
+		for _, o := range objs {
+			out = append(out, o.StartTime.Format("2006-01-02"))
+		}
+		return out
+	}
+	assert.Equal(t, []string{"2027-02-28", "2028-02-28", "2029-02-28", "2030-02-28"}, days(2, 28))
+	assert.Equal(t, []string{"2027-02-28", "2028-02-29", "2029-02-28", "2030-02-28"}, days(2, 29))
+	assert.Equal(t, []string{"2027-03-01", "2028-03-01", "2029-03-01"}, days(3, 1), "the window ends on 2030-02-28")
+}
+
 type fixture struct {
 	t        *testing.T
 	db       *gorm.DB

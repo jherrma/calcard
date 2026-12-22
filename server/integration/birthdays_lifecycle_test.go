@@ -55,8 +55,12 @@ type person struct {
 func wantEvents(people ...person) []string {
 	now := time.Now().UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	from, to := today.AddDate(-1, 0, 0), today.AddDate(2, 0, 0)
+	if today.Month() == time.February && today.Day() == 29 { // neither year has a Feb 29: Feb 28, not Mar 1 (#285)
+		from, to = from.AddDate(0, 0, -1), to.AddDate(0, 0, -1)
+	}
 	out := []string{}
-	for d := today.AddDate(-1, 0, 0); !d.After(today.AddDate(2, 0, 0)); d = d.AddDate(0, 0, 1) {
+	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
 		lastOfFeb := d.Month() == time.February && d.AddDate(0, 0, 1).Month() == time.March
 		for _, p := range people {
 			if !(int(d.Month()) == p.month && d.Day() == p.day) && !(p.month == 2 && p.day == 29 && lastOfFeb) {

@@ -114,7 +114,7 @@ def shift(d: date, years: int) -> date:
     try:
         return d.replace(year=d.year + years)
     except ValueError:  # Feb 29
-        return date(d.year + years, 3, 1)
+        return date(d.year + years, 2, 28)
 
 
 def expected(bd) -> list[str]:

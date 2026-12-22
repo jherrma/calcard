@@ -261,10 +261,11 @@ func (s *Service) RegenerateAll(ctx context.Context) (failed int, err error) {
 }
 
 // Window is the span of generated occurrences around today: one year back
-// and two years ahead, both inclusive (#254).
+// and two years ahead, both inclusive (#254). Around a Feb 29 both ends are
+// Feb 28 where the year has no leap day; AddDate would overflow to Mar 1 (#285).
 func Window(now time.Time) (from, to time.Time) {
-	today := time.Date(now.UTC().Year(), now.UTC().Month(), now.UTC().Day(), 0, 0, 0, 0, time.UTC)
-	return today.AddDate(-1, 0, 0), today.AddDate(2, 0, 0)
+	year, month, day := now.UTC().Date()
+	return addressbook.OccurrenceIn(int(month), day, year-1), addressbook.OccurrenceIn(int(month), day, year+2)
 }
 
 // Title is an event's summary: the name, and the age turned that day in
