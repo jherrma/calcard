@@ -111,9 +111,10 @@ func syncBody(token string) string {
 
 // TestSyncCollectionQueryCount (#268, finding 3): an initial and a delta
 // sync-collection REPORT run the same number of queries for 5 and for 40
-// objects, and still report every ETag.
+// objects, read no iCalendar or vCard body, and still report every ETag.
 func TestSyncCollectionQueryCount(t *testing.T) {
 	f := newQueryCountFixture(t)
+	stmts := recordSQL(t, f.db)
 
 	measure := func(t *testing.T, n int) (initial, delta, cardInitial, cardDelta int64) {
 		path := fmt.Sprintf("sync-%d", n)
@@ -131,12 +132,18 @@ func TestSyncCollectionQueryCount(t *testing.T) {
 			{abURL, "", "ce-", &cardInitial},
 			{abURL, abFirst, "ce-", &cardDelta},
 		} {
+			stmts()
 			status, body, q := f.do(t, "REPORT", tc.url, "", syncBody(tc.token))
 			require.Equal(t, http.StatusMultiStatus, status, body)
 			var ms SyncMultiStatus
 			require.NoError(t, xml.Unmarshal([]byte(body), &ms))
 			require.Len(t, ms.Responses, n)
 			assert.Equal(t, n, strings.Count(body, "<getetag xmlns=\"DAV:\">&#34;"+tc.etagPrefix)+strings.Count(body, "<getetag xmlns=\"DAV:\">\""+tc.etagPrefix), body)
+			reads := objectReads(stmts())
+			require.NotEmpty(t, reads, "the ETags come from the object table")
+			for _, cols := range reads {
+				assert.Subset(t, []string{"path", "uid", "e_tag"}, cols, "no body is read")
+			}
 			*tc.out = q
 		}
 		return
@@ -257,4 +264,100 @@ func TestMultigetResolvesCollectionOnce(t *testing.T) {
 	_, body, _ := f.do(t, "REPORT", "/dav/qcuser/calendars/"+sharedCal.UUID+"/", "", multigetBody("/dav/qcuser/calendars/"+sharedCal.UUID+"/", 1))
 	assert.Contains(t, body, "404")
 	assert.NotContains(t, body, "BEGIN:VCALENDAR")
+}
+
+// TestHomeListingSeedsCollections (#268, finding 4): a Depth 1 PROPFIND of a
+// home resolves every listed collection from the listing itself, so it runs
+// as many queries for 10 collections, half of them shared, as for 2.
+func TestHomeListingSeedsCollections(t *testing.T) {
+	f := newQueryCountFixture(t)
+	owner := &user.User{UUID: "qc-owner", Email: "owner@example.com", Username: "qcowner", PasswordHash: "x", IsActive: true}
+	require.NoError(t, repository.NewUserRepository(f.db).Create(context.Background(), owner))
+	next := 0
+	add := func(pairs int) {
+		for ; pairs > 0; pairs-- {
+			next++
+			f.seedCalendar(t, f.user, fmt.Sprintf("own-%d", next), 0)
+			cal, _ := f.seedCalendar(t, owner, fmt.Sprintf("shared-%d", next), 0)
+			f.shareCalendar(t, cal)
+			f.seedAddressBook(t, f.user, fmt.Sprintf("own-%d", next), 0)
+			ab, _ := f.seedAddressBook(t, owner, fmt.Sprintf("shared-%d", next), 0)
+			f.shareAddressBook(t, ab)
+		}
+	}
+	const propfind = `<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:displayname/><D:resourcetype/><D:sync-token/></D:prop></D:propfind>`
+	measure := func(home string, collections int) int64 {
+		status, body, q := f.do(t, "PROPFIND", home, "1", propfind)
+		require.Equal(t, http.StatusMultiStatus, status, body)
+		for i := 1; i <= collections/2; i++ {
+			require.Contains(t, body, fmt.Sprintf("%sown-%d/", home, i))
+			require.Contains(t, body, fmt.Sprintf("%suuid-shared-%d/", home, i))
+		}
+		return q
+	}
+	const calendars, addressbooks = "/dav/qcuser/calendars/", "/dav/qcuser/addressbooks/"
+	add(1)
+	cal2, book2 := measure(calendars, 2), measure(addressbooks, 2)
+	add(4)
+	assert.Equal(t, cal2, measure(calendars, 10), "calendar home: queries for 2 and for 10 collections")
+	assert.Equal(t, book2, measure(addressbooks, 10), "address book home: queries for 2 and for 10 collections")
+}
+
+// TestListingSeedKeepsOwnedOverShare (#268, finding 4): an owned collection
+// whose path is the UUID of one shared with the caller wins that URL, also
+// when the listing seeded the request's cache with both.
+func TestListingSeedKeepsOwnedOverShare(t *testing.T) {
+	f := newQueryCountFixture(t)
+	ctx := context.Background()
+	users := repository.NewUserRepository(f.db)
+	owner := &user.User{UUID: "qc-owner", Email: "owner@example.com", Username: "qcowner", PasswordHash: "x", IsActive: true}
+	require.NoError(t, users.Create(ctx, owner))
+	sharedCal, _ := f.seedCalendar(t, owner, "clash", 0)
+	f.shareCalendar(t, sharedCal)
+	ownCal, _ := f.seedCalendar(t, f.user, sharedCal.UUID, 0)
+	sharedBook, _ := f.seedAddressBook(t, owner, "clash", 0)
+	f.shareAddressBook(t, sharedBook)
+	ownBook, _ := f.seedAddressBook(t, f.user, sharedBook.UUID, 0)
+
+	cals := NewCalDAVBackend(repository.NewCalendarRepository(f.db), users, repository.NewCalendarShareRepository(f.db))
+	books := NewCardDAVBackend(repository.NewAddressBookRepository(f.db), users, repository.NewAddressBookShareRepository(f.db))
+	reqCtx := withCollectionCache(WithUser(ctx, f.user))
+	_, err := cals.ListCalendars(reqCtx)
+	require.NoError(t, err)
+	_, err = books.ListAddressBooks(reqCtx)
+	require.NoError(t, err)
+
+	cal, _, perm, err := cals.ResolvePath(reqCtx, "/dav/qcuser/calendars/"+sharedCal.UUID+"/")
+	require.NoError(t, err)
+	assert.Equal(t, ownCal.ID, cal.ID)
+	assert.Equal(t, calendar.PermissionOwner, perm)
+	book, bookPerm, err := books.resolveAddressBook(reqCtx, f.user, "/dav/qcuser/addressbooks/"+sharedBook.UUID+"/")
+	require.NoError(t, err)
+	assert.Equal(t, ownBook.ID, book.ID)
+	assert.Equal(t, abPermOwner, bookPerm)
+}
+
+// TestTimeRangeQueryReadsOnlyCandidates (#268, finding 5): a VEVENT time-range
+// calendar-query reads the events around its window, not the whole calendar.
+func TestTimeRangeQueryReadsOnlyCandidates(t *testing.T) {
+	f := newQueryCountFixture(t)
+	cal, _ := f.seedCalendar(t, f.user, "ranged", 12) // all on 2026-01-05
+	far := strings.ReplaceAll(qcEvent("far"), "20260105T", "20260805T")
+	o := &calendar.CalendarObject{UUID: "far", CalendarID: cal.ID, Path: "far.ics", UID: "far", ETag: "far", ICalData: far}
+	require.NoError(t, o.PopulateDenormFieldsFromICal())
+	require.NoError(t, repository.NewCalendarRepository(f.db).CreateCalendarObject(context.Background(), o))
+
+	var read int64
+	require.NoError(t, f.db.Callback().Query().After("gorm:query").Register("perf268:rows", func(tx *gorm.DB) {
+		if tx.Statement.Table == "calendar_objects" {
+			read += tx.RowsAffected
+		}
+	}))
+	status, body, _ := f.do(t, "REPORT", "/dav/qcuser/calendars/ranged/", "1",
+		`<?xml version="1.0"?><C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:getetag/></D:prop>`+
+			`<C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VEVENT"><C:time-range start="20260801T000000Z" end="20260810T000000Z"/></C:comp-filter></C:comp-filter></C:filter></C:calendar-query>`)
+	require.Equal(t, http.StatusMultiStatus, status, body)
+	assert.Contains(t, body, "far.ics")
+	assert.NotContains(t, body, "ev-0.ics")
+	assert.Equal(t, int64(1), read, "only the event in the window is loaded")
 }
