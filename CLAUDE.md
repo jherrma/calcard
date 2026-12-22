@@ -117,7 +117,10 @@ cd docker-compose && docker compose -f docker-compose.postgres.yml up     # Post
 webinterface (`pnpm install --frozen-lockfile`, `pnpm nuxt typecheck`, `pnpm test`) and e2e (the
 `e2e/` suite against a server built from the pull request). The owner's budget for one run is five
 minutes of wall time; a job that cannot fit belongs on `workflow_dispatch` or a schedule, not on the
-pull request trigger. `docker-publish.yml` is separate and manual.
+pull request trigger. The integration suite (SQLite and PostgreSQL alike) runs as two shards,
+`.github/scripts/integration-shard.sh <index> 2`, which deal the top-level `Test` functions
+round-robin; each shard boots its own server, so tests must not depend on one another.
+`docker-publish.yml` is separate and manual.
 
 ## Key Technologies
 

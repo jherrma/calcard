@@ -27,6 +27,8 @@ CALCARD_TEST_DB_DRIVER=postgres CALDAV_DB_HOST=127.0.0.1 CALDAV_DB_PORT=5432 \
   go test -tags=integration ./integration/...
 ```
 
+In CI (`.github/workflows/ci.yml`) the suite runs as two shards per driver: `.github/scripts/integration-shard.sh <index> <count>` takes the top-level `func TestXxx(t *testing.T)` names from the files here, sorts them and deals them round-robin into `-run` patterns. Each shard is its own `go test` process with its own server and database, so a test must never rely on state another test left behind. Run one shard locally with `.github/scripts/integration-shard.sh 0 2`.
+
 ## How the server is started
 
 `main_test.go` builds a `config.Config` struct in Go (SQLite, `SMTP.Host == ""` so no mail is sent and new accounts are created with a verified address, `RateLimit.Enabled == false` so tests can log in repeatedly from 127.0.0.1), calls `server.New(cfg, db)` — the same constructor production uses — then `srv.Start("127.0.0.1:0")` binds a real TCP listener on a random port and serves in a goroutine. Every request the tests make goes over that real socket through the production Fiber app, real middleware, real WebDAV method dispatch, and real GORM queries. Nothing is mocked. The config is a literal, so a feature that defaults to on in `config.Load` must be switched on here too, and a defaulted value set: `MCP`, `Subscriptions` and, since #169, `Alarms: config.AlarmConfig{AckRetention: 720 * time.Hour}` (the retention a loaded config would default to).

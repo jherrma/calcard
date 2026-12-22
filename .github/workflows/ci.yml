@@ -36,25 +36,33 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
 
+  # The integration suite runs one test at a time and takes about four
+  # minutes on a runner, so it is split into two shards (each boots its own
+  # server) to keep the run within the five-minute budget.
   integration:
-    name: Integration (SQLite)
+    name: Integration (SQLite, shard ${{ matrix.shard }}/2)
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: server
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
-      - run: go test -tags=integration ./integration/...
+      - run: .github/scripts/integration-shard.sh ${{ matrix.shard }} 2
 
   postgres:
-    name: PostgreSQL (repository, database, integration)
+    name: PostgreSQL (shard ${{ matrix.shard }}/2)
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     services:
       postgres:
         image: postgres:18-alpine
@@ -69,9 +77,6 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
-    defaults:
-      run:
-        working-directory: server
     env:
       # The integration suite needs an empty database (TestMain asserts a
       # first boot); the repository/database tests get one of their own.
@@ -83,9 +88,13 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
+      # The repository/database tests go with the shorter shard.
       - name: Create the database for the repository tests
+        if: matrix.shard == 1
         run: docker exec "${{ job.services.postgres.id }}" psql -U calcard -d calcard_it -c 'CREATE DATABASE calcard_unit'
       - name: Repository and database tests
+        if: matrix.shard == 1
+        working-directory: server
         run: go test ./internal/adapter/repository/... ./internal/infrastructure/database/...
       - name: Integration suite on PostgreSQL
         env:
@@ -95,7 +104,7 @@ jobs:
           CALDAV_DB_USER: calcard
           CALDAV_DB_PASSWORD: calcard
           CALDAV_DB_NAME: calcard_it
-        run: go test -tags=integration ./integration/...
+        run: .github/scripts/integration-shard.sh ${{ matrix.shard }} 2
 
   webinterface:
     name: Web interface (typecheck, Vitest)
