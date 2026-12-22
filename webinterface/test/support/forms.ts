@@ -4,7 +4,7 @@
 // template instead: they type into the real inputs (PrimeVue components are
 // rendered, not stubbed) and submit with a click on the form's submit button,
 // so the test fails if either wiring is lost.
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import ToastService from 'primevue/toastservice';
 import ConfirmationService from 'primevue/confirmationservice';
@@ -69,5 +69,33 @@ export async function clickSubmit(wrapper: VueWrapper, formSelector = 'form') {
   const button = form.find('button[type="submit"]');
   if (!button.exists()) throw new Error(`no submit button in "${formSelector}"`);
   await button.trigger('click');
+  await flushPromises();
+}
+
+/**
+ * Picks an option of a PrimeVue `Select` the way a user does: a click opens
+ * its overlay (rendered in place, see `mountForm`), then a click on the option
+ * whose text is `label` (PrimeVue selects on `mousedown`). `select` is the Select's root (`.p-select`) or an
+ * element inside it, or the id the Select was given (`inputId` or `id`).
+ */
+export async function chooseOption(wrapper: VueWrapper, select: string | DOMWrapper<Element>, label: string) {
+  let root: DOMWrapper<Element>;
+  if (typeof select === 'string') {
+    const el = wrapper.find(`[id="${select}"]`);
+    if (!el.exists()) throw new Error(`no element with id "${select}"`);
+    root = el;
+  } else {
+    root = select;
+  }
+  const holder = root.element.closest('.p-select');
+  if (!holder) throw new Error('not inside a PrimeVue Select');
+  await new DOMWrapper(holder).trigger('click');
+  await flushPromises();
+  const option = wrapper.findAll('[role="option"]').find((o) => o.text().trim() === label);
+  if (!option) {
+    const offered = wrapper.findAll('[role="option"]').map((o) => o.text().trim());
+    throw new Error(`no option "${label}" (offered: ${offered.join(', ')})`);
+  }
+  await option.trigger('mousedown');
   await flushPromises();
 }

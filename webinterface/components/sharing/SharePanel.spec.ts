@@ -6,7 +6,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import SharePanel from './SharePanel.vue';
 import { flushPromises } from '@vue/test-utils';
-import { clickButton, mountForm } from '~/test/support/forms';
+import { chooseOption, clickButton, mountForm } from '~/test/support/forms';
 import { useSharingStore } from '~/stores/sharing';
 import type { Share, SharePermission, ShareResourceType } from '~/types/sharing';
 
@@ -296,7 +296,8 @@ describe('resource noun (#170 story 27)', () => {
 });
 
 // Through the rendered template (#277, finding 2): the invite is sent with
-// what is typed, by the Share button and by Enter in the field.
+// what is typed and the permission picked, by the Share button and by Enter
+// in the field.
 describe('invite (DOM)', () => {
   async function mountRenderedPanel() {
     const pinia = createTestingPinia({ stubActions: true });
@@ -320,6 +321,17 @@ describe('invite (DOM)', () => {
     expect(store.createShare).toHaveBeenCalledWith('calendar', 'cal-uuid-1', 'friend@example.com', 'read');
     expect((input.element as HTMLInputElement).value).toBe('');
     expect(wrapper.emitted('changed')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it('shares with the permission picked in the select', async () => {
+    const { wrapper, store } = await mountRenderedPanel();
+    await wrapper.find('input[placeholder="Email address or username"]').setValue('friend@example.com');
+    await chooseOption(wrapper, wrapper.find('.p-select'), 'Can edit');
+
+    await clickButton(wrapper, 'Share');
+
+    expect(store.createShare).toHaveBeenCalledWith('calendar', 'cal-uuid-1', 'friend@example.com', 'read-write');
     wrapper.unmount();
   });
 
