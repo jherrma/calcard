@@ -1,6 +1,9 @@
 package http
 
 import (
+	"errors"
+	"log/slog"
+
 	"github.com/gofiber/fiber/v3"
 	"github.com/jherrma/caldav-server/internal/domain/addressbook"
 	"github.com/jherrma/caldav-server/internal/domain/user"
@@ -58,6 +61,14 @@ func (h *AddressBookShareHandler) Create(c fiber.Ctx) error {
 	req.AddressBookID = addressBookID
 
 	output, err := h.createUC.Execute(c.Context(), u.ID, req)
+	if errors.Is(err, sharing.ErrAddressBookShareLookup) {
+		slog.Error("address book share request failed",
+			slog.String("method", c.Method()),
+			slog.String("path", c.Path()),
+			slog.Any("error", err),
+		)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal_error"})
+	}
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}

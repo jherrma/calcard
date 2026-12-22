@@ -133,7 +133,7 @@ User profile management:
 Calendar and address book sharing:
 
 - `create_calendar_share.go`, `list_calendar_shares.go`, `update_calendar_share.go`, `revoke_calendar_share.go` — Calendar sharing CRUD.
-- `create_addressbook_share.go`, `list_addressbook_shares.go`, `update_addressbook_share.go`, `revoke_addressbook_share.go` — Address book sharing CRUD.
+- `create_addressbook_share.go`, `list_addressbook_shares.go`, `update_addressbook_share.go`, `revoke_addressbook_share.go` — Address book sharing CRUD. A failed lookup for an existing share is `ErrAddressBookShareLookup` → 500 (#281); every other create error is still a 400 with its message.
 
 ### [importexport/](importexport/)
 

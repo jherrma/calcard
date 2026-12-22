@@ -2,6 +2,7 @@ package sharing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -10,6 +11,11 @@ import (
 	"github.com/jherrma/caldav-server/internal/domain/sharing"
 	"github.com/jherrma/caldav-server/internal/domain/user"
 )
+
+// ErrAddressBookShareLookup wraps a storage failure of the lookup for an
+// existing share. The handler answers it with a 500; the other errors of the
+// use case are 400s with their message.
+var ErrAddressBookShareLookup = errors.New("failed to look up existing share")
 
 type CreateAddressBookShareInput struct {
 	AddressBookID  uint   `json:"addressbook_id"`
@@ -80,7 +86,10 @@ func (uc *CreateAddressBookShareUseCase) Execute(ctx context.Context, requesting
 	}
 
 	// 4. Check existing share
-	existing, _ := uc.shareRepo.GetByAddressBookAndUser(ctx, input.AddressBookID, targetUser.ID)
+	existing, err := uc.shareRepo.GetByAddressBookAndUser(ctx, input.AddressBookID, targetUser.ID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAddressBookShareLookup, err)
+	}
 	if existing != nil {
 		return nil, fmt.Errorf("address book is already shared with this user")
 	}
