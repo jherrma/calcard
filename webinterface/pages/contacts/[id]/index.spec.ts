@@ -41,6 +41,16 @@ describe('contact page dates (#254)', () => {
     expect(section('Dates')).toEqual(['birthday: 1995-04-13', 'Wedding anniversary: --06-01']);
   });
 
+  it.each(['0000-05-01', '1604-05-01', '--0501'])('shows a birthday without a year (%s) as --05-01 (#284)', async (raw) => {
+    const section = await showContact(raw, [{ label: 'Birthday', date: '--05-01', kind: 'birthday' }]);
+    expect(section('Birthday')).toEqual(['--05-01']);
+  });
+
+  it('shows the stored birthday when the server read no date from it', async () => {
+    const section = await showContact('May 1990', []);
+    expect(section('Birthday')).toEqual(['May 1990']);
+  });
+
   it('shows no Dates section when the birthday is the only date', async () => {
     const section = await showContact('1994-03-12', [{ label: 'Birthday', date: '1994-03-12', kind: 'birthday' }]);
     expect(section('Birthday')).toEqual(['1994-03-12']);

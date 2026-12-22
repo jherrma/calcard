@@ -36,3 +36,13 @@ export function contactDateShort(isoDate: string, locale?: string): string {
 export function contactDatesBesideBirthday(contact: Pick<Contact, 'dates'>): ContactDate[] {
   return (contact.dates ?? []).filter(d => d.kind !== 'birthday');
 }
+
+/**
+ * The birthday as the server reads it: `YYYY-MM-DD`, or `--MM-DD` without a
+ * year. `contact.birthday` is the raw BDAY, whose placeholder years (`0000`,
+ * Apple's and Google's `1604`) are not real years (#284); it is used only when
+ * the server could not read a date from it.
+ */
+export function contactBirthday(contact: Pick<Contact, 'birthday' | 'dates'>): string | undefined {
+  return contact.dates?.find(d => d.kind === 'birthday')?.date ?? contact.birthday;
+}

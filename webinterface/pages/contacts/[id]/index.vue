@@ -139,11 +139,11 @@
               </section>
 
               <!-- Birthday -->
-              <section v-if="contact.birthday">
+              <section v-if="birthday">
                 <h5 class="text-xs font-semibold uppercase text-surface-500 dark:text-surface-400 mb-2">Birthday</h5>
                 <div class="flex items-center gap-2">
                   <i class="pi pi-calendar text-surface-500 dark:text-surface-400 text-sm" />
-                  <span class="text-sm text-surface-700 dark:text-surface-300">{{ contact.birthday }}</span>
+                  <span class="text-sm text-surface-700 dark:text-surface-300">{{ birthday }}</span>
                 </div>
               </section>
 
@@ -189,6 +189,7 @@ const contactId = route.params.id as string;
 const abIdParam = route.query.ab as string;
 
 const contact = ref<Contact | null>(null);
+const birthday = computed(() => (contact.value ? contactBirthday(contact.value) : undefined));
 // Every date the birthday section does not show (#254).
 const otherDates = computed(() => (contact.value ? contactDatesBesideBirthday(contact.value) : []));
 const isLoading = ref(true);
