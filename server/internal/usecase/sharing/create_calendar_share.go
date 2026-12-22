@@ -90,7 +90,10 @@ func (uc *CreateCalendarShareUseCase) Execute(ctx context.Context, requestingUse
 	}
 
 	// 4. Check existing share
-	existing, _ := uc.shareRepo.GetByCalendarAndUser(ctx, input.CalendarID, targetUser.ID)
+	existing, err := uc.shareRepo.GetByCalendarAndUser(ctx, input.CalendarID, targetUser.ID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up existing share: %w", err)
+	}
 	if existing != nil {
 		// Update existing share if found? Requirement says "Cannot share same calendar to same user twice"
 		// implying conflict or update. Let's return error for now as per implied AC
