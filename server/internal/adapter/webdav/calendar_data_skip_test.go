@@ -73,7 +73,22 @@ func recordSQL(t *testing.T, db *gorm.DB) func() []string {
 	name := "perf268:sql:" + t.Name()
 	rec := func(tx *gorm.DB) { stmts = append(stmts, tx.Statement.SQL.String()) }
 	require.NoError(t, db.Callback().Query().After("gorm:query").Register(name, rec))
+	require.NoError(t, db.Callback().Row().After("gorm:row").Register(name, rec))
 	return func() []string { out := stmts; stmts = nil; return out }
+}
+
+var objectSelect = regexp.MustCompile("^SELECT (.+?) FROM [`\"]?(?:calendar_objects|address_objects)\\b")
+
+// objectReads returns, for each statement that reads a calendar or address
+// object, the columns it selects ("*" for all of them).
+func objectReads(stmts []string) [][]string {
+	var out [][]string
+	for _, s := range stmts {
+		if m := objectSelect.FindStringSubmatch(s); m != nil {
+			out = append(out, strings.Split(strings.NewReplacer("`", "", `"`, "", " ", "").Replace(m[1]), ","))
+		}
+	}
+	return out
 }
 
 // TestPropfindWithoutCalendarDataReadsNoBodies (#268, finding 5): a Depth 1
@@ -92,16 +107,14 @@ func TestPropfindWithoutCalendarDataReadsNoBodies(t *testing.T) {
 	assert.Equal(t, 12, len(regexp.MustCompile(`etag-pf-cal-\d+`).FindAllString(body, -1)))
 	assert.Len(t, regexp.MustCompile(`getcontentlength[^>]*>19[12]<`).FindAllString(body, -1), 12)
 	assert.NotContains(t, body, "BEGIN:VCALENDAR")
-	for _, s := range stmts() {
-		if strings.Contains(s, "calendar_objects") {
-			assert.NotContains(t, s, "SELECT *", "no body is read: %s", s)
-		}
-	}
+	assert.Equal(t, [][]string{{"id", "path", "e_tag", "content_length", "updated_at", "recurrence_end_time"}}, objectReads(stmts()),
+		"the listing is one read of the metadata columns, no body among them")
 
 	status, body, _ = f.do(t, "PROPFIND", url, "1",
 		`<?xml version="1.0"?><D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:getetag/><C:calendar-data/></D:prop></D:propfind>`)
 	require.Equal(t, http.StatusMultiStatus, status, body)
 	assert.Equal(t, 12, strings.Count(body, "BEGIN:VCALENDAR"))
+	assert.Equal(t, [][]string{{"*"}}, objectReads(stmts()), "calendar-data needs the bodies")
 
 	status, body, _ = f.do(t, "PROPFIND", url, "1", "")
 	require.Equal(t, http.StatusMultiStatus, status, body)

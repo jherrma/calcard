@@ -178,7 +178,7 @@ func TestBasicAuthVerificationCache(t *testing.T) {
 		before := compares.Load()
 		assert.Equal(t, fiber.StatusUnauthorized, propfind("cacheuser", "nope"))
 		assert.Equal(t, fiber.StatusUnauthorized, propfind("cacheuser", "nope"))
-		assert.Greater(t, compares.Load()-before, int64(2))
+		assert.Equal(t, int64(8), compares.Load()-before, "each attempt is compared with the three app passwords and the account password")
 	})
 	t.Run("a revoked app password is refused at once", func(t *testing.T) {
 		ap, err := appPwdRepo.GetByUUID(ctx, "ap-app-three")
