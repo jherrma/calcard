@@ -120,6 +120,10 @@ minutes of wall time; a job that cannot fit belongs on `workflow_dispatch` or a 
 pull request trigger. The integration suite (SQLite and PostgreSQL alike) runs as two shards,
 `.github/scripts/integration-shard.sh <index> 2`, which deal the top-level `Test` functions
 round-robin; each shard boots its own server, so tests must not depend on one another.
+A last job, `ci-ok`, needs every other job and fails unless all of them succeeded: it is the one
+check branch protection requires, so add any new job to its `needs:` list. Actions are pinned to
+exact releases (as in `docker-publish.yml`), checkouts keep no credentials, and the Go jobs use the
+latest Go 1.26 patch release, matching the Dockerfile's `golang:1.26`.
 `docker-publish.yml` is separate and manual.
 
 ## Key Technologies

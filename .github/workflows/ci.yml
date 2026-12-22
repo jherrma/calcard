@@ -194,3 +194,26 @@ jobs:
       - name: Server log
         if: failure()
         run: tail -n 300 "$RUNNER_TEMP/server.log"
+
+  # The one check branch protection requires: it passes only when every job
+  # above succeeded, so a new or renamed job (or a matrix shard) cannot be
+  # forgotten in the protection rule. `always()` makes it run, and fail,
+  # when a needed job failed or was cancelled instead of being skipped.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [server, integration, postgres, webinterface, e2e]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "a required job ended with: $result" >&2
+              exit 1
+            fi
+          done
