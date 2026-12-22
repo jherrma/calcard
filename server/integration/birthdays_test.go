@@ -76,6 +76,21 @@ func containsPrefix(list []string, prefix string) bool {
 	return false
 }
 
+// soonDay is the first day at least n days from today (UTC) other than Feb 29:
+// with a fixed birth year, a birthday on that day would mostly not exist.
+func soonDay(n int) time.Time {
+	day := time.Now().UTC().AddDate(0, 0, n)
+	if day.Month() == time.February && day.Day() == 29 {
+		return day.AddDate(0, 0, 1)
+	}
+	return day
+}
+
+// dateInYear is day's month and day in another year, as YYYY-MM-DD.
+func dateInYear(year int, day time.Time) string {
+	return fmt.Sprintf("%04d-%02d-%02d", year, day.Month(), day.Day())
+}
+
 func createContactJSON(t *testing.T, token, abUUID string, body map[string]any) string {
 	t.Helper()
 	var created struct {
@@ -101,8 +116,8 @@ func TestBirthdayCalendar(t *testing.T) {
 	reader, _ := registerAndLoginFull(t, readerEmail, pw, "Bday Reader")
 
 	// A birthday two days from now, born 1994: this year's event shows the age.
-	soon := time.Now().UTC().AddDate(0, 0, 2)
-	bday := fmt.Sprintf("1994-%02d-%02d", soon.Month(), soon.Day())
+	soon := soonDay(2)
+	bday := dateInYear(1994, soon)
 	age := soon.Year() - 1994
 	title := fmt.Sprintf("John Doe (%d years)", age)
 
@@ -116,13 +131,11 @@ func TestBirthdayCalendar(t *testing.T) {
 	johnID := createContactJSON(t, token, abUUID, map[string]any{"formatted_name": "John Doe", "birthday": bday})
 
 	t.Run("events per year with age", func(t *testing.T) {
-		summaries := birthdaySummaries(t, token, cal.UUID)
-		assert.Contains(t, summaries, title)
-		assert.GreaterOrEqual(t, len(summaries), 3, "one event per year in the window: %v", summaries)
-		assert.LessOrEqual(t, len(summaries), 4)
-		for _, s := range summaries {
-			assert.True(t, strings.HasPrefix(s, "John Doe ("), s)
-		}
+		// Last year's, this one, and next year's; the one after lies just past
+		// the two years ahead.
+		assert.Equal(t, []string{
+			fmt.Sprintf("John Doe (%d years)", age-1), title, fmt.Sprintf("John Doe (%d years)", age+1),
+		}, birthdaySummaries(t, token, cal.UUID))
 	})
 
 	t.Run("rename and recolour, not subscribed", func(t *testing.T) {
@@ -292,16 +305,25 @@ func TestBirthdayCalendar(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, status)
 
 		// The address book list carries the setting.
-		var books struct {
-			AddressBooks []struct {
-				UUID string `json:"UUID"`
-				Show bool   `json:"show_in_birthday_calendar"`
-			} `json:"addressbooks"`
+		shown := func() bool {
+			t.Helper()
+			var books struct {
+				AddressBooks []struct {
+					UUID string `json:"UUID"`
+					Show *bool  `json:"show_in_birthday_calendar"`
+				} `json:"addressbooks"`
+			}
+			require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/addressbooks", reader, nil, &books))
+			for _, b := range books.AddressBooks {
+				if b.UUID == abUUID {
+					require.NotNil(t, b.Show)
+					return *b.Show
+				}
+			}
+			require.Fail(t, "the shared book is not in the reader's list")
+			return false
 		}
-		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/addressbooks", reader, nil, &books))
-		for _, b := range books.AddressBooks {
-			assert.True(t, b.Show)
-		}
+		assert.True(t, shown(), "on by default")
 
 		// Toggle off: gone for the reader only; the widget and MCP still list it.
 		status, body := restCall(t, http.MethodPut, "/addressbooks/"+abUUID+"/birthday-calendar", reader,
@@ -309,12 +331,7 @@ func TestBirthdayCalendar(t *testing.T) {
 		require.Equalf(t, http.StatusOK, status, "%s", body)
 		assert.Empty(t, birthdaySummaries(t, reader, readerCal.UUID))
 		assert.Contains(t, birthdaySummaries(t, token, cal.UUID), title, "owner unaffected")
-		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/addressbooks", reader, nil, &books))
-		for _, b := range books.AddressBooks {
-			if b.UUID == abUUID {
-				assert.False(t, b.Show)
-			}
-		}
+		assert.False(t, shown())
 		status, _ = restCall(t, http.MethodPut, "/addressbooks/"+abUUID+"/birthday-calendar", reader,
 			map[string]any{"show_in_birthday_calendar": true})
 		require.Equal(t, http.StatusOK, status)
@@ -367,13 +384,16 @@ func TestBirthdayCalendar(t *testing.T) {
 	})
 
 	t.Run("contact dates round-trip and stay out of the calendar", func(t *testing.T) {
-		annDay := time.Now().UTC().AddDate(0, 0, 3)
-		ann := fmt.Sprintf("2010-%02d-%02d", annDay.Month(), annDay.Day())
+		annDay := soonDay(3)
+		ann := dateInYear(2010, annDay)
+		// Far from the 30 days the widget is asked for below.
+		farDay := soonDay(200)
+		far := fmt.Sprintf("--%02d-%02d", farDay.Month(), farDay.Day())
 		status, body := restCall(t, http.MethodPatch, "/addressbooks/"+abUUID+"/contacts/"+johnID, token, map[string]any{
 			"dates": []map[string]any{
 				{"label": "Birthday", "date": bday},
 				{"label": "Wedding anniversary", "date": ann, "reminder": "day_before_0900"},
-				{"label": "Anniversary", "date": "--01-01"},
+				{"label": "Anniversary", "date": far},
 			},
 		})
 		require.Equalf(t, http.StatusOK, status, "%s", body)
@@ -394,7 +414,7 @@ func TestBirthdayCalendar(t *testing.T) {
 			got[d.Label] = d.Date
 			assert.True(t, d.Yearly)
 		}
-		assert.Equal(t, map[string]string{"Birthday": bday, "Wedding anniversary": ann, "Anniversary": "--01-01"}, got)
+		assert.Equal(t, map[string]string{"Birthday": bday, "Wedding anniversary": ann, "Anniversary": far}, got)
 
 		// CardDAV serves the labelled date; a client's edit of the label
 		// comes back over REST.
@@ -423,9 +443,9 @@ func TestBirthdayCalendar(t *testing.T) {
 		assert.Contains(t, labels, "Hochzeitstag")
 
 		// Only birthdays are in the calendar and its feed.
-		for _, s := range birthdaySummaries(t, token, cal.UUID) {
-			assert.True(t, strings.HasPrefix(s, "John Doe ("), s)
-		}
+		assert.Equal(t, []string{
+			fmt.Sprintf("John Doe (%d years)", age-1), title, fmt.Sprintf("John Doe (%d years)", age+1),
+		}, birthdaySummaries(t, token, cal.UUID))
 
 		// The widget lists both, sorted, with the years only when known.
 		var widget struct {
@@ -440,7 +460,7 @@ func TestBirthdayCalendar(t *testing.T) {
 			Count int `json:"count"`
 		}
 		require.Equal(t, http.StatusOK, doJSONRaw(t, http.MethodGet, "/contact-dates/upcoming?days=30", token, nil, &widget))
-		require.GreaterOrEqual(t, widget.Count, 2)
+		require.Equal(t, 2, widget.Count, "the birthday and the wedding anniversary; the other is far off")
 		assert.Equal(t, "Birthday", widget.Dates[0].Label)
 		assert.Equal(t, age, *widget.Dates[0].Years)
 		assert.Equal(t, "Hochzeitstag", widget.Dates[1].Label)
@@ -482,8 +502,8 @@ func TestBirthdayCalendar(t *testing.T) {
 func TestContactDateReminders(t *testing.T) {
 	token := registerAndLogin(t, "cdate-alarm@example.test", "BirthdayPass!123", "Dates")
 	_, abUUID := createAddressBook(t, token, "Dates")
-	day := time.Now().UTC().AddDate(0, 0, 2)
-	date := fmt.Sprintf("2010-%02d-%02d", day.Month(), day.Day())
+	day := soonDay(2)
+	date := dateInYear(2010, day)
 	contactID := createContactJSON(t, token, abUUID, map[string]any{
 		"formatted_name": "Ann Example",
 		"dates": []map[string]any{
@@ -529,10 +549,9 @@ func TestBirthdaysLeaveWithDeletedAccount(t *testing.T) {
 	readerEmail := "bday-gone-reader@example.test"
 	reader := registerAndLogin(t, readerEmail, pw, "Gone Reader")
 
-	soon := time.Now().UTC().AddDate(0, 0, 2)
 	_, abUUID := createAddressBook(t, owner, "Leaving")
 	createContactJSON(t, owner, abUUID, map[string]any{
-		"formatted_name": "Leaving Larry", "birthday": fmt.Sprintf("1980-%02d-%02d", soon.Month(), soon.Day()),
+		"formatted_name": "Leaving Larry", "birthday": dateInYear(1980, soonDay(2)),
 	})
 	shareAddressBook(t, owner, abUUID, readerEmail, "read")
 	readerCal := birthdayCalendarOf(t, reader)
@@ -551,8 +570,8 @@ func TestBirthdaysLeaveWithDeletedAccount(t *testing.T) {
 func TestContactDateTwinReminders(t *testing.T) {
 	token := registerAndLogin(t, "cdate-twin@example.test", "BirthdayPass!123", "Twins")
 	_, abUUID := createAddressBook(t, token, "Twins")
-	day := time.Now().UTC().AddDate(0, 0, 2)
-	date := fmt.Sprintf("2010-%02d-%02d", day.Month(), day.Day())
+	day := soonDay(2)
+	date := dateInYear(2010, day)
 	createContactJSON(t, token, abUUID, map[string]any{
 		"formatted_name": "Twin Dates",
 		"dates": []map[string]any{
@@ -622,8 +641,8 @@ func TestMCPContactDates(t *testing.T) {
 	mcp := mcpToken(t, token, "dates-owner")
 	readerMCP := mcpToken(t, reader, "dates-reader")
 
-	soon := time.Now().UTC().AddDate(0, 0, 3)
-	ann := fmt.Sprintf("2010-%02d-%02d", soon.Month(), soon.Day())
+	soon := soonDay(3)
+	ann := dateInYear(2010, soon)
 	// A birthday far outside the ten days asked for below.
 	far := time.Now().UTC().AddDate(0, 0, 180)
 	bday := fmt.Sprintf("--%02d-%02d", far.Month(), far.Day())
@@ -672,7 +691,9 @@ func TestMCPContactDates(t *testing.T) {
 	assert.Equal(t, "Wedding anniversary", d["label"])
 	assert.Equal(t, false, d["is_birthday"])
 	assert.EqualValues(t, soon.Year()-2010, d["years"])
-	assert.EqualValues(t, 3, d["days_until"])
+	today, err := time.Parse("2006-01-02", out["today"].(string))
+	require.NoError(t, err)
+	assert.EqualValues(t, soon.Truncate(24*time.Hour).Sub(today).Hours()/24, d["days_until"])
 	out, isErr = mcpTool(t, readerMCP, "list_upcoming_birthdays", map[string]any{"days": 10})
 	require.False(t, isErr, "%v", out)
 	assert.EqualValues(t, 0, out["count"])

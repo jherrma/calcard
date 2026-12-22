@@ -535,8 +535,7 @@ func TestBackupExportSkipsBirthdayCalendar(t *testing.T) {
 	readerEmail := "backup-bday-reader@example.test"
 	reader := registerAndLogin(t, readerEmail, pw, "Backup Bday Reader")
 
-	soon := time.Now().UTC().AddDate(0, 0, 2)
-	bday := fmt.Sprintf("1994-%02d-%02d", soon.Month(), soon.Day())
+	bday := dateInYear(1994, soonDay(2))
 	_, abUUID := createAddressBook(t, owner, "Backup Bday Friends")
 	createContactJSON(t, owner, abUUID, map[string]any{"formatted_name": "Backup Bday Person", "birthday": bday})
 	shareAddressBook(t, owner, abUUID, readerEmail, "read")
