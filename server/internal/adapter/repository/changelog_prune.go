@@ -58,3 +58,18 @@ func (r *CalendarRepository) PruneChangeLog(ctx context.Context, before time.Tim
 func (r *AddressBookRepository) PruneChangeLog(ctx context.Context, before time.Time) (int64, error) {
 	return pruneChangeLog(ctx, r.db, &addressbook.SyncChangeLog{}, "addressbook_sync_change_logs", "address_book_id", "address_books", before)
 }
+
+// changeLogRow answers the id of the change-log row carrying a collection's
+// sync token, or gorm.ErrRecordNotFound (the 403 valid-sync-token). A delta
+// calls it before AND after reading the changes: a prune between the two reads
+// could have deleted changes the client has not seen. Pruning deletes a prefix
+// of the log in one statement, so while the token's row is there, every change
+// after it is too. (Only the current token's row can outlive later rows, and
+// those are at most "collection" rows, which a delta never reports.)
+func changeLogRow(ctx context.Context, db *gorm.DB, logModel interface{}, collectionColumn string, collectionID uint, token string) (uint, error) {
+	var row struct{ ID uint }
+	err := db.WithContext(ctx).Model(logModel).Select("id").
+		Where(collectionColumn+" = ? AND sync_token = ?", collectionID, token).
+		Order("id").Take(&row).Error
+	return row.ID, err
+}

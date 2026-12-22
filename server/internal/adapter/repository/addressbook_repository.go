@@ -964,14 +964,9 @@ func (r *AddressBookRepository) GetChangesSinceToken(ctx context.Context, addres
 	}
 
 	// Incremental sync: validate token exists
-	var lastChange addressbook.SyncChangeLog
-	if err := r.db.WithContext(ctx).
-		Where("address_book_id = ? AND sync_token = ?", addressBookID, token).
-		First(&lastChange).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, gorm.ErrRecordNotFound // Invalid token
-		}
-		return nil, err
+	since, err := changeLogRow(ctx, r.db, &addressbook.SyncChangeLog{}, "address_book_id", addressBookID, token)
+	if err != nil {
+		return nil, err // ErrRecordNotFound: invalid token
 	}
 
 	// Get all changes after the token's row, ordered by ID (not created_at):
@@ -979,9 +974,13 @@ func (r *AddressBookRepository) GetChangesSinceToken(ctx context.Context, addres
 	// "collection" anchor rows are excluded — they exist only to validate
 	// freshly minted tokens.
 	if err := r.db.WithContext(ctx).
-		Where("address_book_id = ? AND id > ? AND change_type <> ?", addressBookID, lastChange.ID, "collection").
+		Where("address_book_id = ? AND id > ? AND change_type <> ?", addressBookID, since, "collection").
 		Order("id ASC").
 		Find(&changes).Error; err != nil {
+		return nil, err
+	}
+	// A prune may have run in between, see changeLogRow.
+	if _, err := changeLogRow(ctx, r.db, &addressbook.SyncChangeLog{}, "address_book_id", addressBookID, token); err != nil {
 		return nil, err
 	}
 

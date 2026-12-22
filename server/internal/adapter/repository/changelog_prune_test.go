@@ -142,3 +142,55 @@ func TestPruneChangeLogKeepsTheCurrentTokenRow(t *testing.T) {
 	require.Len(t, changes, 1)
 	assert.Equal(t, tokens[3], changes[0].SyncToken)
 }
+
+// TestDeltaDuringPruneIsRefused: a prune between a delta's token lookup and its
+// read of the changes deletes the token's row and changes after it. The delta
+// must be the "not found" of an expired token (403 valid-sync-token), not the
+// surviving changes only: the client would take the new token and never hear of
+// the others.
+func TestDeltaDuringPruneIsRefused(t *testing.T) {
+	db := perfDB(t)
+	ctx := context.Background()
+	cutoff := pruneOld.Add(24 * time.Hour)
+	// afterTokenLookup runs prune once, right after the first read of logTable.
+	afterTokenLookup := func(logTable string, prune func() (int64, error)) (ran func() bool) {
+		done := false
+		require.NoError(t, db.Callback().Query().After("gorm:query").Register("prune-between:"+logTable, func(tx *gorm.DB) {
+			if done || tx.Statement.Table != logTable {
+				return
+			}
+			done = true
+			n, err := prune()
+			assert.NoError(t, err)
+			assert.Equal(t, int64(3), n)
+		}))
+		return func() bool { return done }
+	}
+
+	cals := repository.NewCalendarRepository(db)
+	cal, tokens := calendarLog(t, db, cals, "race", 4)
+	changes, err := cals.GetChangesSinceToken(ctx, cal.ID, tokens[1])
+	require.NoError(t, err)
+	require.Len(t, changes, 3)
+	age(t, db, &calendar.SyncChangeLog{}, tokens[:4]...)
+	ran := afterTokenLookup("sync_change_logs", func() (int64, error) { return cals.PruneChangeLog(ctx, cutoff) })
+	changes, err = cals.GetChangesSinceToken(ctx, cal.ID, tokens[1])
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	assert.Empty(t, changes)
+	assert.True(t, ran())
+
+	books := repository.NewAddressBookRepository(db)
+	ab := &addressbook.AddressBook{UUID: "race-ab", UserID: 1, Path: "race-ab", Name: "ab"}
+	require.NoError(t, books.Create(ctx, ab))
+	for i := 0; i < 4; i++ {
+		require.NoError(t, books.CreateObject(ctx, &addressbook.AddressObject{UUID: fmt.Sprintf("rab-%d", i), AddressBookID: ab.ID, Path: fmt.Sprintf("r-%d.vcf", i), UID: fmt.Sprintf("r-%d", i), ETag: "e", VCardData: perfCard(i), VCardVersion: "3.0"}))
+	}
+	var abTokens []string
+	require.NoError(t, db.Model(&addressbook.SyncChangeLog{}).Where("address_book_id = ?", ab.ID).Order("id").Pluck("sync_token", &abTokens).Error)
+	age(t, db, &addressbook.SyncChangeLog{}, abTokens[:4]...)
+	ran = afterTokenLookup("addressbook_sync_change_logs", func() (int64, error) { return books.PruneChangeLog(ctx, cutoff) })
+	abChanges, err := books.GetChangesSinceToken(ctx, ab.ID, abTokens[1])
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	assert.Empty(t, abChanges)
+	assert.True(t, ran())
+}

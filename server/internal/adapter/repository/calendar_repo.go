@@ -452,28 +452,25 @@ func (r *CalendarRepository) GetChangesSinceToken(ctx context.Context, calendarI
 		return changes, nil
 	}
 
+	// Find the change-log row with the given token. RFC 6578 answers an unknown
+	// one with 403 valid-sync-token; the caller maps ErrRecordNotFound to it.
+	since, err := changeLogRow(ctx, r.db, &calendar.SyncChangeLog{}, "calendar_id", calendarID, token)
+	if err != nil {
+		return nil, err
+	}
 	// "collection" anchor rows exist only to give freshly minted tokens a valid
 	// change-log entry; they never represent a resource change, so exclude them
 	// from the delta itself.
-	query := r.db.WithContext(ctx).Where("calendar_id = ?", calendarID).Where("change_type <> ?", "collection")
-	{
-		// Find the ID of the sync change log entry with the given token
-		var lastChange calendar.SyncChangeLog
-		err := r.db.WithContext(ctx).Where("calendar_id = ? AND sync_token = ?", calendarID, token).First(&lastChange).Error
-		if err == nil {
-			query = query.Where("id > ?", lastChange.ID)
-		} else if err != gorm.ErrRecordNotFound {
-			return nil, err
-		}
-		// If token not found, RFC 6578 says we SHOULD return 403 Forbidden with valid-sync-token error.
-		// For now, if we can't find the token, we'll return an error that the caller can handle.
-		if err == gorm.ErrRecordNotFound {
-			return nil, gorm.ErrRecordNotFound
-		}
+	if err := r.db.WithContext(ctx).
+		Where("calendar_id = ? AND id > ? AND change_type <> ?", calendarID, since, "collection").
+		Order("id ASC").Find(&changes).Error; err != nil {
+		return nil, err
 	}
-
-	err := query.Order("id ASC").Find(&changes).Error
-	return changes, err
+	// A prune may have run in between, see changeLogRow.
+	if _, err := changeLogRow(ctx, r.db, &calendar.SyncChangeLog{}, "calendar_id", calendarID, token); err != nil {
+		return nil, err
+	}
+	return changes, nil
 }
 
 // GetObjectETags returns path -> ETag of the calendar's live objects at paths
