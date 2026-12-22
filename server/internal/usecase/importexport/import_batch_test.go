@@ -105,8 +105,14 @@ func TestContactImportStoresInBatches(t *testing.T) {
 	assert.Equal(t, 450, res.Imported)
 	assert.Len(t, repo.created, 450)
 	assert.Equal(t, "c-0.vcf", repo.created[0].Path)
+	assert.Equal(t, 3, repo.applyImportCalls, "450 cards are three batches of at most 200")
+	assert.Equal(t, 1, repo.listObjectKeysCalls, "the book's keys are read once")
+	assert.Zero(t, repo.lookupCalls, "no per-card UID or path lookup")
 
 	res, err = uc.Execute(context.Background(), 1, 1, []byte(b.String()), ImportOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, 450, res.Skipped, "the second import finds every UID in the preloaded keys")
+	assert.Equal(t, 3, repo.applyImportCalls, "nothing to store, no further batch")
+	assert.Equal(t, 2, repo.listObjectKeysCalls)
+	assert.Zero(t, repo.lookupCalls)
 }

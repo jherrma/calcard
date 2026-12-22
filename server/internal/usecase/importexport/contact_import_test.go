@@ -16,6 +16,12 @@ type importStubRepo struct {
 	addressbook.Repository
 	created []*addressbook.AddressObject
 	nextID  uint
+
+	// Call counters, so a test can prove the import stores in batches and
+	// reads the book's keys once instead of looking up card by card.
+	applyImportCalls    int
+	listObjectKeysCalls int
+	lookupCalls         int // GetObjectByUID + GetObjectByPath
 }
 
 func (s *importStubRepo) GetUserPermission(ctx context.Context, addressBookID, userID uint) (addressbook.AddressBookPermission, error) {
@@ -27,6 +33,7 @@ func (s *importStubRepo) GetByID(ctx context.Context, id uint) (*addressbook.Add
 }
 
 func (s *importStubRepo) GetObjectByUID(ctx context.Context, addressBookID uint, uid string) (*addressbook.AddressObject, error) {
+	s.lookupCalls++
 	for _, o := range s.created {
 		if o.UID == uid {
 			return o, nil
@@ -124,6 +131,7 @@ func TestContactImportMintsAndReplacesUIDs(t *testing.T) {
 }
 
 func (s *importStubRepo) GetObjectByPath(ctx context.Context, addressBookID uint, path string) (*addressbook.AddressObject, error) {
+	s.lookupCalls++
 	for _, o := range s.created {
 		if o.Path == path {
 			return o, nil
@@ -133,6 +141,7 @@ func (s *importStubRepo) GetObjectByPath(ctx context.Context, addressBookID uint
 }
 
 func (s *importStubRepo) ListObjectKeys(ctx context.Context, addressBookID uint) ([]addressbook.AddressObject, error) {
+	s.listObjectKeysCalls++
 	out := make([]addressbook.AddressObject, 0, len(s.created))
 	for _, o := range s.created {
 		out = append(out, *o)
@@ -141,6 +150,7 @@ func (s *importStubRepo) ListObjectKeys(ctx context.Context, addressBookID uint)
 }
 
 func (s *importStubRepo) ApplyImport(ctx context.Context, addressBookID uint, writes []addressbook.ImportWrite) error {
+	s.applyImportCalls++
 	for _, w := range writes {
 		s.nextID++
 		w.Create.ID = s.nextID
