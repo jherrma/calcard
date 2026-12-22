@@ -21,7 +21,7 @@ import type { TasksSummary } from '~/types/tasks';
 // lists (`kind: 'tasks'`) next to the calendars, and the store keeps them in
 // `calendars` for the tasks section. The "Calendars" stat and the mini
 // calendar's "N calendars" line count event calendars only — a task list is not
-// a calendar to the user (the Open tasks figure is story 28's) — and the "New
+// a calendar to the user (tasks have their own Open tasks figure) — and the "New
 // Event" quick action needs a writable EVENT calendar.
 
 const { navigateToMock } = vi.hoisted(() => ({ navigateToMock: vi.fn() }));
@@ -111,7 +111,7 @@ describe('dashboard calendar figures never count a task list (#170)', () => {
   });
 });
 
-// SCOPE (#170, story 28): the "Open tasks" figure is the task summary's `open`.
+// SCOPE (#170): the "Open tasks" figure is the task summary's `open`.
 // AppSidebar asks for the summary only when IT mounts, and going from /calendar to
 // / does not remount it, so the dashboard asks on its own mount, and again with
 // every refresh (the Refresh button and the 5-minute timer).
@@ -142,7 +142,7 @@ describe('dashboard "Open tasks" figure (#170)', () => {
     // REVERT PROOF: binding overdue (2), due_today (1) or completed (30) fails here.
     expect(statsProps(wrapper).openTasks).toBe(7);
 
-    // A task mutation elsewhere refetches the summary (story 21); the figure follows.
+    // A task mutation elsewhere refetches the summary; the figure follows.
     tasks.summary = summary(6);
     await nextTick();
     expect(statsProps(wrapper).openTasks).toBe(6);
@@ -249,7 +249,7 @@ describe('dashboard "Open tasks" figure (#170)', () => {
     const { wrapper } = await mountWithTasks(summary(7));
 
     const props = statsProps(wrapper);
-    // Event calendars only (story 18); the task list is counted by Open tasks.
+    // Event calendars only; the task list is counted by Open tasks.
     expect(props.calendars).toBe(1);
     expect(Object.keys(props).sort()).toEqual(
       ['addressBooks', 'calendars', 'contacts', 'eventsThisMonth', 'loading', 'openTasks', 'openTasksLoading'].sort()

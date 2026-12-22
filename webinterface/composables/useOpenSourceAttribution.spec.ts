@@ -4,7 +4,7 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import { filterOpenSourcePackages, useOpenSourceAttribution } from './useOpenSourceAttribution';
 import type { OpenSourcePackage } from '~/types/about';
 
-// SCOPE: the name filter (story 101) and the two independent manifest loads.
+// SCOPE: the name filter and the two independent manifest loads.
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
 mockNuxtImport('useApi', () => () => apiMock);
 

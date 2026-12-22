@@ -26,7 +26,7 @@ mockNuxtImport('useAppToast', () => () => toastSpies);
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
 mockNuxtImport('useApi', () => () => apiMock);
-// The reminder refresh hook (#169, story 16) is a lazy import of the alarms store: stand in for it.
+// The reminder refresh hook (#169) is a lazy import of the alarms store: stand in for it.
 const { refreshMock } = vi.hoisted(() => ({ refreshMock: vi.fn() }));
 mockNuxtImport('refreshAlarmsSoon', () => refreshMock);
 

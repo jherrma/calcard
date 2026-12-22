@@ -1,5 +1,5 @@
 /**
- * Open-source attribution types (story 101).
+ * Open-source attribution types.
  *
  * One shape covers both halves of the list: the Go manifest served by
  * `GET /api/v1/about/open-source` and the npm manifest generated into

@@ -54,7 +54,7 @@ interface FormVm {
 let pinia: TestingPinia;
 
 // Seed the writable calendar every mount needs, plus the preference values the
-// form reads at setup time (story 103).
+// form reads at setup time.
 function seedStores(prefs: Record<string, string> = {}) {
   const store = useCalendarStore();
   store.calendars = [
@@ -161,9 +161,9 @@ describe('EventForm recurrence payload', () => {
 });
 
 // SCOPE: new-event defaults must come from the user's preferences instead of the
-// old hardcoded 1 hour / not-all-day / 24h (story 103). REVERT PROOF: restore the
+// old hardcoded 1 hour / not-all-day / 24h. REVERT PROOF: restore the
 // HOUR_MS-based defaults and every duration assertion here fails.
-describe('EventForm new-event defaults from preferences (story 103)', () => {
+describe('EventForm new-event defaults from preferences', () => {
   it('sizes a new event with the configured duration, not a hardcoded hour', async () => {
     const { vm } = await mountCreateForm({ [PREF_DEFAULT_EVENT_DURATION]: '30' });
 
@@ -321,7 +321,7 @@ describe('EventForm calendar select never offers a task list', () => {
   });
 });
 
-// ---- Reminders (#169 story 17, spec §10.9) ---------------------------------------------------
+// ---- Reminders (#169, spec §10.9) ---------------------------------------------------
 
 describe('EventForm reminders', () => {
   type ReminderVm = FormVm & { reminders: Reminder[] };

@@ -13,7 +13,7 @@ import { useContactsStore } from '~/stores/contacts';
 import type { AddressBook } from '~/types/contacts';
 import type { UpcomingAlarm } from '~/types/alarms';
 
-// SCOPE (#169 story 16, spec §10.5, §10.7, §10.10): the reminder toasts. One sticky toast per
+// SCOPE (#169, spec §10.5, §10.7, §10.10): the reminder toasts. One sticky toast per
 // key, a summary above 3, the Open and Dismiss buttons, `markShown` only for a rendered toast in
 // a visible document, the claim between several tabs (a stub BroadcastChannel carries messages
 // between the components, each with its own Pinia) and the fallback without the API. The real

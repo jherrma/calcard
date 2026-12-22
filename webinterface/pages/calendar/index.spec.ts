@@ -37,7 +37,7 @@ mockNuxtImport('useAppToast', () => {
   });
 });
 
-// Global search deep-links into this page via the route query (story 044), so the
+// Global search deep-links into this page via the route query, so the
 // route is mocked with a mutable object each test can rewrite before mounting.
 // Default {} keeps the pre-existing specs on the "no deep link" path.
 const { routeStub, navigateToMock } = vi.hoisted(() => ({
@@ -119,10 +119,10 @@ describe('calendar page changeView guard (#26)', () => {
   });
 });
 
-// SCOPE: the global-search deep link (story 044). /calendar?date=&event=&cal=
+// SCOPE: the global-search deep link. /calendar?date=&event=&cal=
 // must jump the view to the date and open that event's detail dialog, then drop
 // the params so re-picking the same result (or a reload) behaves sanely.
-describe('global search deep link (story 044)', () => {
+describe('global search deep link', () => {
   function occurrence(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
     return {
       id: 'ev-1',
@@ -235,7 +235,7 @@ describe('global search deep link (story 044)', () => {
     expect(store.getEvent).not.toHaveBeenCalled();
   });
 
-  // #170 (story 28): the search page links a calendars-group hit as /calendar?cal=<id>.
+  // #170: the search page links a calendars-group hit as /calendar?cal=<id>.
   // There is nothing to jump to or open, but the param must not stay in the URL.
   it('consumes a lone ?cal= from a calendar search hit without jumping or opening anything', async () => {
     routeStub.query = { cal: '7', view: 'timeGridWeek' };
@@ -260,7 +260,7 @@ describe('global search deep link (story 044)', () => {
 
     await vm.applyDeepLink();
 
-    // Only the four deep-link params are stripped — a param another story adds must
+    // Only the four deep-link params are stripped — a param another feature adds must
     // survive being consumed here.
     expect(navigateToMock).toHaveBeenCalledWith(
       { path: '/calendar', query: { view: 'timeGridWeek' } },
@@ -309,9 +309,9 @@ describe('calendar time-axis window (#28)', () => {
   });
 });
 
-// SCOPE: the grid must actually follow the user's time_format preference (story
-// 103) — a setting that saves but changes nothing is not done.
-describe('calendar time format preference (story 103)', () => {
+// SCOPE: the grid must actually follow the user's time_format preference
+// — a setting that saves but changes nothing is not done.
+describe('calendar time format preference', () => {
   it('renders slot labels and event times in 24h by default', async () => {
     const { vm } = await mountPage();
 

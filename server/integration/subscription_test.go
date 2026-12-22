@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestCalendarSubscriptions drives story 100 end to end against the real
+// TestCalendarSubscriptions drives calendar subscriptions end to end against the real
 // server: a local publisher, the REST lifecycle, the read-only guarantee on
 // every write surface, and the delete cascade.
 //
@@ -286,8 +286,8 @@ func TestCalendarSubscriptions(t *testing.T) {
 	_ = username
 }
 
-// TestCalendarSubscriptionRejectsBadURLs covers the create-time validation the
-// story asks for: the feed is fetched and checked BEFORE anything is stored, so
+// TestCalendarSubscriptionRejectsBadURLs covers the create-time
+// validation: the feed is fetched and checked BEFORE anything is stored, so
 // a mistake is reported at the moment it is made.
 func TestCalendarSubscriptionRejectsBadURLs(t *testing.T) {
 	token := registerAndLogin(t, "bad-feeds@example.com", "BadFeeds123!", "Bad Feeds")

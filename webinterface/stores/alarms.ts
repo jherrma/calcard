@@ -3,7 +3,7 @@ import type { UpcomingAlarm, UpcomingAlarmsResponse, AcknowledgeAlarmsBody } fro
 /**
  * Reminders (#169, spec §10). While a user is signed in the store polls
  * `GET /api/v1/alarms/upcoming` (raw JSON), arms ONE timer per alarm key, moves
- * due alarms into `queue` (story 16 renders it) and acknowledges each alarm
+ * due alarms into `queue` (ReminderToast renders it) and acknowledges each alarm
  * after it was shown with `POST /api/v1/alarms/acknowledge` (204).
  *
  * Every cross-store access is a lazy `import()`: a static import of the
@@ -288,7 +288,7 @@ export const useAlarmsStore = defineStore('alarms', {
       }
     },
 
-    /** Debounced (2 s) `refresh()`, for the hooks after a create/edit/delete (story 16). */
+    /** Debounced (2 s) `refresh()`, for the hooks after a create/edit/delete. */
     refreshSoon(): void {
       if (!this.running) return;
       if (refreshSoonTimer) clearTimeout(refreshSoonTimer);

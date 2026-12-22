@@ -1,7 +1,7 @@
 <template>
   <div class="relative min-h-screen bg-surface-50 dark:bg-surface-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
     <!--
-      Story 046: the auth pages have no header, but they are the first screen an
+      The auth pages have no header, but they are the first screen an
       anonymous visitor sees, so the switcher has to be reachable here too — the
       alternative is telling someone to log in before they can turn the lights
       down. The preference is device-local, so it works logged out.

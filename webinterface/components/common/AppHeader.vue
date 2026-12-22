@@ -18,10 +18,10 @@
       <!-- Spacer -->
       <div class="flex-1" />
 
-      <!-- Global search (story 044) — trigger + dialog live together in the component -->
+      <!-- Global search — trigger + dialog live together in the component -->
       <CommonGlobalSearch class="mr-1" />
 
-      <!-- Theme switcher (story 046) -->
+      <!-- Theme switcher -->
       <CommonThemeToggle class="mr-1" />
 
       <!-- User menu -->
@@ -118,7 +118,7 @@ const menuRef = ref<HTMLElement | null>(null);
 
 const pageTitle = computed(() => {
   const titles: Record<string, string> = {
-    // `/` is the dashboard since story 042 (it used to be a bare redirect, which
+    // `/` is the dashboard (it used to be a bare redirect, which
     // is why it had no title). Only the exact-match branch below can serve it —
     // the startsWith loop skips '/' deliberately, or it would match every route.
     '/': 'Dashboard',

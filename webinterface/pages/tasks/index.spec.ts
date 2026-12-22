@@ -19,7 +19,7 @@ import { useTasksStore } from '~/stores/tasks';
 import type { Calendar } from '~/types/calendar';
 import type { Task, TasksSummary } from '~/types/tasks';
 
-// SCOPE (#170 story 22): the Tasks page shell. It loads the lists (only when
+// SCOPE (#170): the Tasks page shell. It loads the lists (only when
 // the calendars store is empty), the summary and the tasks; `?list=<uuid>`
 // selects a list and no `?list=` means All tasks; the sidebar, the phone picker
 // and the toolbar drive the tasks store. The stores run for real against a
@@ -32,7 +32,7 @@ const { apiMock, navigateToMock, toastMock, confirmRequire } = vi.hoisted(() => 
   toastMock: { success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn(), action: vi.fn() },
   confirmRequire: vi.fn(),
 }));
-// The task-list settings (story 27) wrap CalendarSettingsDialog, whose explicit
+// The task-list settings wrap CalendarSettingsDialog, whose explicit
 // useConfirm() import needs a ConfirmationService a bare mount lacks.
 vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: confirmRequire }) }));
 mockNuxtImport('useApi', () => () => apiMock);
@@ -230,7 +230,7 @@ describe('tasks page — mount and load', () => {
     expect(requests().sort()).toEqual(['GET /api/v1/calendars', 'GET /api/v1/tasks', 'GET /api/v1/tasks/summary']);
     // All tasks: no list narrowing.
     expect(taskQueries()).toEqual([{ status: 'open' }]);
-    // The summary carries `as_of` through ofetch's query (story 21).
+    // The summary carries `as_of` through ofetch's query.
     const summaryCall = apiMock.mock.calls.find(([url]) => url === '/api/v1/tasks/summary')!;
     expect((summaryCall[1] as ApiOptions).query).toHaveProperty('as_of');
     expect(navigateToMock).not.toHaveBeenCalled();
@@ -421,7 +421,7 @@ describe('tasks page — toolbar drives the store', () => {
 });
 
 describe('tasks page — the list area', () => {
-  it('is the scroll container, out of the Tab order (story 29: no unnamed Firefox stop before the rows)', async () => {
+  it('is the scroll container, out of the Tab order (no unnamed Firefox stop before the rows)', async () => {
     const wrapper = await mountPageWithList();
     const area = wrapper.get('[data-test="task-list-area"]');
 
@@ -517,7 +517,7 @@ describe('tasks page — the list area', () => {
     expect(wrapper.findComponent(TaskList).props('listsFailed')).toBe(false);
   });
 
-  it('Enter on a row hands the task to the page (the editor is story 26)', async () => {
+  it('Enter on a row hands the task to the page', async () => {
     const { list, wrapper } = await mountPage();
     const t = task('t1', 'errands');
 
@@ -527,12 +527,12 @@ describe('tasks page — the list area', () => {
   });
 });
 
-// Story 26: the quick-add sits between the toolbar and the scrolling list;
+// The quick-add sits between the toolbar and the scrolling list;
 // a row opens the editor (read only for a read-only list); "Add with
 // details" opens "Add a task" with the typed title; "Nothing to do here"
 // focuses the quick-add; a new task the view does not show gets a toast; the
 // focus goes back to the row when the editor closed and the row was redrawn.
-describe('tasks page — adding and editing (story 26)', () => {
+describe('tasks page — adding and editing', () => {
   const quickAddApi = { focus: vi.fn(), clear: vi.fn() };
   const listApi = { focusTask: vi.fn() };
   const QuickAddStub = defineComponent({
@@ -718,13 +718,13 @@ describe('tasks page — adding and editing (story 26)', () => {
   });
 });
 
-// Story 27: task lists are created and managed from the Tasks section. "+"
+// Task lists are created and managed from the Tasks section. "+"
 // (and "Create task list") opens AddTaskListDialog, and the new list is
 // selected; the sidebar's owner-only list menu opens TaskListSettingsDialog
 // on General or Sharing, or asks to delete the list; a renamed list renames
 // its rows; a deleted list leaves the page (and the URL when it was selected),
 // down to the "No task lists yet" state after the last one.
-describe('tasks page — task lists (story 27)', () => {
+describe('tasks page — task lists', () => {
   const settingsDialog = (wrapper: Awaited<ReturnType<typeof mountPage>>['wrapper']) => wrapper.getComponent(TaskListSettingsDialog);
 
   beforeEach(() => {

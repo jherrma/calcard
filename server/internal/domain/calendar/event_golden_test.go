@@ -10,7 +10,7 @@ import (
 )
 
 // goldenSeries pins the output of ExpandRecurringEvent byte for byte across the
-// iterator refactor (#169 story 04). Regenerate only on purpose:
+// iterator refactor (#169). Regenerate only on purpose:
 // UPDATE_GOLDEN=1 go test ./internal/domain/calendar -run TestExpandRecurringEventGolden
 var goldenSeries = []struct {
 	name       string

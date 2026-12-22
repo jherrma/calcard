@@ -6,8 +6,8 @@
  *
  * A lazy `import()`: a static import of the alarms store from the calendars/tasks stores would
  * close an import cycle (alarms -> calendars via `toRFC3339`). A no-op while the alarms store
- * is not running. Never throws and never delays the caller; stories 17 and 18 (reminder fields
- * in the forms) need nothing beyond the store calls that already call it.
+ * is not running. Never throws and never delays the caller; the reminder fields
+ * in the forms need nothing beyond the store calls that already call it.
  */
 export function refreshAlarmsSoon(): void {
   void import('~/stores/alarms')

@@ -107,8 +107,8 @@ func NewUpdateUseCase(
 	return &UpdateUseCase{subRepo: subRepo, calRepo: calRepo, syncUC: syncUC, allowInsecureURLs: allowInsecureURLs, now: now}
 }
 
-// Execute applies the update. A changed URL triggers an immediate resync (the
-// story's "changing URL triggers immediate resync"), because the calendar's
+// Execute applies the update. A changed URL triggers an immediate resync,
+// because the calendar's
 // contents would otherwise keep showing the old feed until the next tick —
 // with the settings page insisting they came from the new one.
 func (uc *UpdateUseCase) Execute(ctx context.Context, userID uint, subUUID string, input UpdateInput) (*View, error) {

@@ -18,7 +18,7 @@ function reminderOrDefault(stored: string | undefined): ContactDateReminder {
 
 // Keys, defaults and allowed values mirror server/internal/domain/user/preference.go.
 // The backend rejects anything outside those sets with 400, so the two lists must
-// stay in sync (story 103).
+// stay in sync.
 export const PREF_DEFAULT_EVENT_DURATION = 'default_event_duration';
 export const PREF_DEFAULT_ALL_DAY = 'default_all_day';
 export const PREF_TIME_FORMAT = 'time_format';
@@ -120,7 +120,7 @@ export const usePreferencesStore = defineStore('preferences', {
     },
 
     /**
-     * The UI accent (story 046). Falls back rather than trusts, for the same
+     * The UI accent. Falls back rather than trusts, for the same
      * reason `defaultEventDuration` does: the value is interpolated straight
      * into CSS custom properties, and a row written by an older build — or by
      * hand — must not be able to leave the app without a primary colour.
@@ -208,7 +208,7 @@ export const usePreferencesStore = defineStore('preferences', {
      * so nothing ever reloads the page and Pinia state would otherwise survive
      * into the NEXT user's session — who would then be shown (and, because
      * isDirty compares against the store, be unable to correct) the previous
-     * user's settings on /settings/calendar (story 103 review).
+     * user's settings on /settings/calendar.
      */
     reset() {
       generation++;

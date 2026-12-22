@@ -12,7 +12,7 @@ import {
   normalizeAccentColor,
 } from './accent';
 
-// SCOPE: the accent half of story 046 — parsing what a user types, generating a
+// SCOPE: the accent half of theming — parsing what a user types, generating a
 // ramp from it, and getting that ramp onto the document in the two forms the two
 // colour systems need (CSS channel triplets for Tailwind, hex for PrimeVue).
 //

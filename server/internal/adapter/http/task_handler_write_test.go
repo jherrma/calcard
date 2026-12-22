@@ -20,7 +20,7 @@ import (
 )
 
 // Tests for DELETE …/tasks/:task_id, POST …/complete and POST …/uncomplete
-// (story 170-10).
+// (#170).
 
 const (
 	preconditionFailedBody = `{"status":"error","message":"ETag precondition failed"}`
@@ -281,7 +281,7 @@ func TestTaskHandlerDelete(t *testing.T) {
 	assert.Error(t, err, "no longer found by the repository")
 	_, err = f.repo.GetCalendarObjectByUUID(context.Background(), keep.UUID)
 	assert.NoError(t, err)
-	// A hard delete (user decision after story 23): no soft-deleted row is
+	// A hard delete (user decision): no soft-deleted row is
 	// left behind, not even one only an Unscoped read would see.
 	var rows int64
 	require.NoError(t, f.db.DB().Unscoped().Model(&calendar.CalendarObject{}).Where("uuid = ?", task.UUID).Count(&rows).Error)

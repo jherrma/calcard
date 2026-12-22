@@ -64,7 +64,7 @@ func TestAuthMethods(t *testing.T) {
 }
 
 // TestAboutOpenSource verifies GET /about/open-source through the REAL route
-// table (#101). The handler-level tests in internal/adapter/http mount the
+// table. The handler-level tests in internal/adapter/http mount the
 // about group on a bare Fiber app, so they cannot catch a routing regression:
 // registerWebUI installs a catch-all `app.Get("/*")` for the SPA, and if that
 // were ever registered before the API group it would swallow this endpoint and

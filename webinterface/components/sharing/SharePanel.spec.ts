@@ -10,7 +10,7 @@ import { chooseOption, clickButton, mountForm } from '~/test/support/forms';
 import { useSharingStore } from '~/stores/sharing';
 import type { Share, SharePermission, ShareResourceType } from '~/types/sharing';
 
-// SCOPE: the acceptance criteria of story 043 that live in this component and
+// SCOPE: the sharing rules that live in this component and
 // were previously covered by code only — owner-only gating, the read-write ->
 // read downgrade confirmation, the last-share / bulk-revoke confirmations, and
 // the rule that a FAILED share load must never be rendered as "this calendar is
@@ -268,7 +268,7 @@ describe('bulk revoke', () => {
   });
 });
 
-describe('resource noun (#170 story 27)', () => {
+describe('resource noun (#170)', () => {
   it('calls a task list a "task list" (it is a calendar to the API)', async () => {
     const { wrapper, store } = await mountPanel({ resourceNoun: 'task list' });
     store.sharesError = null;

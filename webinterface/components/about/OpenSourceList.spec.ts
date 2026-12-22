@@ -5,7 +5,7 @@ import OpenSourceList from './OpenSourceList.vue';
 import HighlightText from '~/components/common/HighlightText.vue';
 import type { OpenSourcePackage } from '~/types/about';
 
-// SCOPE: how the list renders the filtered result (story 101) — the incremental
+// SCOPE: how the list renders the filtered result — the incremental
 // "Show N more" cap and its reset on a new filter term. PrimeVue pieces are
 // stubbed: we assert list behaviour, not PrimeVue internals.
 const stubs = {

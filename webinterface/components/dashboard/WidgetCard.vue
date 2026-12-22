@@ -36,7 +36,7 @@
 </template>
 
 <script setup lang="ts">
-// Shared shell for the dashboard widgets (story 042) so every card gets the same
+// Shared shell for the dashboard widgets so every card gets the same
 // header/padding/border treatment. Deliberately a plain element rather than
 // PrimeVue's <Card>: the widgets need a header row with inline actions and a
 // flex body that fills the grid cell, which Card's fixed slot structure fights.

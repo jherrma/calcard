@@ -4,7 +4,7 @@ import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { defineComponent, h } from 'vue';
 import TaskCheck from './TaskCheck.vue';
 
-// SCOPE (#170 story 24, spec §7.3/§7.5/§8): the completion control. A real
+// SCOPE (#170, spec §7.3/§7.5/§8): the completion control. A real
 // <button role="checkbox"> with aria-checked and the two labels; click, Space
 // and Enter emit `toggle` exactly once; disabled is aria-disabled + a reason
 // in aria-describedby (and the tooltip), still focusable, emitting nothing;
@@ -265,7 +265,7 @@ describe('TaskCheck — completion motion', () => {
   });
 });
 
-describe('TaskCheck — roving tabindex (story 25)', () => {
+describe('TaskCheck — roving tabindex', () => {
   it('is in the Tab order by default and leaves it when not tabbable, still clickable', async () => {
     expect(button(mountCheck()).attributes('tabindex')).toBeUndefined();
 

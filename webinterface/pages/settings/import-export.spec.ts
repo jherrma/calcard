@@ -12,8 +12,8 @@ import type { ImportResult } from '~/types/importexport';
 
 // SCOPE (#170): the .ics import and export selectors. GET /calendars returns
 // task lists (`kind: 'tasks'`) next to the calendars; this page is about
-// events, and the server skips every event of a file imported into a task list
-// (story 03), so neither selector may offer one. Also pins the results label:
+// events, and the server skips every event of a file imported into a task list,
+// so neither selector may offer one. Also pins the results label:
 // a calendar import's "skipped" now includes the items the target calendar does
 // not store (a file's tasks imported into an events-only calendar).
 

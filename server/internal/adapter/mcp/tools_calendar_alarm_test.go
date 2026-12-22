@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// #169 story 09: update_event with scope=this on a DAV-written series keeps the
+// #169: update_event with scope=this on a DAV-written series keeps the
 // series' relative VALARM on the new override and leaves the absolute one on
 // the master.
 func TestUpdateEventScopeThisKeepsRelativeAlarm(t *testing.T) {
@@ -42,7 +42,7 @@ func TestUpdateEventScopeThisKeepsRelativeAlarm(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(ics, "VALUE=DATE-TIME"), "absolute alarm is not copied")
 }
 
-// #169 story 13: MCP update_event and update_task go through the same use cases
+// #169: MCP update_event and update_task go through the same use cases
 // as REST, so an all-day date move shifts the absolute triggers (the harness has
 // no owner-zone resolver: whole UTC days; the zone and DST are the integration
 // suite's job). A relative trigger stays as it is.

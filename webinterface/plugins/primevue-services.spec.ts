@@ -4,7 +4,7 @@ import ConfirmationService from 'primevue/confirmationservice';
 import Tooltip from 'primevue/tooltip';
 import primevueServices from './primevue-services';
 
-// SCOPE: the app-wide PrimeVue services. #170 story 22 added the Tooltip
+// SCOPE: the app-wide PrimeVue services. #170 added the Tooltip
 // directive (the Tasks sidebar's "Read only" lock is its first user); the
 // ConfirmationService behind useConfirm() was there before.
 describe('primevue-services plugin', () => {

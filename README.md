@@ -12,7 +12,13 @@ CalCard is a high-performance CalDAV and CardDAV server written in Go. It provid
 
 - **Standard Protocols**: CalDAV (RFC 4791) and CardDAV (RFC 6352) synchronization, including WebDAV-Sync (RFC 6578).
 - **Modern Authentication**: JWT-based auth and OAuth2/OIDC support (Google, Microsoft, 3rd Party).
+- **Web Interface**: Dashboard, calendar, tasks and contacts in the browser, with global search and light/dark themes.
+- **Tasks**: Task lists (VTODO) that sync over CalDAV, with due dates, priorities and progress.
+- **Reminders**: Event and task reminders (VALARM), delivered in the web app and synced to your clients.
+- **Birthdays**: Birthdays and anniversaries from your contacts in a generated read-only calendar.
 - **Sharing**: Calendar and Address Book sharing between users.
+- **Calendar Subscriptions**: Follow remote iCalendar feeds as read-only calendars.
+- **MCP Server**: Let an AI assistant read and manage your calendars, tasks and contacts.
 - **Public Calendars**: Ability to publish calendars via unique URLs.
 - **Security Focused**: Built-in TLS support, Rate Limiting, CORS, and Security Headers.
 - **Flexible Storage**: Supports SQLite (default) and PostgreSQL.
@@ -39,8 +45,10 @@ CalCard is a high-performance CalDAV and CardDAV server written in Go. It provid
 
 ### Prerequisites
 
-- Go 1.27+ or Docker
-- A secure JWT secret (at least 32 characters)
+- Docker, or Go 1.27+ with a C compiler (the SQLite driver uses cgo) to run from source
+
+No secret has to be configured: without `CALDAV_JWT_SECRET` the server generates a JWT signing
+key on the first start and keeps it in the database. If you set one, use at least 16 characters.
 
 ### Running with Docker (single container, web UI included)
 
@@ -59,7 +67,7 @@ docker compose up -d                                   # SQLite
 # docker compose -f docker-compose.postgres.yml up -d  # PostgreSQL
 ```
 
-Both files pull `herrj/calcard:latest`; pin a version (e.g. `herrj/calcard:1.0.0`)
+Both files pull `herrj/calcard:latest`; pin a version (e.g. `herrj/calcard:1.2.0`)
 for anything you rely on. Each one also has a commented `build:` block for
 building from source instead.
 
@@ -122,15 +130,17 @@ The release image is multi-arch (`linux/amd64` + `linux/arm64`) and published as
 ```bash
 docker login                                    # once, for the push
 server/scripts/docker-release.sh                # version = git tag on HEAD, "v" stripped
-server/scripts/docker-release.sh 1.0.0          # or give the version explicitly
-server/scripts/docker-release.sh 1.0.0 --no-push   # build both platforms, don't push
+server/scripts/docker-release.sh 1.3.0          # or give the version explicitly
+server/scripts/docker-release.sh 1.3.0 --no-push   # build both platforms, don't push
 ```
 
 The version is also baked into the image: the script passes it as `--build-arg VERSION`, and
 it becomes the MCP `serverInfo.version` and the `version` shown on Settings > About. A plain `docker build` (or a local `go build`) reports `dev`.
 
 Stable versions are also tagged `latest`; pre-releases (a version with a `-` suffix) never are.
-The arm64 image is built under QEMU, so expect it to be slow. A single-platform
+The script builds the arm64 image under QEMU, so expect it to be slow; the manually started
+[`docker-publish.yml`](.github/workflows/docker-publish.yml) workflow builds each platform on a
+native runner instead. A single-platform
 local build is just `docker build -f server/Dockerfile -t calcard .` from the
 repo root.
 
@@ -172,8 +182,9 @@ table; a start with nothing to purge logs nothing.
 1. Clone the repository
 2. Navigate to the server directory: `cd server`
 3. Copy the example configuration: `cp configs/config.yaml.example config.yaml`
-4. Update `config.yaml` with your settings (don't forget the JWT secret)
-5. Run the server: `go run ./cmd/server`
+4. Adjust `config.yaml`. As copied it uses SQLite in `./data`
+5. Run the server: `go run ./cmd/server --config config.yaml` (or set `CALDAV_CONFIG_PATH`; without
+   either the server ignores the file and runs on environment variables and defaults)
 
 For frontend development, run the SPA separately with `cd webinterface && pnpm dev`
 (serves on `:3000` against the API on `:8080`); in that mode the UI defaults
@@ -197,11 +208,11 @@ from the pull request.
 ## Documentation
 
 - **Configuration Reference**: [CONFIGURATION.md](CONFIGURATION.md) - Detailed guide for all YAML and Environment parameters.
-- **Example Configuration**: [server/configs/config.yaml.example](server/configs/config.yaml.example) - A complete example YAML file.
+- **Example Configuration**: [server/configs/config.yaml.example](server/configs/config.yaml.example) - An example YAML file with the common settings.
 - **Architecture**: [server/CLAUDE.md](server/CLAUDE.md) and the per-layer `CLAUDE.md` / `AGENT.md`
   files under `server/internal/` - layering, request flow, and conventions. (These replaced the
   former root-level `Technical Overview.md`.)
-- **Feature status**: [STORIES.md](STORIES.md) - what is implemented, what remains.
+- **Bugs and features**: tracked as [GitHub issues](https://github.com/jherrma/calcard/issues).
 
 ## MCP Server (AI assistants)
 
@@ -209,7 +220,7 @@ The server exposes a [Model Context Protocol](https://modelcontextprotocol.io) e
 so an AI assistant can read and manage calendars, tasks and contacts on your behalf: list and
 search events and contacts, create/update/delete them, find free slots across your calendars, list
 your tasks across every task list, count what is overdue or due today, create, edit, complete,
-reopen and delete tasks, and create, rename or delete the calendars, task lists and address books
+reopen and delete tasks, list upcoming birthdays, and create, rename or delete the calendars, task lists and address books
 themselves (your own only — a collection shared with you stays the owner's to manage). A repeating
 task cannot be completed over MCP, just as over the REST API. Deleting a task, a calendar or an
 address book is permanent and takes everything in it, so assistants are told to ask you first.
@@ -270,7 +281,7 @@ The project includes a modern web interface built with Nuxt 4.
 ### Prerequisites
 
 - Node.js 26+
-- pnpm (Recommended)
+- pnpm
 
 ### Running the Frontend
 

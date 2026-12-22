@@ -1,5 +1,5 @@
 // Row formatting shared by the global-search palette (components/common/GlobalSearch.vue)
-// and the full results page (pages/search.vue) — story 044. Both render the same
+// and the full results page (pages/search.vue). Both render the same
 // event/contact rows, so the labels live here instead of being duplicated (and
 // drifting) between the two.
 //

@@ -21,7 +21,7 @@ const { apiMock, toastMock, confirmMock } = vi.hoisted(() => ({
 mockNuxtImport('useApi', () => () => apiMock);
 mockNuxtImport('useAppToast', () => () => toastMock);
 mockNuxtImport('useConfirm', () => () => confirmMock);
-// The reminder refresh hook (#169, story 16) is a lazy import of the alarms store: stand in for it.
+// The reminder refresh hook (#169) is a lazy import of the alarms store: stand in for it.
 const { refreshMock } = vi.hoisted(() => ({ refreshMock: vi.fn() }));
 mockNuxtImport('refreshAlarmsSoon', () => refreshMock);
 
@@ -239,7 +239,7 @@ describe('task lists come from the calendars store (tasks and both only)', () =>
     expect(requests().some((r) => r.includes('/events') || /\/calendars\/[^/]+\/tasks/.test(r))).toBe(false);
   });
 
-  // Story 26: where the quick-add and "Add a task" put a new task.
+  // Where the quick-add and "Add a task" put a new task.
   it('newTaskListId: the selected list when writable, under All tasks the first writable one, else none', () => {
     useCalendarStore().calendars = [
       calendar({ uuid: 'ro-list', name: 'Read-only list', kind: 'tasks', shared: true, permission: 'read' }),
@@ -1187,7 +1187,7 @@ describe('createTaskList', () => {
   });
 });
 
-describe('a deleted or renamed list (story 27)', () => {
+describe('a deleted or renamed list', () => {
   it('forgetTaskList drops the rows of that list from the page and from total, and refetches the counts', async () => {
     seedLists();
     const store = useTasksStore();

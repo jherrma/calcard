@@ -1,4 +1,4 @@
-"""MCP (story 104): access-token CRUD and the JSON-RPC endpoint at /mcp —
+"""MCP: access-token CRUD and the JSON-RPC endpoint at /mcp —
 handshake, sessions, tools (cross-checked through REST, including the
 calendar / address-book collection tools, the calendar kind and the task
 tools of #170), resources, protocol errors, isolation between users,

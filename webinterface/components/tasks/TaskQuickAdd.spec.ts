@@ -9,7 +9,7 @@ import { useTasksStore } from '~/stores/tasks';
 import type { Calendar } from '~/types/calendar';
 import type { Task, TaskStatusFilter } from '~/types/tasks';
 
-// SCOPE (#170 story 26, spec §7.3/§7.5/§7.6): the one-line add. Enter with a
+// SCOPE (#170, spec §7.3/§7.5/§7.6): the one-line add. Enter with a
 // non-blank title creates the task in the selected list (or, under All
 // tasks, the first writable one) and clears the box; a blank title is
 // ignored; on failure the text stays. Absent for a read-only list or a
@@ -346,7 +346,7 @@ describe('TaskQuickAdd — details and focus', () => {
       expect.arrayContaining(['h-6', 'w-6', 'rounded-full', 'border-dashed']),
     );
     expect(input(wrapper).classes()).toContain('peer');
-    // Story 29: the project's focus ring (ring-2 ring-primary-500), inset like a focused row's,
+    // The project's focus ring (ring-2 ring-primary-500), inset like a focused row's,
     // shown only while the box has focus.
     const focus = wrapper.get('[data-test="quick-add-focus"]');
     expect(focus.classes()).toEqual(

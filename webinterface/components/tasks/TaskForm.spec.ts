@@ -13,7 +13,7 @@ import type { Calendar, Reminder } from '~/types/calendar';
 import type { Task, TaskFormData } from '~/types/tasks';
 import { buildTaskPatch, taskToFormData } from '~/utils/taskForm';
 
-// SCOPE (#170 story 26, spec §7.3/§7.6, pattern EventForm.spec.ts): the task
+// SCOPE (#170, spec §7.3/§7.6, pattern EventForm.spec.ts): the task
 // form. Title required; due before start refused; the all-day switch turns
 // the due (and start) control between date and date-time; the list select
 // offers only writable task lists and is create-only (disabled when
@@ -169,7 +169,7 @@ describe('TaskForm — fields', () => {
     expect(bound(wrapper, 'priority', 'allow-empty')).toBe(false);
   });
 
-  it('shows the priority marks from sm only, so the four choices fit a 360px phone (story 29)', () => {
+  it('shows the priority marks from sm only, so the four choices fit a 360px phone', () => {
     const { wrapper } = mountForm({ defaultListId: 'errands' });
     const slot = control(wrapper, 'priority').vm.$slots.option!;
     const options = bound(wrapper, 'priority', 'options') as { label: string; value: string; icon?: string }[];
@@ -489,7 +489,7 @@ describe('TaskForm — actions and read only', () => {
   });
 });
 
-// ---- Reminders (#169 story 18, spec §10.9, US-6) --------------------------------------------------------------
+// ---- Reminders (#169, spec §10.9, US-6) --------------------------------------------------------------
 
 describe('TaskForm — reminders', () => {
   const stored = (over: Partial<Reminder> = {}): Reminder => ({

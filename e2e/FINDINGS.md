@@ -1,8 +1,8 @@
 # E2E findings
 
 Server bugs found by the e2e suite. **None are open**: F01–F31 are all fixed on
-master and their tests are ordinary regression tests (a run against master:
-PASS 370, FAIL 0, KFAIL 0). F02–F19 were found against master `9334b84` on
+master and their tests are ordinary regression tests (a run against
+master has FAIL 0 and KFAIL 0). F02–F19 were found against master `9334b84` on
 2026-10-11; F20–F31 turned up while fixing them. A new finding is listed here and
 marked `@known("F<nn>")` in its test (`t.known("F<nn>")` where it only applies
 under a runtime condition) until it is fixed: the test asserts the CORRECT
@@ -53,16 +53,14 @@ numeric user ids in collection JSON, #190), the two-UID CalDAV PUT 500 (#194).
 - PROPFIND on a path directly under the principal that is no collection home
   answers 404 since F11/F29; `/dav/{other}/` still answers with the caller's own
   principal on purpose (the name is never looked up).
-- DAV Basic auth bcrypt-checks every one of the user's app passwords (~250 ms each):
-  login cost grows with their number, and anyone knowing an e-mail can trigger it.
+- DAV Basic auth bcrypt-checks the user's app passwords one by one until one matches:
+  the cost of a wrong or new password grows with their number, and anyone knowing an
+  e-mail can trigger it. A password that matched is
+  remembered for five minutes since #268.
 - An unknown `timezone` value on REST/MCP event writes is silently ignored, not a 400.
-- `DELETE /carddav-credentials/<unknown uuid>` returns a 500 (nil pointer); revoking a
-  CardDAV credential twice answers 204 (CalDAV: 404).
 - CalDAV PUT does not add missing VTIMEZONEs and CalDAV PUT stores a card with VERSION
   2.1; `.vcf`/calendar import silently ignores VJOURNAL; `create_contact.go` still uses
   `uid + ".vcf"` for client-supplied UIDs.
-- Calendar DELETE is not atomic (the calendar is deleted before shares are revoked);
-  the address-book share handlers still map every error to 400; the last-calendar guard
-  answers 400 (409 would fit better).
-- CORS `allow_credentials` is documented as default `true`; the code default is `false`.
+- The address-book share handlers map every use-case error to 400 (#279); the
+  last-calendar guard answers 400 (409 would fit better).
 - Data backfills in `data_migrations.go` use `LIKE` and match case differently per driver.

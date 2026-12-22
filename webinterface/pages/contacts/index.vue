@@ -138,7 +138,7 @@
   />
 
   <!-- Share Dialog — the sidebar "Share" action goes straight here rather than
-       into the settings dialog's sharing tab (story 043). -->
+       into the settings dialog's sharing tab. -->
   <SharingShareDialog
     :visible="showShareDialog"
     resource-type="addressbook"

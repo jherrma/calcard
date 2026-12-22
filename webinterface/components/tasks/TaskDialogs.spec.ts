@@ -15,7 +15,7 @@ import { taskToFormData } from '~/utils/taskForm';
 import { offsetReminder } from '~/utils/reminders';
 import PrimeVue from 'primevue/config';
 
-// SCOPE (#170 story 26, spec §7.3/§7.5/§8): "Add a task" and the task editor.
+// SCOPE (#170, spec §7.3/§7.5/§8): "Add a task" and the task editor.
 // Both wrap the REAL TaskForm (its PrimeVue inputs are shallow stubs) in a
 // Dialog stub that renders its content. The tasks store runs for real
 // against a mocked useApi, so the specs assert the REQUESTS: create posts the
@@ -481,7 +481,7 @@ describe('TaskEditDialog', () => {
   });
 });
 
-// Story 26, spec §8 "Dialogs trap focus and return it to the originating row
+// Spec §8 "Dialogs trap focus and return it to the originating row
 // (PrimeVue default; verify)": the REAL PrimeVue Dialog, with real transitions.
 // PrimeVue keeps `document.activeElement` when the dialog enters and focuses it
 // again when it leaves; the list focuses the row before it opens the editor.

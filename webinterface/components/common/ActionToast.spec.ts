@@ -8,7 +8,7 @@ import ToastService from 'primevue/toastservice';
 import ActionToast from './ActionToast.vue';
 import { ACTION_TOAST_GROUP, ACTION_TOAST_LIFE, useAppToast } from '~/composables/useAppToast';
 
-// SCOPE (#170 story 25): `useAppToast().action()` and the Toast host that
+// SCOPE (#170): `useAppToast().action()` and the Toast host that
 // renders it. "Task completed" + "Undo" for 5 s at the bottom centre; the
 // button runs the action once and closes the toast; a new action toast
 // replaces the previous one; the status toasts (success/error/…) never show

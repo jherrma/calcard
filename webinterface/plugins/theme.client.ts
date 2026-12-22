@@ -1,5 +1,5 @@
 /**
- * Installs the theme at startup (story 046).
+ * Installs the theme at startup.
  *
  * `useTheme()` is self-initializing, so this exists to make sure that happens
  * once, app-wide, rather than whenever the first component that cares happens to

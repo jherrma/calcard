@@ -2,7 +2,7 @@ import { usePreferencesStore, PREF_ACCENT_COLOR } from '~/stores/preferences';
 import { useAuthStore } from '~/stores/auth';
 
 /**
- * Accent colour (story 046) — the counterpart to `useTheme()`.
+ * Accent colour — the counterpart to `useTheme()`.
  *
  * Where the theme is a device-local choice, the accent is a **server**
  * preference: it has no reason to differ between a laptop and a phone, and

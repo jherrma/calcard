@@ -102,7 +102,7 @@ const navigation = computed<NavigationItem[]>(() => {
   // no badge at all while it is 0 or not loaded yet.
   const overdue = tasksStore.overdueCount;
   return [
-    // '/' is the dashboard (story 042). The active-class expression above already
+    // '/' is the dashboard. The active-class expression above already
     // special-cases it with isExactActive so it doesn't light up on every route.
     { to: '/', label: 'Dashboard', icon: 'pi pi-th-large' },
     { to: '/calendar', label: 'Calendar', icon: 'pi pi-calendar' },

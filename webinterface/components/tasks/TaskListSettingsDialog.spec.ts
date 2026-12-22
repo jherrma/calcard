@@ -9,7 +9,7 @@ import CalendarSettingsDialog from '~/components/calendar/CalendarSettingsDialog
 import { useCalendarStore } from '~/stores/calendars';
 import type { Calendar } from '~/types/calendar';
 
-// SCOPE (#170 story 27, spec §7.3): the wrapper. It is the calendar settings
+// SCOPE (#170, spec §7.3): the wrapper. It is the calendar settings
 // dialog with the list's kind, so it opens with task-list copy; it relays
 // `updated` and `deleted` (with the list); and its `confirmDelete(list)` is
 // the sidebar's "Delete task list": the same question and delete as the

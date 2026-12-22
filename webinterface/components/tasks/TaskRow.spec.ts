@@ -7,7 +7,7 @@ import TaskRow from './TaskRow.vue';
 import { usePreferencesStore, PREF_TIME_FORMAT } from '~/stores/preferences';
 import type { Task } from '~/types/tasks';
 
-// SCOPE (#170 story 24, spec §7.3/§7.4/§7.5/§8): one task row. Overdue is
+// SCOPE (#170, spec §7.3/§7.4/§7.5/§8): one task row. Overdue is
 // text + icon + colour + the 3px start-edge bar (never colour alone);
 // completed and cancelled are struck through and muted; pending dims the row
 // and swaps the check for a spinner after a short delay; read-only and
@@ -576,7 +576,7 @@ describe('TaskRow — actions', () => {
     expect(menuModel(wrapper).map((i) => i.label)).toEqual(['Mark as not done', 'Edit task', 'Delete task']);
   });
 
-  // Story 26: the title opens the task. It is a real button (a screen reader
+  // The title opens the task. It is a real button (a screen reader
   // can activate it) but out of the Tab order: the keyboard opens a task with
   // Enter on the row or "Edit task", so the row keeps two Tab stops.
   it('opens the task from a click on its title, a button outside the Tab order', async () => {
@@ -617,7 +617,7 @@ describe('TaskRow — actions', () => {
   });
 });
 
-describe('TaskRow — roving tabindex (story 25)', () => {
+describe('TaskRow — roving tabindex', () => {
   it('keeps the check and the menu button in the Tab order by default', () => {
     const wrapper = mountRow();
 

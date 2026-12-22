@@ -1,7 +1,7 @@
 import { palette, updatePrimaryPalette } from '@primeuix/themes';
 
 /**
- * Accent colour (story 046) — the second half of theming, next to `theme.ts`.
+ * Accent colour — the second half of theming, next to `theme.ts`.
  *
  * One hex value drives both colour systems:
  *

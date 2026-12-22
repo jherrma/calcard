@@ -9,7 +9,7 @@ import { useCalendarStore } from '~/stores/calendars';
 import { useTasksStore } from '~/stores/tasks';
 import type { Calendar } from '~/types/calendar';
 
-// SCOPE (#170 story 27, spec §7.3/§7.5): "Create task list". Name + colour,
+// SCOPE (#170, spec §7.3/§7.5): "Create task list". Name + colour,
 // then the tasks store's createTaskList: POST /calendars with kind 'tasks',
 // then GET /calendars, so the list is in `taskLists` (the sidebar's source)
 // at once; "Task list created" on success; a failure keeps the dialog open

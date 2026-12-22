@@ -1,4 +1,4 @@
-// Package mcp implements the Model Context Protocol server (story 104): a
+// Package mcp implements the Model Context Protocol server: a
 // JSON-RPC 2.0 tool/resource surface over Streamable HTTP that lets an AI
 // assistant read and manage the caller's calendars and contacts.
 //

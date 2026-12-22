@@ -703,7 +703,7 @@ func TestUpdateTaskEmptyString(t *testing.T) {
 }
 
 // The task tools render dto.TaskResponse, so a task's VALARMs show up as
-// `reminders` there too (#169 story 10); a task without one has [].
+// `reminders` there too (#169); a task without one has [].
 func TestTaskToolsCarryReminders(t *testing.T) {
 	e := newTestEnv(t)
 	alice := e.newUser("alice@example.com")

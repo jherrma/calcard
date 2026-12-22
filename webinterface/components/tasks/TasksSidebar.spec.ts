@@ -7,7 +7,7 @@ import TasksSidebar from './TasksSidebar.vue';
 import type { Calendar } from '~/types/calendar';
 import type { TasksSummary } from '~/types/tasks';
 
-// SCOPE (#170 story 22): the Tasks section's list picker. Single-select rows
+// SCOPE (#170): the Tasks section's list picker. Single-select rows
 // (aria-current, never checkboxes), own lists then "Shared with me", colour
 // dot and open count from summary.by_calendar, the read-only lock with its
 // "Read only" tooltip AND its screen-reader text, "+" for a new list, and the
@@ -222,7 +222,7 @@ describe('TasksSidebar — loading', () => {
   });
 });
 
-// --- Story 27: the owner's list menu --------------------------------------
+// --- The owner's list menu ------------------------------------------------
 
 const { menuToggle } = vi.hoisted(() => ({ menuToggle: vi.fn() }));
 

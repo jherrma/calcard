@@ -8,7 +8,7 @@ import { flushPromises } from '@vue/test-utils';
 import { clickButton, clickSubmit, mountForm, typeInto } from '~/test/support/forms';
 import type { CalendarSubscription } from '~/types/calendar';
 
-// SCOPE: the parts of story 100's settings page that are load-bearing and
+// SCOPE: the parts of the subscriptions settings page that are load-bearing and
 // would otherwise be covered by code only — that a failed refresh is reported
 // as a failure even though the request returned 200, that a failed LOAD is not
 // rendered as "you have no subscriptions", that removal is confirmed first,

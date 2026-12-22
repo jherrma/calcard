@@ -81,9 +81,9 @@ import type { TaskEmptyVariant } from '~/types/tasks';
  *
  * - `no-lists`: the user has no calendar that holds tasks (e.g. an
  *   OAuth-provisioned account, spec §1a). "Create task list" emits
- *   `create-list` (the page opens AddTaskListDialog, story 27).
+ *   `create-list` (the page opens AddTaskListDialog).
  * - `empty`: the list has no tasks. The quick-add above it takes the focus
- *   (story 26).
+ *.
  * - `no-match`: the search or the Done filter hides everything. "Clear
  *   filters" emits `clear-filters`.
  * - `all-done`: Open shows nothing but completed tasks exist. "Show completed"

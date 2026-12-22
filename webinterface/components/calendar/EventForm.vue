@@ -232,7 +232,7 @@ const props = withDefaults(defineProps<{
   // Vue casts an ABSENT Boolean prop to false, which would silently turn the
   // "?? defaultAllDay preference" fallback below into dead code. Declaring an
   // explicit `undefined` default opts out of that cast, so "the parent said
-  // nothing" stays distinguishable from "the parent said false" (story 103).
+  // nothing" stays distinguishable from "the parent said false".
   initialAllDay: undefined,
 });
 
@@ -290,7 +290,7 @@ const intervalLabel = computed(() => {
 const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 
-// The user's configured default event length, in ms (story 103). Read as a
+// The user's configured default event length, in ms. Read as a
 // computed so a preference saved in another tab is picked up without a reload;
 // the initial form values below still snapshot it at setup time, which is why the
 // calendar page loads preferences before any create dialog can open.

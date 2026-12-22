@@ -1,5 +1,5 @@
 /**
- * Column ("lane") assignment for the dashboard's day timeline (story 042).
+ * Column ("lane") assignment for the dashboard's day timeline.
  *
  * Absolutely positioned event blocks that share vertical space would paint on
  * top of each other, hiding the one drawn first and making it unclickable — a

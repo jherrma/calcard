@@ -172,7 +172,7 @@ func (r *CalendarRepository) UpdateSupportedComponents(ctx context.Context, id u
 
 // Delete permanently removes a calendar and everything in it, in one
 // transaction: its events, change log, shares, the subscription row that
-// mirrors a feed into it (story 100) and its public link (purgeCalendars).
+// mirrors a feed into it and its public link (purgeCalendars).
 //
 // The cascade lives here rather than in the use cases because a calendar is
 // deleted from several places — the REST/MCP calendar use case, a DAV client's

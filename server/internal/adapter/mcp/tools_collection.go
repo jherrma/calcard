@@ -23,7 +23,7 @@ import (
 // use case checks it again.
 //
 // Ownership is deliberately NOT derived from calendarPermission: that caps a
-// subscribed calendar (story 100) at read, which is right for its events but
+// subscribed calendar at read, which is right for its events but
 // would lock the owner out of renaming or deleting their own subscription.
 
 // deleteConfirmation is the literal the delete tools require, the same one the

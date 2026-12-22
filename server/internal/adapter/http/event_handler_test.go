@@ -700,7 +700,7 @@ func TestEventHandler(t *testing.T) {
 	})
 }
 
-// TestEventHandlerRemindersOnReads (#169 story 10): a DAV-written event with
+// TestEventHandlerRemindersOnReads (#169): a DAV-written event with
 // three VALARMs reports them as `reminders` on Get and on the expanded and the
 // plain list; an event without VALARM reports [].
 func TestEventHandlerRemindersOnReads(t *testing.T) {
@@ -765,7 +765,7 @@ func TestEventHandlerRemindersOnReads(t *testing.T) {
 	}
 }
 
-// TestEventHandlerReminderWrites (#169 story 11): create with reminders, PATCH
+// TestEventHandlerReminderWrites (#169): create with reminders, PATCH
 // with reminders absent / null / [] / an array, and every 400 text.
 func TestEventHandlerReminderWrites(t *testing.T) {
 	app, db, _, cal, token := setupEventHandlerTest(t)

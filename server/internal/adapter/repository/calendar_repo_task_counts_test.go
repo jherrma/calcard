@@ -33,8 +33,8 @@ func mustParse(t *testing.T, s string) time.Time {
 	return v
 }
 
-// TestCountTasks pins the counts behind GET /api/v1/tasks/summary (#170 story
-// 13) at as_of 2030-11-05T15:00:00+01:00: now is 14:00Z, the local day is
+// TestCountTasks pins the counts behind GET /api/v1/tasks/summary (#170)
+// at as_of 2030-11-05T15:00:00+01:00: now is 14:00Z, the local day is
 // [2030-11-04T23:00Z, 2030-11-05T23:00Z), the date 2030-11-05. A timed task
 // is overdue when due before now (instants), an all-day task when due on an
 // earlier date; due today is the local day (timed) or the date (all-day).

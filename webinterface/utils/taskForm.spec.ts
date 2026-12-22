@@ -16,7 +16,7 @@ import {
   taskToFormData,
 } from './taskForm';
 
-// SCOPE (#170 story 26): the task form's conversions. A task into form
+// SCOPE (#170): the task form's conversions. A task into form
 // values and back into a POST body or a PATCH of the changed keys only (an
 // unchanged form = an empty patch = no request); text is plain and goes back
 // byte for byte; all-day values are the LOCAL date, timed ones RFC 3339 with
@@ -381,7 +381,7 @@ describe('describeRecurrence', () => {
   });
 });
 
-// ---- Reminders (#169 story 18, spec §10.9) ------------------------------------------------------------------
+// ---- Reminders (#169, spec §10.9) ------------------------------------------------------------------
 
 describe('task reminders in the form conversions', () => {
   const stored = (over: Partial<Reminder> = {}): Reminder => ({

@@ -42,7 +42,7 @@
     </div>
 
     <!-- Full result set: NO per-category cap here — that is what separates this page
-         from the header palette (story 044). -->
+         from the header palette. -->
     <div v-else-if="searchStore.hasResults" class="mt-4 space-y-6">
       <section v-if="searchStore.results.events.length > 0">
         <SearchSectionHeader label="Events" :count="searchStore.results.events.length" />
@@ -172,7 +172,7 @@ definePageMeta({
 });
 
 /**
- * Full results page for global search (story 044). The header palette caps each
+ * Full results page for global search. The header palette caps each
  * category at five rows and links here with ?q=…; this page runs the same store
  * action and renders EVERY match. It deliberately re-uses the search store (and
  * therefore its 60s query cache), so arriving from "View all" normally renders

@@ -13,7 +13,7 @@ import { useCalendarStore } from '~/stores/calendars';
 import { useContactsStore } from '~/stores/contacts';
 
 /**
- * Base path of a resource's share collection (story 043). Calendars and address
+ * Base path of a resource's share collection. Calendars and address
  * books use the identical sub-resource layout, and BOTH are keyed on the
  * resource UUID (#52) — passing a numeric id here yields a 404.
  */

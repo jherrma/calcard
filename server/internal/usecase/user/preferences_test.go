@@ -147,7 +147,7 @@ func TestGetPreferencesUseCase_Execute(t *testing.T) {
 			},
 		},
 		{
-			name: "a pattern-validated accent colour round-trips (story 046)",
+			name: "a pattern-validated accent colour round-trips",
 			stored: []user.UserPreference{
 				{UserID: 7, Key: user.PrefAccentColor, Value: "#8b5cf6"},
 			},
@@ -362,7 +362,7 @@ func TestUpdatePreferencesUseCase_Execute(t *testing.T) {
 		}
 	})
 
-	t.Run("stores an accent colour in canonical lowercase (story 046)", func(t *testing.T) {
+	t.Run("stores an accent colour in canonical lowercase", func(t *testing.T) {
 		repo := new(mockUserRepo)
 		repo.On("GetByUUID", ctx, prefUserUUID).Return(prefTestUser(), nil)
 		prefRepo := &fakePrefRepo{}

@@ -261,7 +261,7 @@ func (s *Server) handleToolCall(cc *callContext, req *Request) *Response {
 // jsonText renders a value as the pretty JSON that becomes a tool's text
 // content.
 //
-// Tools answer with JSON rather than the prose the story sketched, because
+// Tools answer with JSON rather than prose, because
 // prose drops the identifiers: "Event 'Team Standup' created successfully"
 // leaves the model with no id to update or delete it by, forcing a re-list
 // after every write. JSON keeps ids, permissions and timestamps addressable.

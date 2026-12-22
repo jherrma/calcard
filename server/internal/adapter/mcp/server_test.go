@@ -107,7 +107,7 @@ func TestToolsListAdvertisesEveryToolWithASchema(t *testing.T) {
 		names[tool.Name] = true
 	}
 
-	// The surface story 104 specifies, plus the collection tools, asserted by
+	// The core surface plus the collection tools, asserted by
 	// name so a rename or a dropped registration fails loudly rather than
 	// silently shrinking what an assistant can do.
 	for _, want := range []string{

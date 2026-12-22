@@ -21,7 +21,7 @@ Pages (route-level views)
 ```
 webinterface/
 ├── pages/                   # File-based routing (each .vue → a route)
-│   ├── index.vue            # Dashboard: landing page after login (story 042) — NOT a redirect; asks for the task
+│   ├── index.vue            # Dashboard: landing page after login — NOT a redirect; asks for the task
 │   │                        #   summary itself on mount, Refresh and the 5-minute timer ("Open tasks", #170)
 │   ├── auth/                # Authentication flows
 │   │   ├── login.vue        # Email/password + OAuth login
@@ -35,7 +35,11 @@ webinterface/
 │   ├── calendar/
 │   │   └── index.vue        # FullCalendar view with event CRUD dialogs
 │   ├── contacts/
-│   │   └── index.vue        # Contact list with search, grouping, detail panel
+│   │   ├── index.vue        # Contact list with search and grouping
+│   │   ├── new.vue          # New contact (ContactForm)
+│   │   └── [id]/            # index.vue = contact details, edit.vue = edit form
+│   ├── setup/
+│   │   └── index.vue        # "Setup Your Devices": DAV connection instructions (components/setup/)
 │   ├── tasks/
 │   │   └── index.vue        # Tasks section (#170): list sidebar + toolbar + quick-add + TaskList + the task and task-list dialogs;
 │   │                        #   ?list=<calendar uuid> selects a list and stays in the URL (a new list is selected, a deleted one leaves it)
@@ -43,8 +47,8 @@ webinterface/
 │   │                        #   other calendar hits /calendar?cal=<id> (#170)
 │   └── settings/            # Profile, password, credentials, MCP access, subscriptions, connections, import/export, admin, danger
 │       ├── about-app.vue    # About CalCard: server version (from GET /system/settings) + link to /settings/about
-│       ├── about.vue        # Open Source Attribution (story 101)
-│       └── appearance.vue   # Theme + accent colour picker (story 046)
+│       ├── about.vue        # Open Source Attribution
+│       └── appearance.vue   # Theme + accent colour picker
 ├── components/              # Auto-imported by Nuxt (directory prefix = component name)
 │   ├── about/
 │   │   └── OpenSourceList.vue     # → <AboutOpenSourceList>: filtered, incrementally rendered package list
@@ -57,11 +61,14 @@ webinterface/
 │   │   ├── EventCreateDialog.vue  # Dialog wrapping EventForm for new events
 │   │   ├── EventEditDialog.vue    # Dialog wrapping EventForm for editing
 │   │   ├── EventDetailDialog.vue  # Event details; Edit and Delete only with `editable` (the page's isCalendarEditable)
+│   │   ├── AddCalendarDialog.vue  # New calendar
 │   │   ├── CalendarSettingsDialog.vue # General / Sharing / Public Access / Integration + delete. `kind="tasks"` (#170) = task-list copy,
 │   │   │                          #   no Timezone, no Public Access, changed fields only; without it unchanged; exposes confirmDelete(cal)
 │   │   └── RecurrenceScopeDialog.vue  # "This event / All events / This and future"
 │   ├── contacts/
 │   │   ├── ContactsSidebar.vue    # Address book list with checkboxes
+│   │   ├── ContactForm.vue        # Shared form of the new and edit pages
+│   │   ├── AddAddressBookDialog.vue, AddressBookSettingsDialog.vue
 │   │   ├── ContactListItem.vue    # Single contact row (avatar, name, email, actions)
 │   │   └── AlphabetNavigation.vue # A-Z letter strip for quick scrolling
 │   ├── tasks/                     # Tasks section (#170); imported explicitly by pages/tasks/index.vue
@@ -89,7 +96,7 @@ webinterface/
 │   │   │                          #   "Task list created", stays open on failure. AddCalendarDialog is NOT used for task lists
 │   │   └── TaskListSettingsDialog.vue # CalendarSettingsDialog with kind="tasks": rename, recolour, share, "Delete task list" (permanent);
 │   │                              #   confirmDelete(list) is the sidebar's delete; relays updated / deleted(list)
-│   ├── dashboard/                 # Dashboard widgets (story 042) → <DashboardWidgetCard> etc.
+│   ├── dashboard/                 # Dashboard widgets → <DashboardWidgetCard> etc.
 │   │   ├── WidgetCard.vue         # Shared card shell (title, icon, badge, actions, footer)
 │   │   ├── TodayAgendaCard.vue    # Day timeline with lane-split overlapping events
 │   │   ├── UpcomingEventsCard.vue # Next 7 occurrences (GET /events/upcoming) with Today/Tomorrow labels; `failed` = a
@@ -104,7 +111,9 @@ webinterface/
 │   │   ├── BirthdayCalendarBooks.vue # → <LazySettingsBirthdayCalendarBooks>  "show in birthday calendar" switch per shared address book (#254)
 │   │   ├── DavCredentialManager.vue # → <SettingsDavCredentialManager>  CalDAV / CardDAV credential pages
 │   │   └── DavUrlBox.vue          # → <SettingsDavUrlBox>  copyable DAV URLs + which login to use
-│   ├── sharing/                   # Resource-agnostic sharing UI (story 043)
+│   ├── setup/                     # Device setup page: ProtocolSection, Instructions{Apple,Davx5,Thunderbird,Generic}, Step,
+│   │                              #   ConnectionField, CopyableCode
+│   ├── sharing/                   # Resource-agnostic sharing UI
 │   │   ├── SharePanel.vue         # → <SharingSharePanel>  list/invite/change/revoke, BOTH resource kinds;
 │   │   │                          #   resourceNoun overrides the copy's noun ("task list", #170)
 │   │   ├── PublicLinkPanel.vue    # → <SharingPublicLinkPanel>  calendar public link (calendars only)
@@ -120,7 +129,7 @@ webinterface/
 │       ├── SearchSectionHeader.vue # Category header + count for a search result group
 │       ├── SearchViewAll.vue      # "View all N …" link into /search
 │       ├── HighlightText.vue      # Search term highlighter using <mark> tags
-│       ├── ThemeToggle.vue        # Light/Dark/System switcher (story 046)
+│       ├── ThemeToggle.vue        # Light/Dark/System switcher
 │       ├── LoadingSpinner.vue     # Centered spinner
 │       └── SkeletonList.vue       # Loading placeholder rows
 ├── stores/                  # Pinia stores (state + getters + actions)
@@ -134,7 +143,7 @@ webinterface/
 │   ├── preferences.ts       # User preferences (event duration, all-day, time format, accent colour, first day of week)
 │   ├── search.ts            # Global search fan-out (events/contacts/collections), cache, recents
 │   ├── sharing.ts           # Share CRUD for calendars AND address books, calendar public link,
-│   │                        #   `sharedWithMe` derived from the two list endpoints (story 043)
+│   │                        #   `sharedWithMe` derived from the two list endpoints
 │   └── tasks.ts             # Tasks (#170): task lists (kind tasks/both, read from the calendars store), one GET /tasks,
 │                            #   summary (badge), status groups, optimistic toggleComplete; mutations toast their own errors;
 │                            #   newTaskListId = where a new task goes (selected writable list / first writable / null);
@@ -145,6 +154,7 @@ webinterface/
 │   ├── useTheme.ts          # Light/Dark/System state — SINGLETON, see Theming below
 │   ├── useAccentColor.ts    # Accent colour — SINGLETON, server-backed, see Theming below
 │   ├── useDatePickerFirstDay.ts # Mirrors first_day_of_week into PrimeVue's global locale (DatePickers)
+│   ├── useAuthedImage.ts    # Object URL of an image that needs the auth header (contact photos)
 │   ├── useCalendarAutoSize.ts # ResizeObserver on the calendar page's FullCalendar -> updateSize() once settled (it only re-measures on window resize)
 │   ├── useOpenSourceAttribution.ts  # Loads both attribution manifests + filterOpenSourcePackages()
 │   └── useCopyToClipboard.ts  # Copy + toast, with the plain-http fallback (no navigator.clipboard)
@@ -153,6 +163,7 @@ webinterface/
 │   └── guest.ts             # Requires unauthenticated (redirects away from auth pages)
 ├── layouts/
 │   ├── default.vue          # App shell: sidebar + header + Toast + ActionToast + ReminderToast + ConfirmDialog + loading overlay
+│   ├── settings.vue         # App shell plus the settings navigation (admin entry for admins only)
 │   └── auth.vue             # Centered card with CalCard branding
 ├── types/
 │   ├── alarms.ts            # #169: UpcomingAlarm, UpcomingAlarmsResponse, AcknowledgeAlarmsBody
@@ -162,6 +173,9 @@ webinterface/
 │   ├── about.ts             # OpenSourcePackage, OpenSourceManifest, UNKNOWN_LICENSE
 │   ├── api.ts               # ApiResponse, ApiError, ValidationError, PaginatedResponse
 │   ├── search.ts            # EventHit, ContactHit, SearchResults (global search)
+│   ├── settings.ts          # Profile, app passwords, DAV credentials, linked providers, preferences, MCP tokens
+│   ├── sharing.ts           # Share, ShareUser, SharePermission, PublicAccessStatus, SharedResource
+│   ├── importexport.ts      # ImportResult, ImportError
 │   └── tasks.ts             # Task, TaskInput, TaskPatch, TasksSummary, TaskStatus, TaskGroupKey: the task API's raw JSON (#170);
 │                            #   TaskFormData (what TaskForm edits)
 ├── utils/                   # Auto-imported pure helpers (no Nuxt context needed)
@@ -171,6 +185,7 @@ webinterface/
 │   ├── contactDates.ts      # #254: contactDateDetail/Short/Relative (dates card texts), contactDatesBesideBirthday (contact page)
 │   ├── dashboardDates.ts    # Local-date primitives, month-range merging, week-start-aware month grid, CLOCK_INTERVAL_MS (the minute clock)
 │   ├── dialogs.ts           # DIALOG_BREAKPOINTS / TOAST_BREAKPOINTS: the one 640px rule of the task dialogs and the undo toast (the event dialogs have no breakpoint; ShareDialog uses 95vw)
+│   ├── dateFieldInput.ts    # Typed text of the date fields: parsing, incomplete input, focus and popup handling
 │   ├── davUrls.ts           # davOrigin() / davHomeUrl(): the URLs DAV clients are configured with
 │   ├── rateLimit.ts         # Retry-After parsing + friendly 429 text for useApi
 │   ├── sanitizeUrl.ts       # Allowlists URL schemes before binding to an href (#27)
@@ -180,7 +195,7 @@ webinterface/
 │   ├── reminders.ts         # #169: presets, all-day offset formulas, describeReminder, remindersChanged, toReminderInputs, mapReminderMode; task presets/wording via ReminderTarget
 │   ├── reminderChannel.ts   # #169: BroadcastChannel('calcard-reminders') claim between tabs (§10.7)
 │   ├── alarmSchedule.ts     # #169 pure helpers: delayMs (cap 2^31-1, skew), mergePoll (§10.3), alarmLink (Open targets)
-│   ├── accent.ts            # Accent palette generation + hex parsing (story 046)
+│   ├── accent.ts            # Accent palette generation + hex parsing
 │   ├── davCredentials.ts    # Generated DAV credential username/password + the username rule
 │   ├── passwordPolicy.ts    # Client copy of the server's password rules (Unicode classes, 8–72 bytes); checks the NEW-password field of
 │   │                        #   register, setup, reset-password and settings/password (never a login/current password) and scores AuthPasswordStrength
@@ -195,7 +210,7 @@ webinterface/
 │   ├── alarms.client.ts     # #169: isAuthenticated (immediate) -> alarms.start() / alarms.stop()
 │   ├── first-day-of-week.client.ts # Starts useDatePickerFirstDay() app-wide at boot
 │   ├── primevue-services.ts # Registers ConfirmationService (for useConfirm) and the v-tooltip directive (#170)
-│   ├── theme.client.ts      # Starts useTheme() app-wide at boot (story 046)
+│   ├── theme.client.ts      # Starts useTheme() app-wide at boot
 │   └── timezone.client.ts   # #169: one set-if-empty PUT /users/me/preferences/timezone-default per tab and signed-in period
 │                            #   (watches auth.isAuthenticated, immediate); the answer goes into preferencesStore.setTimezone (no PATCH);
 │                            #   errors only console.warn; `useNuxtApp().$timezoneReady()` = the always-resolving pending promise
@@ -225,7 +240,7 @@ webinterface/
 
 ### Store Pattern
 
-All three stores (`auth`, `calendars`, `contacts`) follow the same pattern:
+The stores follow the same pattern:
 
 ```typescript
 export const useXxxStore = defineStore('xxx', {
@@ -358,7 +373,7 @@ Contacts; the Tasks entry's pill is the overdue count). A task list is a calenda
   a calendar import into a task-bearing calendar refetch it too. `by_calendar[uuid].completed` is the
   list's done count (the empty state's "All caught up" and the "Show N completed" link read it).
 
-Accessibility and phones (spec §8, story 29):
+Accessibility and phones (spec §8):
 
 - **Tab order**: toolbar, quick-add (input, pen), then the list's ONE Tab stop (roving tabindex: the
   active row `<li>` with its own check and menu button), the Completed / Cancelled disclosure
@@ -391,7 +406,7 @@ Accessibility and phones (spec §8, story 29):
   Calendar section ("Create task list" shows only in the no-lists state). Dialogs use
   `:breakpoints="{ '640px': 'calc(100vw - 2rem)' }"`.
 
-### Sharing (story 043)
+### Sharing
 
 `stores/sharing.ts` is the single entry point; the three `components/sharing/*` components are thin
 views over it. Constraints that shaped it — all imposed by the API:
@@ -426,7 +441,8 @@ views over it. Constraints that shaped it — all imposed by the API:
 - **Refetching a list must not reset the user's view.** `changed` fires on every share mutation and
   the pages refetch on it, so `fetchCalendars` / `fetchAddressBooks` preserve `visibleCalendarIds` /
   `selectedAddressBookIds` for already-known resources (first load still selects everything).
-### Global Search (story 044)
+
+### Global Search
 
 `components/common/GlobalSearch.vue` lives in `AppHeader` and owns both the trigger and
 the palette dialog. `pages/search.vue` is the uncapped results page it links to.
@@ -470,7 +486,7 @@ the palette dialog. `pages/search.vue` is the uncapped results page it links to.
   from the results page. The calendar page consumes and strips a lone `?cal=` (nothing to jump to
   or open). There is no tasks group in the results (deferred).
 
-### Theming (story 046)
+### Theming
 
 Light / Dark / System, switchable from the header on every shell (including the logged-out auth
 pages) and from `pages/settings/appearance.vue`.
@@ -520,7 +536,7 @@ pages) and from `pages/settings/appearance.vue`.
   inverted (the worst of both). Contrast below AA now survives only where WCAG exempts it —
   disabled controls and decorative empty-state icons (`text-surface-300 dark:text-surface-600`).
 
-### Accent colour (story 046)
+### Accent colour
 
 The second half of theming, and the one that persists DIFFERENTLY from the theme.
 
@@ -621,7 +637,7 @@ through the preferences PATCH, a 400 shows the server's text.
   | 400 on the poll | a bug: `console.error` once, polling stops for the session, armed timers keep running |
   | Acknowledge fails | retry schedule above; the key is never queued again while pending |
 
-#### Toasts, several tabs and refresh hooks (story 16)
+#### Toasts, several tabs and refresh hooks
 
 - **Group `app-reminder`** (`REMINDER_TOAST_GROUP` in `composables/useAppToast.ts`, next to `ACTION_TOAST_GROUP`):
   `components/common/ReminderToast.vue` hosts it, top right, and is mounted by the **default and settings layouts**
@@ -643,11 +659,11 @@ through the preferences PATCH, a 400 shows the server's text.
   debounced `refreshSoon()`) runs after a SUCCESSFUL `calendars.createEvent` / `updateEvent` / `updateEventTime` /
   `moveEvent` / `deleteEvent`, `tasks.createTask` / `updateTask` / `toggleComplete` / `undoComplete` (through
   `updateTask`) / `removeTask`, and after Settings > Calendar saved a changed time zone. Any new code that creates,
-  changes, moves or deletes an event or task over the API (the reminder fields of the forms, stories 17 and 18) goes
+  changes, moves or deletes an event or task over the API (the reminder fields of the forms, #169) goes
   through those store actions and needs no call of its own; a new direct `api()` write must call
   `refreshAlarmsSoon()` itself.
 
-#### Reminder field in the event form (story 17)
+#### Reminder field in the event form
 
 - **`components/common/ReminderField.vue`** (`<CommonReminderField v-model allDay readOnly>`) + **`utils/reminders.ts`**. The v-model is
   the item's full `Reminder[]` as the API answers it; `EventForm` holds it as `reminders` and sends
@@ -663,9 +679,9 @@ through the preferences PATCH, a 400 shows the server's text.
   (`mapReminderMode`); absolute and read-only ones stay. At most 5 editable reminders, duplicates merge, ordered by trigger.
 - **Ownership (Q9)**: the block is hidden (and nothing sent) unless the selected calendar is in `calendarStore.ownedCalendars`: a shared
   event's VALARMs alert the owner and every sharee. New events start with none (Q13).
-- Story 18 (task form) reuses the field and helpers with `target="task"` (below).
+- The task form reuses the field and helpers with `target="task"` (below).
 
-#### Reminder field in the task form (story 18)
+#### Reminder field in the task form
 
 - `TaskForm` renders `<CommonReminderField target="task" :disabled="!form.due" disabled-hint="Set a due date to add a reminder">` below
   the Due/Start row. `target="task"` (`ReminderTarget`) switches the presets and wording to the due date: timed = At due time, 5/15/30 minutes,
@@ -691,7 +707,7 @@ Neither type carries the **owner's numeric user id** or soft-delete state: `Cale
 - `string[0]` returns `string | undefined` — use `.charAt(0)` instead which always returns `string`.
 - Vuelidate: `v$.field.$errors[0]?.$message` needs optional chaining.
 
-### Open Source Attribution (story 101)
+### Open Source Attribution
 
 `pages/settings/about.vue` shows two lists, both shaped like `OpenSourceManifest`:
 
@@ -749,7 +765,7 @@ strings come from `utils/davUrls.ts`.
   generated name is replaced and the user asked to press Create again — no automatic retry, they
   may already have copied it; the password is kept. A typed name is kept, with an inline message.
 
-### MCP Access (story 104)
+### MCP Access
 
 `pages/settings/mcp.vue` mints and revokes the bearer tokens an AI assistant uses against the
 server's `/mcp` endpoint. It has no Pinia store — three `useApi()` calls are the whole surface:
@@ -773,7 +789,7 @@ Three things that look cosmetic but are not:
   failed request is a false statement about the account and hides the very token the user may have
   come to revoke — the same rule `pages/settings/sharing.vue` follows.
 
-### Calendar Subscriptions (story 100)
+### Calendar Subscriptions
 
 `pages/settings/subscriptions.vue` manages remote iCalendar feeds mirrored into read-only
 calendars. Like the MCP page it has no Pinia store of its own — `useApi()` against
@@ -806,7 +822,7 @@ Key settings in `nuxt.config.ts`:
 - **SPA mode**: `ssr: false` — no server-side rendering.
 - **Modules**: `@pinia/nuxt`, `@primevue/nuxt-module`, `@nuxtjs/tailwindcss`, `@vueuse/nuxt`.
 - **PrimeVue**: Material preset with blue primary, custom border radius scale, CSS layer ordering with Tailwind.
-- **API base URL**: `NUXT_PUBLIC_API_BASE_URL` env var (defaults to `http://localhost:8080`).
+- **API base URL**: `NUXT_PUBLIC_API_BASE_URL` env var, read at build time. Default: `http://localhost:8080` in `pnpm dev`, empty (same origin) in a build.
 - **TypeScript**: Strict mode enabled.
 - **PrimeVue components**: Explicitly listed in `include` array (tree-shaking).
 
@@ -824,7 +840,7 @@ Nuxt auto-imports the following — **do NOT add explicit imports** for these:
 | `useRoute`, `useRouter`, `navigateTo`, `useCookie` | Nuxt | ~~`import { ... } from 'vue-router'`~~ |
 | `useToast`, `useConfirm` | `@primevue/nuxt-module` | (these are OK to use directly) |
 
-Explicit imports from `@vueuse/core` or `pinia` will cause "module not found" errors because only the Nuxt wrappers are installed.
+An explicit import from `@vueuse/core` fails with "module not found": only the Nuxt wrapper is a direct dependency.
 
 ## Styling Guide
 
@@ -832,7 +848,7 @@ Explicit imports from `@vueuse/core` or `pinia` will cause "module not found" er
 - **Colors**: Use `surface-*` scale (`surface-0` through `surface-950`). Always include `dark:` variants.
 - **Primary color**: Blue (`primary-50` through `primary-950`).
 - **Dark mode**: `.dark-mode` on `<html>`, driven by `useTheme()`. Tailwind and PrimeVue are both
-  keyed to that one class — see the **Theming (story 046)** section before touching either config.
+  keyed to that one class — see the **Theming** section before touching either config.
 - **Icons**: PrimeIcons via `pi pi-*` classes (e.g., `pi pi-calendar`, `pi pi-users`, `pi pi-search`).
 - **Sidebar width**: `w-64` (256px). `hidden lg:flex` for responsive behavior.
 - **Border style**: `border-surface-200 dark:border-surface-800` for dividers.
@@ -900,7 +916,7 @@ pnpm nuxt typecheck && pnpm test # Verification gate (typecheck must pass, then 
 pnpm test                       # Vitest specs (run once) — co-located *.spec.ts
 pnpm test:watch                 # Vitest specs (watch mode)
 pnpm build                      # Production build
-pnpm gen:licenses               # Regenerate public/open-source.json (story 101)
+pnpm gen:licenses               # Regenerate public/open-source.json
 ```
 
 ### Testing
@@ -940,7 +956,7 @@ pnpm gen:licenses               # Regenerate public/open-source.json (story 101)
   and `pnpm test` on every pull request against `master`, so a lockfile out of step with
   `package.json` fails the run.
 
-The `NUXT_PUBLIC_API_BASE_URL` environment variable must point to the running backend (default: `http://localhost:8080`).
+In development `NUXT_PUBLIC_API_BASE_URL` must point to the running backend (default: `http://localhost:8080`); a build served by the Go server leaves it unset.
 
 ## Request Flow
 

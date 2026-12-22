@@ -23,7 +23,7 @@ func NewGetPreferencesUseCase(repo user.UserRepository, prefRepo user.UserPrefer
 
 // Execute returns the full preference map for userUUID: every known key is
 // present, with the stored value where the user set one and the default
-// otherwise (story 103).
+// otherwise.
 func (uc *GetPreferencesUseCase) Execute(ctx context.Context, userUUID string) (map[string]string, error) {
 	u, err := uc.repo.GetByUUID(ctx, userUUID)
 	if err != nil {

@@ -62,8 +62,8 @@
           </div>
         </div>
 
-        <!-- Both omissions are backend gaps, not UI choices — see story 043's
-             deferred list. Saying so beats a control that silently does nothing. -->
+        <!-- Both omissions are backend gaps, not UI choices.
+             Saying so beats a control that silently does nothing. -->
         <p class="text-xs text-surface-500 dark:text-surface-400 pt-2">
           Hiding a shared item, or leaving it, is not supported yet — ask the owner to revoke your
           access. You can still hide a shared calendar for the current session from the calendar

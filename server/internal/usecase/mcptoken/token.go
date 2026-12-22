@@ -1,5 +1,5 @@
 // Package mcptoken issues and verifies the long-lived bearer tokens that
-// authenticate MCP clients (story 104).
+// authenticate MCP clients.
 //
 // Why a dedicated credential rather than the JWT the web UI uses: an access
 // token lives ten minutes by default, which is fine for a browser holding a

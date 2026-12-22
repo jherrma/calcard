@@ -1,8 +1,8 @@
 /**
- * Local-date helpers for the dashboard (story 042).
+ * Local-date helpers for the dashboard.
  *
- * The story sketch used date-fns, which is NOT a dependency of this project and
- * is not worth adding for a handful of calls — so these are the primitives the
+ * date-fns is NOT a dependency of this project and is not
+ * worth adding for a handful of calls — so these are the primitives the
  * dashboard needs, built on plain `Date`.
  *
  * Everything works in the browser's LOCAL timezone, matching how the calendar
@@ -174,8 +174,7 @@ export function dayKeysBetween(from: number, to: number, maxDays = 400): string[
 
 /**
  * Human label for how far off a date is: `Today` / `Tomorrow` / `Yesterday`,
- * the weekday name inside the coming week, else a short date. Story 042 asks
- * specifically for the Today/Tomorrow labels on near events.
+ * the weekday name inside the coming week, else a short date.
  */
 export function relativeDayLabel(date: Date, now: Date): string {
   const days = dayDiff(now, date);

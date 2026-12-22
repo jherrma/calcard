@@ -269,7 +269,7 @@ export const useAuthStore = defineStore("auth", {
       useCookie(REMEMBER_COOKIE).value = null;
       // Drop per-user state cached OUTSIDE this store. Logout navigates
       // client-side (no page reload), so Pinia survives and the next user in this
-      // tab would otherwise inherit the previous user's preferences (story 103).
+      // tab would otherwise inherit the previous user's preferences.
       usePreferencesStore().reset();
       resetTasksStore();
       resetAlarmsStore();

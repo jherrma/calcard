@@ -53,7 +53,7 @@ func NewCreateUseCase(
 
 // Execute validates the feed, then creates the calendar and the subscription.
 //
-// The feed is fetched BEFORE anything is written (the story's "fetch and
+// The feed is fetched BEFORE anything is written ("fetch and
 // validate on creation"): a subscription that only reveals its URL is a 404 an
 // hour later, in a background worker whose failure the user has to go looking
 // for, is a worse experience than a create that fails immediately with the

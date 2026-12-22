@@ -15,7 +15,7 @@ import {
   writeStoredThemeMode,
 } from './theme';
 
-// SCOPE: the pure/DOM-poking half of story 046's theming. The reactive wiring is
+// SCOPE: the pure/DOM-poking half of the theming. The reactive wiring is
 // covered in composables/useTheme.spec.ts.
 //
 // The two behaviours worth pinning here are the ones a user would experience as

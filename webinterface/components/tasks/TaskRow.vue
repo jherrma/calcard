@@ -36,7 +36,7 @@
 
     <div class="col-start-2 row-start-1 min-w-0">
       <div class="flex min-w-0 items-center gap-2">
-        <!-- The title opens the task (story 26). Out of the Tab order: the
+        <!-- The title opens the task. Out of the Tab order: the
              keyboard opens it with Enter on the row or "Edit task" in the menu. -->
         <button
           type="button"
@@ -165,8 +165,8 @@ import { dueBucket, formatDue, isTaskDone, priorityLevel } from '~/utils/tasks';
  *
  * Presentational like the toolbar: it emits `toggle`, `delete` and `open`
  * (title click, "Edit task") with the task, and the list wires them to the
- * store (`toggleComplete`, `deleteTask`) and to the editor (story 26), where
- * the Undo toast and the announcements belong (stories 25 and 29). The
+ * store (`toggleComplete`, `deleteTask`) and to the editor, where
+ * the Undo toast and the announcements belong. The
  * user's 12h/24h preference is read from the preferences store.
  *
  * `now` is the list's clock: the due label and the overdue marker follow it,

@@ -1,3 +1,5 @@
+# Common settings; every key and its default: CONFIGURATION.md. The server reads
+# this file only when it is named with --config or CALDAV_CONFIG_PATH.
 server:
   host: 0.0.0.0
   port: 8080
@@ -5,29 +7,30 @@ server:
 # Public URL clients reach this server at. Optional unless SMTP or OAuth is
 # configured (e-mail links and OAuth redirect URIs are built from it, never from
 # a request). When omitted, URLs the API returns follow each request's Host.
-base_url: https://caldav.example.com
+# base_url: https://caldav.example.com
 # Only while base_url is empty, and only behind a proxy that overwrites them:
 # take scheme/host from X-Forwarded-Proto / X-Forwarded-Host.
 # trust_forwarded_headers: false
 
 # Database configuration
-# Omit this section entirely to use SQLite (default).
+# Without this section the server uses SQLite (default). Uncomment it for
+# PostgreSQL.
 # NOTE: ${VAR} placeholders are NOT expanded by the config loader. Values here
 # are literal samples; set the corresponding CALDAV_* environment variables to
 # override any field (env vars always win over this file).
-database:
-  host: postgres
-  port: 5432
-  user: caldav
-  password: change-me  # override via CALDAV_DB_PASSWORD
-  name: caldav
-  ssl_mode: require
+# database:
+#   host: postgres
+#   port: 5432
+#   user: caldav
+#   password: change-me  # override via CALDAV_DB_PASSWORD
+#   name: caldav
+#   ssl_mode: require
 
 jwt:
   # Leave unset to auto-generate and persist a secret on first boot, or set
   # CALDAV_JWT_SECRET (min 16 chars). A value placed here is used verbatim.
   secret: ""
-  access_expiry: 15m
+  access_expiry: 10m
   refresh_expiry: 168h  # 7 days
 
 # OAuth/OIDC providers. ${VAR} is NOT expanded here; either fill in literal
@@ -62,13 +65,9 @@ oauth:
     client_secret: ""  # or CALDAV_OAUTH_CUSTOM_CLIENT_SECRET
     issuer: ""         # or CALDAV_OAUTH_CUSTOM_ISSUER
 
-logging:
-  level: info
-  format: json  # or "text"
-
 security:
   enabled: true
-  hsts_enabled: true
+  hsts_enabled: false  # true once the server is only reached over HTTPS
   hsts_max_age: 31536000
 
 # Rate limiting. `requests` is per client IP per window across the API, DAV,
@@ -82,7 +81,7 @@ rate_limit:
   auth_ip_requests: 20
   auth_email_requests: 10
 
-# Model Context Protocol endpoint (/mcp), story 104. Enabled by default; using
+# Model Context Protocol endpoint (/mcp). Enabled by default; using
 # it still requires an MCP access token minted per user under Settings → MCP
 # Access. Set enabled: false to unregister the routes entirely.
 mcp:
@@ -92,7 +91,7 @@ mcp:
   # sits well above a human-clicking limit while still bounding a runaway loop.
   requests: 120
 
-# Remote calendar subscriptions (story 100): the background worker that mirrors
+# Remote calendar subscriptions: the background worker that mirrors
 # third-party iCalendar feeds into read-only calendars.
 subscriptions:
   enabled: true

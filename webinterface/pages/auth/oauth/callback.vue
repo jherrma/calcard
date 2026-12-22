@@ -63,7 +63,7 @@ onMounted(async () => {
         error.value = "Signed in, but loading your profile failed. Please try again.";
         return;
       }
-      // "/" is the dashboard, the app's landing page since story 042.
+      // "/" is the dashboard, the app's landing page.
       navigateTo("/", { replace: true });
     } catch (e: any) {
       error.value = "Failed to complete authentication. " + (e.message || "");

@@ -68,7 +68,7 @@ export const useCalendarStore = defineStore('calendars', {
     },
 
     // Calendars the user may create or edit events in. A subscribed calendar
-    // (story 100) is excluded no matter who owns it: it mirrors a remote feed,
+    // is excluded no matter who owns it: it mirrors a remote feed,
     // and the next refresh replaces its contents wholesale, so anything saved
     // into it would silently disappear. This getter is the single place the
     // event form and the dashboard's quick-add read, so excluding it here is
@@ -94,7 +94,7 @@ export const useCalendarStore = defineStore('calendars', {
     async fetchCalendars() {
       const api = useApi();
       try {
-        // A REFETCH must not clobber the sidebar filter (story 043 review): the
+        // A REFETCH must not clobber the sidebar filter: the
         // share dialog refetches the list after every share mutation, and the
         // old "select all" reset silently re-checked calendars the user had
         // hidden — their events flooded back into the view mid-dialog. So: first
@@ -218,7 +218,7 @@ export const useCalendarStore = defineStore('calendars', {
      * any recurrence hint — so it cannot answer "the 15 September instance of this
      * weekly series". The list endpoint does expand recurrences server-side, so ask
      * it for the single day the occurrence falls on and pick the matching
-     * RECURRENCE-ID. Used by the global-search deep link (story 044), which can
+     * RECURRENCE-ID. Used by the global-search deep link, which can
      * point at a date the calendar page has not loaded.
      *
      * Deliberately does NOT touch `events`: the page's loaded range belongs to

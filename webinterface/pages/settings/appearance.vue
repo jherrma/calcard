@@ -112,7 +112,7 @@
 
 <script setup lang="ts">
 /**
- * Story 046. The header toggle is the fast path; this page exists because
+ * The header toggle is the fast path; this page exists because
  * Settings is where people go looking for a preference, because it has room to
  * say what the header cannot (which theme `system` currently resolves to), and
  * because the accent colour has no home in the header at all.

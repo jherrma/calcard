@@ -192,7 +192,7 @@ const handleLogin = async () => {
       password: form.password,
       remember: form.remember,
     });
-    // "/" is the dashboard, the app's landing page since story 042.
+    // "/" is the dashboard, the app's landing page.
     router.push("/");
   } catch (e: any) {
     error.value = e.data?.message || "Invalid email or password";

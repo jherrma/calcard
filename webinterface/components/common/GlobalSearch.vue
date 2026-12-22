@@ -58,7 +58,7 @@
       </div>
 
       <!-- Content. Rows are options of one flat listbox spanning every category, so
-           Up/Down crosses category boundaries the way Tab does not (story 044). -->
+           Up/Down crosses category boundaries the way Tab does not. -->
       <div id="global-search-results" ref="resultsRef" class="max-h-[60vh] overflow-y-auto" role="listbox" aria-label="Search results">
         <!-- Loading (only when there is nothing to keep on screen) -->
         <div
@@ -318,7 +318,7 @@ const isSearchable = computed(() => query.value.trim().length >= MIN_QUERY_LENGT
 // the first keystroke, quoting an empty query.
 const isPending = computed(() => isSearchable.value && searchStore.query !== query.value.trim());
 
-// 300ms debounce (story 044). The store's requestSeq guard is what actually makes
+// 300ms debounce. The store's requestSeq guard is what actually makes
 // this safe — debouncing only reduces the number of fan-outs, it cannot prevent an
 // earlier slow response from landing after a later fast one.
 const runSearch = useDebounceFn(() => {
@@ -367,7 +367,7 @@ watch(visible, (open) => {
   }
 });
 
-// Cmd/Ctrl+K from anywhere in the app (story 044). Registered on window because the
+// Cmd/Ctrl+K from anywhere in the app. Registered on window because the
 // palette must be reachable without the header button ever being focused.
 const isApplePlatform = () =>
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
@@ -516,7 +516,7 @@ const selectEvent = (hit: EventHit) => {
   const date = toLocalDateParam(new Date(hit.event.start));
   finishSelection();
   // The calendar page reads these params to jump to the date and open the event's
-  // detail dialog (story 044). `cal` is the numeric calendar id the store maps to
+  // detail dialog. `cal` is the numeric calendar id the store maps to
   // a UUID for the API call (#52). `recurrence` is what lets the page resolve the
   // clicked OCCURRENCE instead of the series master.
   navigateTo({

@@ -9,8 +9,8 @@ import (
 	"github.com/jherrma/caldav-server/internal/usecase/mcptoken"
 )
 
-// MCPTokenHandler manages the bearer tokens that authenticate MCP clients
-// (story 104). These are ordinary JWT-authenticated REST endpoints — a user
+// MCPTokenHandler manages the bearer tokens that authenticate MCP
+// clients. These are ordinary JWT-authenticated REST endpoints — a user
 // mints an MCP token from the web UI while logged in normally.
 type MCPTokenHandler struct {
 	createUC *mcptoken.CreateUseCase

@@ -5,7 +5,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { useAlarmsStore } from '~/stores/alarms';
 import { refreshAlarmsSoon } from './alarmRefresh';
 
-// SCOPE: the lazy hook the stores and Settings call (#169, story 16): it reaches the alarms
+// SCOPE: the lazy hook the stores and Settings call (#169): it reaches the alarms
 // store's debounced refreshSoon(), and never throws or lets a rejection escape.
 
 afterEach(() => {

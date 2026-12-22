@@ -5,7 +5,7 @@ import (
 	aboutuc "github.com/jherrma/caldav-server/internal/usecase/about"
 )
 
-// AboutHandler serves project metadata (open-source attribution, story 101).
+// AboutHandler serves project metadata (open-source attribution).
 type AboutHandler struct {
 	listOpenSourceUC *aboutuc.ListOpenSourceUseCase
 }

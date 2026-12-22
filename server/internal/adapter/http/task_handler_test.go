@@ -646,7 +646,7 @@ func TestTaskHandlerServerErrors(t *testing.T) {
 	})
 }
 
-// TestTaskHandlerReminders (#169 story 10): VALARMs written by a DAV client
+// TestTaskHandlerReminders (#169): VALARMs written by a DAV client
 // come back as `reminders` from GET one and the list; an END-related alarm is
 // editable on a task, a START-related one is not.
 func TestTaskHandlerReminders(t *testing.T) {

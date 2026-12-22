@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// #169 story 09: a REST scope=this edit of a DAV-written series keeps the
+// #169: a REST scope=this edit of a DAV-written series keeps the
 // series' relative VALARM on the new override and leaves the absolute one with
 // the master.
 func TestRestScopeThisKeepsRelativeAlarm(t *testing.T) {
@@ -68,7 +68,7 @@ func TestRestScopeThisKeepsRelativeAlarm(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(ics, "VALUE=DATE-TIME"), "absolute alarm stays with the master only")
 }
 
-// #169 story 10: a DAV-written event with a relative, an absolute and an EMAIL
+// #169: a DAV-written event with a relative, an absolute and an EMAIL
 // VALARM reports them as `reminders` on GET one and in the expanded list.
 func TestRestEventRemindersFromDav(t *testing.T) {
 	email := "alarm-read@example.test"
@@ -126,7 +126,7 @@ func TestRestEventRemindersFromDav(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// GET /api/v1/alarms/upcoming (#169 story 06)
+// GET /api/v1/alarms/upcoming (#169)
 // ---------------------------------------------------------------------------
 
 type upcomingAlarm struct {
@@ -561,7 +561,7 @@ func TestAlarmsSubscribedCalendarContributesNothing(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// POST /api/v1/alarms/acknowledge (#169 story 07)
+// POST /api/v1/alarms/acknowledge (#169)
 // ---------------------------------------------------------------------------
 
 // acknowledge posts the keys and returns the HTTP status.

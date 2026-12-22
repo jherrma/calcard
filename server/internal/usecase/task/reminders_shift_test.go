@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// #169 story 13: the all-day due shift of the task update (spec §7.5 step 4).
+// #169: the all-day due shift of the task update (spec §7.5 step 4).
 
 type fakeZones struct {
 	loc       *time.Location

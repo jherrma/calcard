@@ -10,7 +10,7 @@ import PublicLinkPanel from '~/components/sharing/PublicLinkPanel.vue';
 import { useCalendarStore } from '~/stores/calendars';
 import type { Calendar, CalendarKind } from '~/types/calendar';
 
-// SCOPE (#170 story 27, spec §7.3): the calendar settings dialog and its new
+// SCOPE (#170, spec §7.3): the calendar settings dialog and its new
 // `kind` prop. Without it (the Calendar section) everything is as it was:
 // header, four tabs, Timezone, "Delete Calendar" and its question, a save
 // that sends all four fields. With `kind: 'tasks'` (TaskListSettingsDialog)

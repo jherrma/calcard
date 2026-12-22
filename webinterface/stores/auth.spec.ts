@@ -156,7 +156,7 @@ describe('refresh token rotation persistence (#75)', () => {
   });
 });
 
-describe('logout drops per-user cached state (story 103)', () => {
+describe('logout drops per-user cached state', () => {
   // Logout and the following login are both client-side navigations, so Pinia is
   // never torn down. clearAuth is the single chokepoint every logout path goes
   // through (explicit logout, failed refresh, account deletion).

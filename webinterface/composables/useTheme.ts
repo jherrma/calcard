@@ -1,7 +1,7 @@
 import type { ResolvedTheme, ThemeMode } from '~/utils/theme';
 
 /**
- * Light / dark / system theming (story 046).
+ * Light / dark / system theming.
  *
  * Unlike the other composables here this one owns **module-level singleton
  * state**, because the theme is a property of the document, not of a component:

@@ -1,5 +1,5 @@
 /*
- * Theme switching (story 046).
+ * Theme switching.
  *
  * Loaded unlayered on purpose. Tailwind and PrimeVue both live in @layer
  * (see the layer order in tailwind.css and `cssLayer` in nuxt.config.ts), and
@@ -13,7 +13,7 @@
  */
 
 /*
- * Accent colour defaults (story 046).
+ * Accent colour defaults.
  *
  * `R G B` channel triplets, not colours: tailwind.config.ts wraps them as
  * `rgb(var(--accent-500) / <alpha-value>)` so opacity modifiers survive. These
@@ -22,7 +22,7 @@
  * picks something else.
  */
 /*
- * Surface scale (story 046).
+ * Surface scale.
  *
  * `surface-*` was used ~440 times in the templates but was NEVER a defined
  * Tailwind colour, so every one of those utilities compiled to nothing — three

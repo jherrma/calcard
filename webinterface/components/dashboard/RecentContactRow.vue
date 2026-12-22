@@ -54,9 +54,9 @@
 <script setup lang="ts">
 import type { Contact } from '~/types/contacts';
 
-// One row of the dashboard's recent-contacts widget (story 042). Mirrors
+// One row of the dashboard's recent-contacts widget. Mirrors
 // components/contacts/ContactListItem.vue's avatar/primary-value handling but
-// swaps the edit/delete actions for the story's email/phone quick actions —
+// swaps the edit/delete actions for email/phone quick actions —
 // which are safe on a read-only shared book, unlike edit/delete.
 const props = defineProps<{
   contact: Contact;
@@ -78,7 +78,7 @@ const primaryPhone = computed(
   () => props.contact.phones?.find((p) => p.primary)?.value || props.contact.phones?.[0]?.value || ''
 );
 
-// Organization is the story's requested secondary line; fall back to the primary
+// Organization is the secondary line; fall back to the primary
 // email so the row is never left with an empty subtitle.
 const subtitle = computed(() => props.contact.organization || primaryEmail.value || '—');
 

@@ -25,7 +25,7 @@ const (
 	perFeedTimeout = 2 * time.Minute
 )
 
-// Worker refreshes due subscriptions on a ticker (story 100).
+// Worker refreshes due subscriptions on a ticker.
 //
 // It is deliberately a poller over a NextSyncAt column rather than a timer per
 // subscription: the schedule then survives a restart with no recovery step,

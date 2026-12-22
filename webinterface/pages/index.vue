@@ -148,7 +148,7 @@ import type { CalendarEvent } from '~/types/calendar';
 import type { Contact, UpcomingContactDate } from '~/types/contacts';
 import { UPCOMING_DATES_DAYS } from '~/stores/dashboard';
 
-// Story 042 makes the dashboard the landing page. It lives at `/` (replacing the
+// The dashboard is the landing page. It lives at `/` (replacing the
 // former redirect to /calendar) rather than at /dashboard, so the sidebar logo
 // link and its existing `isExactActive` handling for a `/` nav entry keep
 // working, and `/` stops being a route that only ever bounced. The post-login
@@ -159,7 +159,7 @@ definePageMeta({
   layout: 'default',
 });
 
-/** How often dashboard data is silently revalidated (story: default 5 minutes). */
+/** How often dashboard data is silently revalidated (5 minutes). */
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
 const authStore = useAuthStore();
