@@ -50,16 +50,19 @@ func replaceContactDates(tx *gorm.DB, obj *addressbook.AddressObject, oldName st
 		return contactDateChange{}, err
 	}
 	rows := addressbook.ParseContactDatesFromVCard(obj.VCardData)
-	if err := tx.Where("address_object_id = ?", obj.ID).Delete(&addressbook.ContactDate{}).Error; err != nil {
-		return contactDateChange{}, err
-	}
 	for i := range rows {
 		rows[i].AddressObjectID = obj.ID
 		rows[i].AddressBookID = obj.AddressBookID
 	}
-	if len(rows) > 0 {
-		if err := tx.Create(&rows).Error; err != nil {
+	// Most writes change no date: leave the rows alone then.
+	if !addressbook.SameDates(old, rows) || (len(old) > 0 && old[0].AddressBookID != obj.AddressBookID) {
+		if err := tx.Where("address_object_id = ?", obj.ID).Delete(&addressbook.ContactDate{}).Error; err != nil {
 			return contactDateChange{}, err
+		}
+		if len(rows) > 0 {
+			if err := tx.Create(&rows).Error; err != nil {
+				return contactDateChange{}, err
+			}
 		}
 	}
 	oldBirthday, hadBirthday := addressbook.BirthdayOf(old)

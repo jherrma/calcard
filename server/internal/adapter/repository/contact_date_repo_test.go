@@ -124,7 +124,7 @@ func TestContactDatesFollowEveryWrite(t *testing.T) {
 	f.sync.reset()
 	c.VCardData = vcardWith("John", "BDAY:1994-03-12\r\nANNIVERSARY:2010-06-01\r\nNOTE:hi\r\n")
 	require.NoError(t, f.repo.UpdateObject(ctx, c))
-	assert.Len(t, f.rows(c.ID), 2)
+	assert.Equal(t, rows, f.rows(c.ID), "the same rows, ids included: nothing was rewritten")
 	assert.Empty(t, f.sync.contacts)
 
 	// A renamed contact with a birthday is news for the calendar.

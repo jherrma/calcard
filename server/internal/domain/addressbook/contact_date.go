@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -395,21 +394,6 @@ func BirthdayOf(dates []ContactDate) (ContactDate, bool) {
 		}
 	}
 	return ContactDate{}, false
-}
-
-// SortedDates returns dates sorted by month, day and label (for stable output).
-func SortedDates(dates []ContactDate) []ContactDate {
-	out := append([]ContactDate(nil), dates...)
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Month != out[j].Month {
-			return out[i].Month < out[j].Month
-		}
-		if out[i].Day != out[j].Day {
-			return out[i].Day < out[j].Day
-		}
-		return out[i].Label < out[j].Label
-	})
-	return out
 }
 
 // DatedContact is one contact date together with the contact it belongs to,

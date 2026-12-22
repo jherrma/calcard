@@ -221,3 +221,27 @@ func TestReminderOptionTrigger(t *testing.T) {
 	_, ok = ReminderNone.TriggerOffset()
 	assert.False(t, ok)
 }
+
+// SameDates guards the rewrite of the stored rows, so it must see every field
+// that the parser derives.
+func TestSameDates(t *testing.T) {
+	base := ContactDate{Label: "Birthday", IsBirthday: true, Month: 3, Day: 12, Year: intp(1994), Yearly: true}
+	same := base
+	same.ID, same.AddressObjectID, same.Year = 7, 8, intp(1994)
+	assert.True(t, SameDates([]ContactDate{base}, []ContactDate{same}), "ids do not count")
+	assert.False(t, SameDates([]ContactDate{base}, nil))
+	for name, change := range map[string]func(*ContactDate){
+		"label":       func(d *ContactDate) { d.Label = "birthday" },
+		"is_birthday": func(d *ContactDate) { d.IsBirthday = false },
+		"month":       func(d *ContactDate) { d.Month = 4 },
+		"day":         func(d *ContactDate) { d.Day = 13 },
+		"year":        func(d *ContactDate) { d.Year = intp(1995) },
+		"no year":     func(d *ContactDate) { d.Year = nil },
+		"yearly":      func(d *ContactDate) { d.Yearly = false },
+		"reminder":    func(d *ContactDate) { d.Reminder = string(ReminderNone) },
+	} {
+		other := base
+		change(&other)
+		assert.False(t, SameDates([]ContactDate{base}, []ContactDate{other}), name)
+	}
+}
