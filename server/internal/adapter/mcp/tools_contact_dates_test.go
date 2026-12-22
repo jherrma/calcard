@@ -188,6 +188,29 @@ func TestContactToolsDatesAccess(t *testing.T) {
 	assert.Equal(t, "1990-01-01", updated["contact"].(map[string]interface{})["birthday"])
 }
 
+// A contact a DAV client gave more than 50 dates may keep as many, so only
+// create_contact advertises the limit (#254): a client that validates against
+// the schema could not send the list back otherwise.
+func TestContactToolsDatesLimitInSchema(t *testing.T) {
+	e := newTestEnv(t)
+	alice := e.newUser("alice@example.com")
+	resp := e.rpc(alice.ID, MethodToolsList, nil)
+	require.Nil(t, resp.Error)
+	limits := map[string]interface{}{}
+	for _, tool := range resp.Result.(toolsListResult).Tools {
+		if tool.Name != "create_contact" && tool.Name != "update_contact" {
+			continue
+		}
+		var schema struct {
+			Properties map[string]map[string]interface{} `json:"properties"`
+		}
+		require.NoError(t, json.Unmarshal(tool.InputSchema, &schema))
+		require.Contains(t, schema.Properties, "dates")
+		limits[tool.Name] = schema.Properties["dates"]["maxItems"]
+	}
+	assert.Equal(t, map[string]interface{}{"create_contact": 50.0, "update_contact": nil}, limits)
+}
+
 // TestContactToolsStoredDatesGoBack: the dates of a contact a DAV client wrote
 // with a BDAY and a date labelled "birthday" can be sent back as they were
 // returned (#254).

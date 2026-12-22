@@ -190,7 +190,6 @@ func (s *Server) registerContactTools() {
     "birthday": {"type": "string", "description": "YYYY-MM-DD"},
     "dates": {
       "type": "array",
-      "maxItems": 50,
       "description": "Replaces EVERY date of the contact, the birthday included (omit to leave them untouched; [] removes them all). Send the full desired list, e.g. the dates from get_contacts with your change applied. A Birthday entry wins over birthday.",
       "items": {
         "type": "object",
